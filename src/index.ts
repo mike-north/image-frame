@@ -8,6 +8,7 @@ import {
 import type { Env, EnvWithOAuth } from "./env.ts";
 import { consentPage, homePage, keyPage, messagePage, ownerPage, setupPage } from "./pages.ts";
 import { sha256Hex } from "./picture.ts";
+import { SEAL_SCRIPT } from "./seal.ts";
 
 export { Relay } from "./relay.ts";
 
@@ -93,6 +94,15 @@ async function handlePages(request: Request, env: EnvWithOAuth): Promise<Respons
   if (pathname === "/") return homePage(origin);
   if (pathname === "/authorize") return authorize(request, env);
   if (pathname === "/owner") return owner(request, env);
+  if (pathname === "/seal.js") {
+    return new Response(SEAL_SCRIPT, {
+      headers: {
+        "Content-Type": "text/javascript; charset=utf-8",
+        "Cache-Control": "no-cache",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
   const secret = /^\/setup\/([\w-]{43})$/.exec(pathname)?.[1];
   if (secret) return setUp(request, env, secret);
   return messagePage("Not found", "There is nothing at this address.", 404);
@@ -214,13 +224,11 @@ async function setUp(request: Request, env: Env, secret: string): Promise<Respon
   // Opening the page doesn't use up the link, because chat apps open links to preview them.
   if (request.method !== "POST") return setupPage(forms);
   const form = await request.formData();
-  const credentials: Record<string, string> = {};
-  for (const [name, value] of form) {
-    if (name.startsWith("field:") && typeof value === "string") {
-      credentials[name.slice("field:".length)] = value;
-    }
-  }
-  const result = await relay.setUp(secret, String(form.get("backend")), credentials);
+  const result = await relay.setUp(
+    secret,
+    String(form.get("backend")),
+    String(form.get("sealed") ?? ""),
+  );
   if (!result.ok) return setupPage(forms, result.message, 422);
   return messagePage(
     result.frames === 0 ? "Connected, but no frames found" : "Your frames are connected",

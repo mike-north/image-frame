@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeSwitchBot } from "../src/backends/switchbot/fake.ts";
 import type { Env } from "../src/env.ts";
 import { sha256Hex } from "../src/picture.ts";
+import { createKeyPair } from "../src/seal.ts";
+import { sealFor } from "./seal.ts";
 
 const ORIGIN = "https://relay.example";
 const PASSPHRASE = "only for the tests, not a secret";
@@ -53,14 +55,17 @@ async function setupPath(): Promise<string> {
   return new URL(response.headers.get("Location") ?? "").pathname;
 }
 
-const credentials = (secret = fake.secret) => ({
-  backend: "switchbot",
-  "field:token": fake.token,
-  "field:secret": secret,
-});
+/** What the browser sends after sealing for the key on the page. */
+async function credentials(path: string, secret = fake.secret) {
+  const html = await (await SELF.fetch(`${ORIGIN}${path}`)).text();
+  const key = /data-key="([\w-]+)"/.exec(html)?.[1] ?? "";
+  const values = JSON.stringify({ token: fake.token, secret });
+  return { backend: "switchbot", sealed: await sealFor(key, "switchbot", values) };
+}
 
 async function connect(): Promise<void> {
-  const response = await form(await setupPath(), credentials());
+  const path = await setupPath();
+  const response = await form(path, await credentials(path));
   expect(await response.text()).toContain("Found 1 frame.");
 }
 
@@ -249,14 +254,44 @@ describe("the setup link", () => {
       expect(page.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
       expect(page.headers.get("Cache-Control")).toBe("no-store");
     }
-    const wrong = await form(path, credentials("wrong-secret"));
+    const wrong = await form(path, await credentials(path, "wrong-secret"));
     expect(wrong.status).toBe(422);
     const html = await wrong.text();
     expect(html).toContain("SwitchBot refused the token and secret");
     expect(html).not.toContain("wrong-secret");
-    expect((await form(path, credentials())).status).toBe(200);
-    expect((await form(path, credentials())).status).toBe(410);
+    const right = await credentials(path);
+    expect((await form(path, right)).status).toBe(200);
+    expect((await form(path, right)).status).toBe(410);
     expect((await SELF.fetch(`${ORIGIN}${path}`)).status).toBe(410);
+  });
+
+  it("keeps the credentials sealed, and refuses them in any other form", async () => {
+    const path = await setupPath();
+    const page = await (await SELF.fetch(`${ORIGIN}${path}`)).text();
+    // Without a name, a browser never sends what is typed.
+    expect(page.match(/<input type="password"[^>]*>/g)).toHaveLength(2);
+    expect(page).not.toMatch(/<input type="password"[^>]* name=/);
+
+    const { sealed } = await credentials(path);
+    const plain = JSON.stringify({ token: fake.token, secret: fake.secret });
+    const middle = sealed.length / 2;
+    const changed = `${sealed.slice(0, middle)}${sealed[middle] === "A" ? "B" : "A"}${sealed.slice(middle + 1)}`;
+    const other = await createKeyPair();
+    for (const wrong of ["", plain, changed, await sealFor(other.publicKey, "switchbot", plain)]) {
+      const refused = await form(path, { backend: "switchbot", sealed: wrong });
+      expect(refused.status).toBe(422);
+      expect(await refused.text()).toContain("arrive sealed");
+    }
+    expect((await form(path, { backend: "switchbot", sealed })).status).toBe(200);
+    const kept = await runInDurableObject(relay(), (_, { storage }) =>
+      JSON.stringify([
+        storage.sql.exec("SELECT * FROM connections").toArray(),
+        storage.sql.exec("SELECT * FROM key_pair").toArray(),
+      ]),
+    );
+    expect(kept).toContain(sealed);
+    expect(kept).not.toContain(fake.token);
+    expect(kept).not.toContain(fake.secret);
   });
 
   it("stops working after 15 minutes, and can't be guessed", async () => {

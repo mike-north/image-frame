@@ -3,8 +3,8 @@ import {
   BackendError,
   type BackendFailure,
   type Connection,
-  type Credentials,
   type FrameTraits,
+  type OpenCredentials,
 } from "../backend.ts";
 import { MAX_IMAGE_BYTES, SwitchBotClient, type SwitchBotClientOptions } from "./client.ts";
 import { SwitchBotError } from "./errors.ts";
@@ -44,10 +44,16 @@ export function switchbot(options: Pick<SwitchBotClientOptions, "fetch" | "now">
 }
 
 function connect(
-  { token = "", secret = "" }: Credentials,
+  open: OpenCredentials,
   options: Pick<SwitchBotClientOptions, "fetch" | "now">,
 ): Connection {
-  const client = new SwitchBotClient({ ...options, token, secret });
+  const client = new SwitchBotClient({
+    ...options,
+    credentials: async () => {
+      const { token = "", secret = "" } = await open();
+      return { token, secret };
+    },
+  });
   return {
     listFrames: () =>
       translated(async () =>

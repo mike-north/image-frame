@@ -9,7 +9,7 @@ function setup() {
     [{ deviceId: "frame-a", name: "Hall", imageUrl: "https://images.example/old.jpg" }],
     () => time,
   );
-  const client = new SwitchBotClient({ token: fake.token, secret: fake.secret, fetch: fake.fetch });
+  const client = new SwitchBotClient({ credentials: async () => fake, fetch: fake.fetch });
   return {
     fake,
     client,
@@ -21,8 +21,7 @@ function setup() {
 
 const answering = (body: unknown, status = 200) =>
   new SwitchBotClient({
-    token: "t",
-    secret: "s",
+    credentials: async () => ({ token: "t", secret: "s" }),
     fetch: async () => Response.json(body, { status }),
   });
 
@@ -95,13 +94,22 @@ describe("uploading", () => {
 });
 
 describe("failures", () => {
-  it("needs both keys", () => {
-    expect(() => new SwitchBotClient({ token: "", secret: "s" })).toThrow(/not set/);
+  it("asks for the credentials again at every request", async () => {
+    const { fake } = setup();
+    const credentials = vi.fn(async () => fake);
+    const client = new SwitchBotClient({ credentials, fetch: fake.fetch });
+    expect(credentials).not.toHaveBeenCalled();
+    await client.listFrames();
+    await client.getStatus("frame-a");
+    expect(credentials).toHaveBeenCalledTimes(2);
   });
 
   it("reports wrong keys without repeating them", async () => {
     const { fake } = setup();
-    const client = new SwitchBotClient({ token: "wrong", secret: "hush", fetch: fake.fetch });
+    const client = new SwitchBotClient({
+      credentials: async () => ({ token: "wrong", secret: "hush" }),
+      fetch: fake.fetch,
+    });
     const error = await client.listFrames().catch((e: unknown) => e);
     expect(error).toMatchObject({ kind: "unauthorized", httpStatus: 401 });
     expect(String(error)).not.toMatch(/wrong|hush/);
@@ -110,7 +118,10 @@ describe("failures", () => {
   it("does not treat an unreadable answer or a redirect as success", async () => {
     await expect(answering("hello").listFrames()).rejects.toMatchObject({ kind: "bad_response" });
     const redirecting = vi.fn(async () => new Response(null, { status: 302 }));
-    const client = new SwitchBotClient({ token: "t", secret: "s", fetch: redirecting });
+    const client = new SwitchBotClient({
+      credentials: async () => ({ token: "t", secret: "s" }),
+      fetch: redirecting,
+    });
     await expect(client.listFrames()).rejects.toMatchObject({ httpStatus: 302 });
     expect(redirecting).toHaveBeenCalledWith(
       expect.anything(),

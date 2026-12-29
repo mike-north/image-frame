@@ -16,7 +16,7 @@ const STYLE = `
 export const escapeHtml = (value: string): string =>
   value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-/** Pages run no scripts, load nothing, can't be framed and are never stored. */
+/** Pages load nothing, can't be framed and are never stored. Only the setup page runs a script. */
 export function page(title: string, body: string, init: ResponseInit = {}): Response {
   const headers = new Headers(init.headers);
   headers.set("Content-Type", "text/html; charset=utf-8");
@@ -119,20 +119,30 @@ export const setupPage = (forms: SetupForm[], message?: string, status = 200) =>
     `${problem(message)}
 ${forms
   .map(
-    ({ id, title, fields, help }) => `<h2>${escapeHtml(title)}</h2>
+    ({ id, title, fields, help, publicKey }) => `<h2>${escapeHtml(title)}</h2>
 <ol>${help.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
-<form method="post" autocomplete="off">
+<form method="post" autocomplete="off" data-key="${escapeHtml(publicKey)}">
+  <p role="alert"></p>
   <input type="hidden" name="backend" value="${escapeHtml(id)}">
+  <input type="hidden" name="sealed">
   ${fields
     .map(
       ({ name, label }) => `<label>${escapeHtml(label)}
-  <input type="password" name="field:${escapeHtml(name)}" autocomplete="off" required></label>`,
+  <input type="password" data-field="${escapeHtml(name)}" autocomplete="off" required></label>`,
     )
     .join("\n  ")}
-  <button>Connect</button>
+  <button disabled>Connect</button>
 </form>`,
   )
   .join("\n")}
-<p>These are kept in your own relay, on your own Cloudflare account. The relay uses them only to list your frames, check them and send pictures.</p>`,
-    { status },
+<noscript><p class="problem">This page needs JavaScript, to seal the values before they are sent.</p></noscript>
+<p>Your browser seals these so that only your own relay can open them. The relay does so only to list your frames, check them and send pictures.</p>
+<script src="/seal.js" defer></script>`,
+    {
+      status,
+      headers: {
+        "Content-Security-Policy":
+          "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      },
+    },
   );

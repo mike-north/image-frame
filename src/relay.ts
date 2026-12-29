@@ -14,6 +14,7 @@ import { createMcp } from "./mcp.ts";
 import { sha256Hex, takePicture } from "./picture.ts";
 import { FrameQueue, type FrameView, type Task, type TaskInput } from "./queue.ts";
 import { SCHEMA } from "./schema.ts";
+import { createKeyPair, type KeyPair, open } from "./seal.ts";
 
 const MINUTE = 60_000;
 const SETUP_LINK_MS = 15 * MINUTE;
@@ -37,7 +38,10 @@ export interface SetupLink {
 }
 
 /** What the setup page asks for. */
-export type SetupForm = Pick<Backend, "id" | "title" | "fields" | "help">;
+export type SetupForm = Pick<Backend, "id" | "title" | "fields" | "help"> & {
+  /** The browser seals the credentials for the relay with this. */
+  publicKey: string;
+};
 
 export type SetupResult = { ok: true; frames: number } | { ok: false; message: string };
 
@@ -71,15 +75,12 @@ export class Relay extends DurableObject<Env> {
       traits: (backend) => this.#backend(backend).traits,
       wake: () => this.#schedule(),
     });
-    for (const { backend, credentials } of this.#sql
-      .exec<{ backend: string; credentials: string }>("SELECT * FROM connections")
+    for (const { backend, sealed } of this.#sql
+      .exec<{ backend: string; sealed: string }>("SELECT backend, sealed FROM connections")
       .toArray()) {
       const known = this.#backends.get(backend);
       if (known) {
-        this.#connections.set(
-          backend,
-          this.#limited(known, known.connect(JSON.parse(credentials) as Credentials)),
-        );
+        this.#connections.set(backend, this.#connect(known, sealed));
       }
     }
     this.#mcp = createMcp(this);
@@ -167,30 +168,39 @@ export class Relay extends DurableObject<Env> {
   /** What to ask for on the setup page. Null when the link has been used or has expired. */
   async setupForms(secret: string): Promise<SetupForm[] | null> {
     if (!this.#linkWorks(await sha256Hex(secret))) return null;
+    const { publicKey } = await this.#keyPair();
     return [...this.#backends.values()].map(({ id, title, fields, help }) => ({
       id,
       title,
       fields,
       help,
+      publicKey,
     }));
   }
 
-  /** Tries the credentials and keeps them if they work. They never leave this object again. */
-  async setUp(secret: string, backendId: string, given: Credentials): Promise<SetupResult> {
+  /** Tries the sealed credentials and keeps them, still sealed, if they work. */
+  async setUp(secret: string, backendId: string, sealed: string): Promise<SetupResult> {
     const hash = await sha256Hex(secret);
     const gone = { ok: false, message: "This link has been used or has expired." } as const;
     if (!this.#linkWorks(hash)) return gone;
     const backend = this.#backends.get(backendId);
-    const credentials = Object.fromEntries(
-      (backend?.fields ?? []).map(({ name }) => [name, given[name]?.trim() ?? ""]),
-    );
-    if (!backend || Object.values(credentials).some((value) => value === "")) {
-      return { ok: false, message: "Fill in every field." };
-    }
+    if (!backend) return { ok: false, message: "There is no such maker." };
     if (!this.allow(`setup:${hash}`, 10, SETUP_LINK_MS)) {
       return { ok: false, message: "Too many tries. Make a new link." };
     }
-    const connection = this.#limited(backend, backend.connect(credentials));
+    let credentials: Credentials;
+    try {
+      credentials = await this.#open(backendId, sealed);
+    } catch {
+      return {
+        ok: false,
+        message: "The form didn't arrive sealed. Reload this page and try again.",
+      };
+    }
+    if (backend.fields.some(({ name }) => !credentials[name])) {
+      return { ok: false, message: "Fill in every field." };
+    }
+    const connection = this.#connect(backend, sealed);
     let devices: Awaited<ReturnType<Connection["listFrames"]>>;
     try {
       devices = await connection.listFrames();
@@ -202,9 +212,9 @@ export class Relay extends DurableObject<Env> {
     if (!this.#linkWorks(hash)) return gone;
     this.#sql.exec("DELETE FROM setup_links WHERE hash = ?", hash);
     this.#sql.exec(
-      "INSERT OR REPLACE INTO connections (backend, credentials, listed_at) VALUES (?, ?, ?)",
+      "INSERT OR REPLACE INTO connections (backend, sealed, listed_at) VALUES (?, ?, ?)",
       backendId,
-      JSON.stringify(credentials),
+      sealed,
       this.#clock.now(),
     );
     this.#connections.set(backendId, connection);
@@ -266,7 +276,33 @@ export class Relay extends DurableObject<Env> {
     return backend;
   }
 
-  #limited(backend: Backend, connection: Connection): LimitedConnection {
+  /** Made when first needed, and kept for as long as the relay exists. */
+  async #keyPair(): Promise<KeyPair> {
+    const read = () =>
+      this.#sql
+        .exec<{ publicKey: string; privateKey: string }>(
+          "SELECT public_key AS publicKey, private_key AS privateKey FROM key_pair",
+        )
+        .toArray()[0];
+    const known = read();
+    if (known) return known;
+    const made = await createKeyPair();
+    // Another request may have made one in the meantime. The first one stays.
+    this.#sql.exec(
+      "INSERT OR IGNORE INTO key_pair (id, public_key, private_key) VALUES (1, ?, ?)",
+      made.publicKey,
+      made.privateKey,
+    );
+    return read() ?? made;
+  }
+
+  async #open(backend: string, sealed: string): Promise<Credentials> {
+    return JSON.parse(await open(await this.#keyPair(), backend, sealed)) as Credentials;
+  }
+
+  /** The credentials stay sealed here, and are opened for each call. */
+  #connect(backend: Backend, sealed: string): LimitedConnection {
+    const connection = backend.connect(() => this.#open(backend.id, sealed));
     const { id, traits } = backend;
     const calls = new CallLimit({
       sql: this.#sql,

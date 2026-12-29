@@ -18,7 +18,9 @@ export interface ArtFrameStatus {
   firmware: string | null;
 }
 
-export interface SwitchBotClientOptions extends SwitchBotCredentials {
+export interface SwitchBotClientOptions {
+  /** Asked for at every request, so that nothing here holds on to them. */
+  credentials: () => Promise<SwitchBotCredentials>;
   baseUrl?: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
@@ -37,7 +39,7 @@ type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null;
 
 export class SwitchBotClient {
-  readonly #credentials: SwitchBotCredentials;
+  readonly #credentials: () => Promise<SwitchBotCredentials>;
   readonly #baseUrl: string;
   readonly #fetch: typeof fetch;
   readonly #timeoutMs: number;
@@ -45,10 +47,7 @@ export class SwitchBotClient {
   readonly #nonce: () => string;
 
   constructor(options: SwitchBotClientOptions) {
-    if (!options.token || !options.secret) {
-      throw new SwitchBotError("unauthorized", "The SwitchBot token and secret are not set.");
-    }
-    this.#credentials = { token: options.token, secret: options.secret };
+    this.#credentials = options.credentials;
     this.#baseUrl = (options.baseUrl ?? "https://api.switch-bot.com").replace(/\/+$/, "");
     this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
     this.#timeoutMs = options.timeoutMs ?? 30_000;
@@ -100,7 +99,7 @@ export class SwitchBotClient {
   }
 
   async #request(method: "GET" | "POST", path: string, payload?: Json): Promise<Json> {
-    const headers = await signedHeaders(this.#credentials, this.#now(), this.#nonce());
+    const headers = await signedHeaders(await this.#credentials(), this.#now(), this.#nonce());
     let response: Response;
     let text: string;
     try {

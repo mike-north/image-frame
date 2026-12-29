@@ -11,7 +11,8 @@ export interface Backend {
   /** Where to find those, one step per line. */
   readonly help: readonly string[];
   readonly traits: FrameTraits;
-  connect(credentials: Credentials): Connection;
+  /** Opens the credentials for each call, just before signing it, and never keeps them. */
+  connect(credentials: OpenCredentials): Connection;
 }
 
 export interface CredentialField {
@@ -20,6 +21,7 @@ export interface CredentialField {
 }
 
 export type Credentials = Readonly<Record<string, string>>;
+export type OpenCredentials = () => Promise<Credentials>;
 
 export interface Connection {
   /** Only picture frames, whatever else the account holds. Rejects with a BackendError. */

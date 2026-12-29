@@ -26,6 +26,9 @@ secret `fake-secret`. The made-up frames start again whenever the relay restarts
   real work, because a Worker on Cloudflare's free plan gets only 10 ms of processor time a request.
 - `src/queue.ts` decides what to do for each frame, and when. `#plan` is the heart of it: the relay
   sets an alarm for the earliest plan and sleeps until then.
+- `src/seal.ts` seals the credentials: the script for the browser, and the code that opens them. A
+  connection gets a function that opens them for one call, never the credentials themselves. After a
+  change to the script, try the setup page in a real browser, because the tests don't run it.
 - `src/calls.ts` counts every call to a maker. Nothing else may hold a connection.
 - `src/mcp.ts` and `src/api.ts` are two ways to the same actions.
 

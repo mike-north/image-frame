@@ -114,6 +114,9 @@ a `next_step`.
   they came from.
 - If something leaks, "Sign everything out" on the owner page cancels every app's access and every
   API key. Then change `OWNER_PASSPHRASE` too.
-- Your maker's credentials stay in your relay's storage on Cloudflare. No tool, page or log shows
-  them. Cloudflare encrypts that storage, but anyone who can sign in to your Cloudflare account can
-  change the relay's code and so get at them.
+- Your browser seals your maker's credentials before it sends them, with a public key that only your
+  relay has the private half of. They are stored sealed, and opened only to sign a request to the
+  maker. No tool, page or log shows them.
+- The private key is in the same storage on Cloudflare, which Cloudflare encrypts. So sealing doesn't
+  protect against someone who can sign in to your Cloudflare account: they can change the relay's code
+  and get at the credentials.

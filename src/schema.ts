@@ -1,7 +1,10 @@
 export const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS key_pair (
+    id INTEGER PRIMARY KEY CHECK (id = 1), public_key TEXT NOT NULL, private_key TEXT NOT NULL
+  ) STRICT;
   CREATE TABLE IF NOT EXISTS connections (
     backend TEXT PRIMARY KEY,
-    credentials TEXT NOT NULL,
+    sealed TEXT NOT NULL,
     listed_at INTEGER NOT NULL
   ) STRICT;
   CREATE TABLE IF NOT EXISTS frames (

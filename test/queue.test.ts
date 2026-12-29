@@ -39,7 +39,7 @@ async function create(sql: SqlStorage, options: { rested?: boolean; callsPerDay?
       frames: () => 2,
     });
     const connection = new LimitedConnection(
-      backend.connect({ token: fake.token, secret: fake.secret }),
+      backend.connect(async () => ({ token: fake.token, secret: fake.secret })),
       backend.traits,
       calls,
     );
