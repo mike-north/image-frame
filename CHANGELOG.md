@@ -1,5 +1,17 @@
 # image-frame-relay
 
+## 0.3.0
+
+### Minor Changes
+
+- The relay is now built to be finished. SPEC.md says what it does and never does, and every line has a test.
+  
+  - An app that is signed in stays signed in until you sign it out.
+  - New fields at the maker need no new version: `maker_fields` passes them on in both directions. `send_command` does the same for commands other than a picture, except those that delete.
+  - The health check and the owner page say when a newer version is out, with an Upgrade button. The relay never updates itself.
+  - A version that turns out to be dangerous can be stopped. It then makes no calls to a maker until it is upgraded, and loses nothing.
+  - Every call to a maker is checked against a fixed list just before it leaves.
+
 ## 0.2.1
 
 ### Patch Changes

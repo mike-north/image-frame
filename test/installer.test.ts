@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import installer, { type Env } from "../installer/src/index.ts";
 import { sha256Hex } from "../src/picture.ts";
+import { readLatest } from "../src/version.ts";
 
 const ORIGIN = "https://onboarding.example";
 const RELAY = "https://image-frame-relay.someone.workers.dev";
@@ -19,7 +20,15 @@ let unhealthy: number;
 
 beforeEach(async () => {
   skipWaits();
-  env = { CLIENT_ID: "client", RELEASE_TAG: "v1", RELEASE_SHA256: await sha256Hex(CODE) };
+  env = {
+    CLIENT_ID: "client",
+    RELEASE_TAG: "v1.2.3",
+    RELEASE_SHA256: await sha256Hex(CODE),
+    OLDEST_GOOD: "1.0.0",
+    STOPPED: "",
+    LEAKED: "",
+    MAKERS: "Some Frames",
+  };
   calls = [];
   uploaded = null;
   released = CODE;
@@ -137,13 +146,19 @@ describe("the install page", () => {
     expect(html).toMatch(/image-frame-relay\.frames-[a-z2-9]{8}\.workers\.dev\/owner/);
   });
 
-  it("only replaces the code of a relay that is already there", async () => {
+  it("S15: only replaces the code of a relay that is already there", async () => {
     answers[SETTINGS] = {
       bindings: [{ type: "durable_object_namespace", name: "RELAY", class_name: "Relay" }],
     };
     const html = await (await signIn()).text();
     expect(html).toContain("up to date");
     expect(uploaded?.metadata).not.toHaveProperty("migrations");
+    expect(uploaded?.metadata).toMatchObject({
+      bindings: ["RELAY", "OAUTH_KV", "OWNER_PASSPHRASE"].map((name) => ({
+        type: "inherit",
+        name,
+      })),
+    });
     expect(JSON.stringify(uploaded?.metadata)).not.toContain("secret_text");
   });
 
@@ -167,6 +182,30 @@ describe("the install page", () => {
     expect((await signIn((query) => query.delete("code"))).status).toBe(400);
     expect((await get("/callback?code=c&state=")).status).toBe(400);
     expect(calls).toEqual([]);
+  });
+
+  it("says which version it installs, to people and to relays", async () => {
+    const html = await (await get("/")).text();
+    expect(html).toContain("Version 1.2.3");
+    expect(html).toContain("Some Frames");
+    const answer = await (await get("/latest.json")).json();
+    expect(answer).toEqual({
+      version: "1.2.3",
+      oldest_good: "1.0.0",
+      stopped: [],
+      leaked: [],
+    });
+    expect(readLatest(answer)).toEqual(answer);
+  });
+
+  it("S18: names stopped versions, and doesn't install one", async () => {
+    env.STOPPED = "1.1.0 1.2.3";
+    env.LEAKED = "1.1.0";
+    expect(await (await get("/latest.json")).json()).toMatchObject({
+      stopped: ["1.1.0", "1.2.3"],
+      leaked: ["1.1.0"],
+    });
+    expect((await get("/start")).status).toBe(404);
   });
 
   it("stays closed until it has a client and a release", async () => {

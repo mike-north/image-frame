@@ -1,5 +1,6 @@
 import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
 import type { SetupForm } from "./relay.ts";
+import type { VersionInfo } from "./version.ts";
 
 const STYLE = `
   :root { color-scheme: light dark; font: 17px/1.5 system-ui, sans-serif; }
@@ -8,6 +9,7 @@ const STYLE = `
   label { display: block; margin: 1rem 0; }
   input { display: block; box-sizing: border-box; width: 100%; padding: .7rem; font: inherit; }
   button { padding: .7rem 1.2rem; margin: 0 .5rem .5rem 0; font: inherit; }
+  .button { display: inline-block; padding: .6rem 1.2rem; border: 1px solid; border-radius: 4px; text-decoration: none; }
   [hidden] { display: none; }
   code { overflow-wrap: anywhere; }
   .problem { border-left: 4px solid #c33; padding-left: .8rem; }
@@ -97,17 +99,31 @@ ${
   );
 }
 
-export const ownerPage = (message?: string, status = 200) =>
+export const ownerPage = (
+  { version, latest_version, upgrade_url, stopped }: VersionInfo,
+  makers: string[],
+  message?: string,
+  status = 200,
+) =>
   page(
     "Your relay",
-    `${problem(message)}
+    `${problem(stopped)}
+${problem(message)}
 <form method="post">
   ${passphrase}
   <button name="action" value="setup">Connect my frames</button>
   <button name="action" value="key">Make an API key</button>
   <button name="action" value="reset">Sign everything out</button>
 </form>
-<p>An API key is for your own programs. Signing everything out cancels every API key and every app's access. Your frames stay connected.</p>`,
+<p>An API key is for your own programs. Signing everything out cancels every API key and every app's access. Your frames stay connected.</p>
+<h2>Version ${escapeHtml(version)}</h2>
+<p>It works with frames from ${escapeHtml(makers.join(", "))}.</p>
+${
+  upgrade_url && latest_version
+    ? `<p>Version ${escapeHtml(latest_version)} is out. Your frames, apps and passphrase stay as they are.</p>
+<p><a class="button" href="${escapeHtml(upgrade_url)}">Upgrade</a></p>`
+    : ""
+}`,
     { status },
   );
 

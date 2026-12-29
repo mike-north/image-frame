@@ -5,29 +5,58 @@ import {
   BackendError,
   type Connection,
   type Credentials,
+  type MakerFields,
 } from "./backends/backend.ts";
-import { createBackends } from "./backends/index.ts";
+import { createBackends, createFetch } from "./backends/index.ts";
 import { CallLimit, CallLimitError, LimitedConnection } from "./calls.ts";
 import type { Env } from "./env.ts";
 import { RelayError } from "./errors.ts";
+import { fenced } from "./fence.ts";
 import { createMcp } from "./mcp.ts";
-import { sha256Hex, takePicture } from "./picture.ts";
+import { MAX_EXTRA_LENGTH, sha256Hex, takePicture } from "./picture.ts";
 import { FrameQueue, type FrameView, type Task, type TaskInput } from "./queue.ts";
-import { SCHEMA } from "./schema.ts";
+import { setUpTables } from "./schema.ts";
 import { createKeyPair, type KeyPair, open } from "./seal.ts";
+import {
+  compare,
+  LATEST_URL,
+  type Latest,
+  notice,
+  readLatest,
+  UPGRADE_URL,
+  type VersionInfo,
+  whyStopped,
+} from "./version.ts";
 
 const MINUTE = 60_000;
 const SETUP_LINK_MS = 15 * MINUTE;
 /** The list of frames is asked for again when it is older than this and someone asks. */
 const LIST_AGE_MS = 60 * MINUTE;
+/** How often it is looked up which versions are out, and which were stopped. */
+const LATEST_AGE_MS = 60 * MINUTE;
 
 export type SendInput = TaskInput & {
   /** One of these two. */
   image_url?: string | undefined;
   image_base64?: string | undefined;
+  maker_fields?: MakerFields | undefined;
 };
 
+export interface CommandInput {
+  frame_id: string;
+  command: string;
+  parameter?: unknown;
+}
+
+export interface CommandAnswer {
+  frame_id: string;
+  command: string;
+  maker_answer: MakerFields;
+}
+
 export interface FrameList {
+  /** Something to tell the owner about the relay itself. */
+  notice: string | null;
   frames: FrameView[];
   limits: { backend: string; calls_per_day: number; calls_left: number; rest_minutes: number }[];
 }
@@ -59,6 +88,7 @@ export class Relay extends DurableObject<Env> {
   readonly #sql: SqlStorage;
   readonly #clock = { now: () => Date.now() };
   readonly #backends: Map<string, Backend>;
+  readonly #fetch: typeof fetch;
   readonly #connections = new Map<string, LimitedConnection>();
   readonly #mcp: ReturnType<typeof createMcp>;
   readonly queue: FrameQueue;
@@ -66,12 +96,19 @@ export class Relay extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.#sql = ctx.storage.sql;
-    this.#sql.exec(SCHEMA);
-    this.#backends = createBackends(env);
+    setUpTables(this.#sql);
+    this.#backends = createBackends();
+    const send = createFetch(env);
+    this.#fetch = async (input, init) => {
+      this.mustNotBeStopped();
+      return send(input, init);
+    };
     this.queue = new FrameQueue({
       sql: this.#sql,
       clock: this.#clock,
-      connection: (backend) => this.#connections.get(backend) ?? null,
+      // Without a connection, everything in the queue waits.
+      connection: (backend) =>
+        whyStopped(this.#latest()) ? null : (this.#connections.get(backend) ?? null),
       traits: (backend) => this.#backend(backend).traits,
       wake: () => this.#schedule(),
     });
@@ -87,6 +124,8 @@ export class Relay extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
+    // First, so that a version that was stopped doesn't send anything more.
+    if (this.#latestDueAt() <= this.#clock.now()) await this.#askLatest();
     await this.queue.tick();
     this.#schedule();
   }
@@ -94,6 +133,61 @@ export class Relay extends DurableObject<Env> {
   /** Whether this object and its storage work. */
   isHealthy(): boolean {
     return this.#sql.exec("SELECT 1").toArray().length === 1;
+  }
+
+  /** This version, and whether a newer one is out. */
+  version(): VersionInfo {
+    return compare(this.#latest());
+  }
+
+  /** The names of the makers whose frames this version works with. */
+  makers(): string[] {
+    return [...this.#backends.values()].map(({ title }) => title);
+  }
+
+  /** Refuses to do anything for an app while this version is stopped. */
+  mustNotBeStopped(): void {
+    const why = whyStopped(this.#latest());
+    if (why) throw new RelayError("stopped", why, `The owner can upgrade it at ${UPGRADE_URL} .`);
+  }
+
+  /** What was last heard. It never waits: an old answer is renewed for whoever asks next. */
+  #latest(): Latest | null {
+    if (this.#latestDueAt() <= this.#clock.now()) this.ctx.waitUntil(this.#askLatest());
+    const answer = this.#latestRow()?.answer;
+    return answer ? readLatest(JSON.parse(answer)) : null;
+  }
+
+  #latestRow() {
+    return this.#sql
+      .exec<{ asked_at: number; answer: string | null }>("SELECT asked_at, answer FROM latest")
+      .toArray()[0];
+  }
+
+  #latestDueAt(): number {
+    const row = this.#latestRow();
+    return row ? row.asked_at + LATEST_AGE_MS : 0;
+  }
+
+  /** When there is no answer, the last one still counts, and without any the relay just works. */
+  async #askLatest(): Promise<void> {
+    // Noted before asking, so that nobody can make the relay ask more often.
+    this.#sql.exec(
+      "INSERT INTO latest (id, asked_at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET asked_at = excluded.asked_at",
+      this.#clock.now(),
+    );
+    try {
+      const response = await fetch(LATEST_URL, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      });
+      const latest = response.ok ? readLatest(await response.json()) : null;
+      if (!latest) return;
+      this.#sql.exec("UPDATE latest SET answer = ?", JSON.stringify(latest));
+      this.#schedule();
+    } catch (error) {
+      console.warn("The latest version could not be looked up.", String(error));
+    }
   }
 
   /** MCP requests from an app that the owner signed in. */
@@ -127,6 +221,7 @@ export class Relay extends DurableObject<Env> {
     }
     await this.queue.refresh();
     return {
+      notice: notice(this.#latest()),
       frames: this.queue.frames(),
       limits: [...this.#connections].map(([backend, { calls, traits }]) => ({
         backend,
@@ -139,8 +234,21 @@ export class Relay extends DurableObject<Env> {
 
   async send(input: SendInput): Promise<Task> {
     this.#mustBeSetUp();
-    const { maxFileBytes } = this.queue.traitsOf(input.frame_id);
-    return this.queue.add({ ...input, picture: await takePicture(input, maxFileBytes) });
+    const { traits, pictureFields } = this.#backend(this.queue.backendOf(input.frame_id));
+    const picture = await takePicture(input, traits.maxFileBytes, pictureFields);
+    return this.queue.add({ ...input, picture });
+  }
+
+  /** Passes on a command other than a picture, whether or not the relay knows it. */
+  async sendCommand({ frame_id, command, parameter }: CommandInput): Promise<CommandAnswer> {
+    this.#mustBeSetUp();
+    const refusal = this.#backend(this.queue.backendOf(frame_id)).refusal(command);
+    if (refusal) throw new RelayError("invalid_input", refusal, "Nothing was sent.");
+    if (JSON.stringify(parameter ?? "").length > MAX_EXTRA_LENGTH) {
+      throw new RelayError("invalid_input", "The parameter is too long.", "Send a shorter one.");
+    }
+    const maker_answer = await this.queue.command(frame_id, command, parameter ?? "default");
+    return { frame_id, command, maker_answer };
   }
 
   #mustBeSetUp(): void {
@@ -188,6 +296,8 @@ export class Relay extends DurableObject<Env> {
     const hash = await sha256Hex(secret);
     const gone = { ok: false, message: "This link has been used or has expired." } as const;
     if (!this.#linkWorks(hash)) return gone;
+    const stopped = whyStopped(this.#latest());
+    if (stopped) return { ok: false, message: stopped };
     const backend = this.#backends.get(backendId);
     if (!backend) return { ok: false, message: "There is no such maker." };
     if (!this.allow(`setup:${hash}`, 10, SETUP_LINK_MS)) {
@@ -307,7 +417,10 @@ export class Relay extends DurableObject<Env> {
 
   /** The credentials stay sealed here, and are opened for each call. */
   #connect(backend: Backend, sealed: string): LimitedConnection {
-    const connection = backend.connect(() => this.#open(backend.id, sealed));
+    const connection = backend.connect(
+      () => this.#open(backend.id, sealed),
+      fenced(backend.reach, (deviceId) => this.queue.isFrame(backend.id, deviceId), this.#fetch),
+    );
     const { id, traits } = backend;
     const calls = new CallLimit({
       sql: this.#sql,
@@ -330,7 +443,8 @@ export class Relay extends DurableObject<Env> {
   }
 
   #schedule(): void {
-    const at = this.queue.nextAt();
-    if (at !== null) this.ctx.waitUntil(this.ctx.storage.setAlarm(Math.max(at, this.#clock.now())));
+    if (this.#connections.size === 0) return;
+    const at = Math.min(this.queue.nextAt() ?? Number.POSITIVE_INFINITY, this.#latestDueAt());
+    this.ctx.waitUntil(this.ctx.storage.setAlarm(Math.max(at, this.#clock.now())));
   }
 }

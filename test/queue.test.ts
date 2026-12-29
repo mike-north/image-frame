@@ -4,8 +4,9 @@ import { FakeSwitchBot, type FakeUploadBehavior } from "../src/backends/switchbo
 import { SWITCHBOT_TRAITS, switchbot } from "../src/backends/switchbot/index.ts";
 import { CallLimit, LimitedConnection } from "../src/calls.ts";
 import type { Env } from "../src/env.ts";
+import { fenced } from "../src/fence.ts";
 import { FrameQueue, isOlder } from "../src/queue.ts";
-import { SCHEMA } from "../src/schema.ts";
+import { setUpTables } from "../src/schema.ts";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -14,12 +15,13 @@ const HOUR = 60 * MINUTE;
 const picture = (name: string) => ({
   image: { kind: "url" as const, value: name },
   etag: `etag of ${name}`,
+  extra: null,
 });
 
 type Context = Awaited<ReturnType<typeof create>>;
 
 async function create(sql: SqlStorage, options: { rested?: boolean; callsPerDay?: number }) {
-  sql.exec(SCHEMA);
+  setUpTables(sql);
   const clock = { time: 1_800_000_000_000, now: () => clock.time };
   const fake = new FakeSwitchBot(
     ["one", "two"].map((name) => ({
@@ -29,7 +31,7 @@ async function create(sql: SqlStorage, options: { rested?: boolean; callsPerDay?
     })),
     clock.now,
   );
-  const backend = switchbot({ fetch: fake.fetch, now: clock.now });
+  const backend = switchbot({ now: clock.now });
   const makeQueue = () => {
     const calls: CallLimit = new CallLimit({
       sql,
@@ -39,7 +41,10 @@ async function create(sql: SqlStorage, options: { rested?: boolean; callsPerDay?
       frames: () => 2,
     });
     const connection = new LimitedConnection(
-      backend.connect(async () => ({ token: fake.token, secret: fake.secret })),
+      backend.connect(
+        async () => ({ token: fake.token, secret: fake.secret }),
+        fenced(backend.reach, (id) => id.startsWith("device-"), fake.fetch),
+      ),
       backend.traits,
       calls,
     );
@@ -52,6 +57,7 @@ async function create(sql: SqlStorage, options: { rested?: boolean; callsPerDay?
     });
   };
   const context = {
+    sql,
     clock,
     fake,
     queue: makeQueue(),
@@ -79,8 +85,8 @@ async function create(sql: SqlStorage, options: { rested?: boolean; callsPerDay?
     state: (taskId: string) => context.queue.task(taskId).state,
   };
   context.queue.sync("switchbot", [
-    { device_id: "device-one", name: "One", model: "AI Art Frame 2" },
-    { device_id: "device-two", name: "Two", model: "AI Art Frame 2" },
+    { device_id: "device-one", name: "One", model: "AI Art Frame 2", extra: {} },
+    { device_id: "device-two", name: "Two", model: "AI Art Frame 2", extra: {} },
   ]);
   await context.pass(options.rested === false ? 0 : 7 * MINUTE);
   return context;
@@ -114,7 +120,7 @@ describe("sending", () => {
     expect(t.queue.frame("two")).toMatchObject({ last_changed_at: null, last_sent: null });
   });
 
-  test("rests 6 minutes between pictures and says when it will send", async (t) => {
+  test("S6: rests 6 minutes between pictures and says when it will send", async (t) => {
     t.send("A");
     await t.pass(80 * SECOND);
     const task = t.queue.task(t.send("B"));
@@ -152,7 +158,7 @@ describe("sending", () => {
     { rested: false },
   );
 
-  test("sends once for a repeated request_id, and refuses it for another picture", async (t) => {
+  test("S10: sends once for a repeated request_id, and refuses it for another picture", async (t) => {
     const id = t.send("A", { request_id: "r1" });
     await t.pass(2 * MINUTE);
     expect(t.send("A", { request_id: "r1" })).toBe(id);
@@ -171,7 +177,7 @@ describe("sending", () => {
     expect(() => t.queue.cancel(t.queue.frame("one").last_sent?.task_id ?? "")).toThrow(/can't be/);
   });
 
-  test("keeps no picture once its task is finished", async (t) => {
+  test("S9: keeps no picture once its task is finished", async (t) => {
     const id = t.send("A");
     expect(t.storedPictures()).toBe(1);
     await t.pass(2 * MINUTE);
@@ -207,7 +213,7 @@ describe("when something goes wrong", () => {
     expect(t.sent()).toEqual(["A", "A"]);
   });
 
-  test("stops after two tries, and notices if it shows after all", async (t) => {
+  test("S11: stops after two tries, and notices if it shows after all", async (t) => {
     t.behave("ignored", "slow");
     const id = t.send("A");
     await t.pass(6.5 * MINUTE);
@@ -259,7 +265,7 @@ describe("when something goes wrong", () => {
     expect(t.sent()).toEqual(["A"]);
   });
 
-  test("watches rather than resending when the answer was lost", async (t) => {
+  test("S11: watches rather than resending when the answer was lost", async (t) => {
     t.behave("network_error");
     const id = t.send("A");
     await t.pass(30 * SECOND);
@@ -320,7 +326,7 @@ describe("calls to the maker", () => {
   });
 
   test(
-    "stay within the day's limit whatever is asked, and work goes on the next day",
+    "S7: stay within the day's limit whatever is asked, and work goes on the next day",
     async (t) => {
       const start = t.clock.time;
       let last = "";
@@ -341,7 +347,12 @@ describe("calls to the maker", () => {
 
 describe("frames", () => {
   test("keep their id when renamed, and get their own when names are the same", async (t) => {
-    const device = (device_id: string, name: string) => ({ device_id, name, model: "M" });
+    const device = (device_id: string, name: string) => ({
+      device_id,
+      name,
+      model: "M",
+      extra: {},
+    });
     t.queue.sync("switchbot", [device("device-one", "Hall"), device("new", "One")]);
     expect(t.queue.frames().map(({ frame_id, name }) => [frame_id, name])).toEqual([
       ["one", "Hall"],
@@ -353,7 +364,7 @@ describe("frames", () => {
   test("that leave the account get nothing more", async (t) => {
     t.send("A");
     const id = t.send("B", { frame_id: "two" });
-    t.queue.sync("switchbot", [{ device_id: "device-one", name: "One", model: "M" }]);
+    t.queue.sync("switchbot", [{ device_id: "device-one", name: "One", model: "M", extra: {} }]);
     expect(t.state(id)).toBe("failed");
   });
 
@@ -363,7 +374,61 @@ describe("frames", () => {
     expect(() => t.queue.describe("one", { width: null })).toThrow(/both/);
   });
 
-  test("never show a device id", async (t) => {
+  test("S14: pass new fields of the maker on, in both directions", async (t) => {
+    t.fake.learn("device-one", {
+      listed: { roomName: "Hall", tags: [{ groupDeviceId: "hub-7", label: "art" }] },
+      reported: { matte: { color: "ivory" }, link: "x/DEVICE-ONE/y", mac: "de:vi:ce:on:e" },
+    });
+    const extra = { json: '{"matte":"ivory","fit":{"mode":"cover"}}', etag: "e1" };
+    const id = t.send("A", { request_id: "r", picture: { ...picture("A"), extra } });
+    await t.pass(2 * MINUTE);
+    expect(t.fake.uploads[0]).toMatchObject({ image: "A", extra: JSON.parse(extra.json) });
+    expect(t.queue.frame("one").maker_fields).toEqual({
+      displayMode: 0,
+      matte: { color: "ivory" },
+    });
+    // The same request again, and then one that differs only in those fields.
+    expect(t.send("A", { request_id: "r", picture: { ...picture("A"), extra } })).toBe(id);
+    expect(() => t.send("A", { request_id: "r" })).toThrow(/already used/);
+  });
+
+  test("S6: rest after any command, and take none while they rest", async (t) => {
+    t.fake.knownCommands.push("setMatte");
+    expect(await t.queue.command("one", "setMatte", { color: "ivory" })).toEqual({ step: 1 });
+    expect(t.fake.commands).toEqual([
+      { deviceId: "device-one", command: "setMatte", parameter: { color: "ivory" } },
+    ]);
+    await expect(t.queue.command("one", "next", "default")).rejects.toThrow(/resting/);
+    const id = t.send("A");
+    await t.pass(5 * MINUTE);
+    expect(t.state(id)).toBe("waiting");
+    await t.pass(2 * MINUTE);
+    expect(t.sent()).toEqual(["A"]);
+    await expect(t.queue.command("one", "next", "default")).rejects.toThrow(/resting/);
+    // Two at once: only one gets through.
+    const both = ["next", "next"].map((name) => t.queue.command("two", name, "default"));
+    const results = (await Promise.allSettled(both)).map(({ status }) => status);
+    expect(results.sort()).toEqual(["fulfilled", "rejected"]);
+  });
+
+  test("don't rest after a command that the maker refused", async (t) => {
+    await expect(t.queue.command("one", "nonsense", "default")).rejects.toThrow(/not supported/);
+    await t.queue.command("one", "next", "default");
+    expect(t.fake.commands).toHaveLength(1);
+  });
+
+  test("S15: keep what an older version stored", async (t) => {
+    const id = t.send("A");
+    t.sql.exec("ALTER TABLE frames DROP COLUMN status_extra");
+    t.sql.exec("ALTER TABLE tasks DROP COLUMN extra");
+    setUpTables(t.sql);
+    setUpTables(t.sql);
+    await t.pass(2 * MINUTE);
+    expect(t.state(id)).toBe("probably_showing");
+    expect(t.queue.frame("one").maker_fields).toEqual({ displayMode: 0 });
+  });
+
+  test("S5: never show a device id", async (t) => {
     t.send("A");
     await t.pass(2 * MINUTE);
     expect(JSON.stringify(t.queue.frames())).not.toContain("device-");

@@ -4,9 +4,11 @@ export type RelayErrorCode =
   | "frame_not_found"
   | "task_not_found"
   | "too_late"
+  | "resting"
   | "file_too_large"
   | "limit_reached"
   | "backend_failed"
+  | "stopped"
   | "internal";
 
 const HTTP_STATUS: Record<RelayErrorCode, number> = {
@@ -15,9 +17,11 @@ const HTTP_STATUS: Record<RelayErrorCode, number> = {
   frame_not_found: 404,
   task_not_found: 404,
   too_late: 409,
+  resting: 409,
   file_too_large: 413,
   limit_reached: 429,
   backend_failed: 502,
+  stopped: 503,
   internal: 500,
 };
 

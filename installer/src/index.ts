@@ -1,5 +1,6 @@
 import { escapeHtml, messagePage, page } from "../../src/pages.ts";
 import { sha256Hex } from "../../src/picture.ts";
+import type { Latest } from "../../src/version.ts";
 import { api, CloudflareError, exchangeCode, revoke, signInUrl } from "./cloudflare.ts";
 import { type Installed, install } from "./install.ts";
 
@@ -7,6 +8,14 @@ export interface Env {
   CLIENT_ID: string;
   RELEASE_TAG: string;
   RELEASE_SHA256: string;
+  /** Relays older than this version tell their owner to upgrade. */
+  OLDEST_GOOD: string;
+  /** Versions, separated by spaces, that must not reach a maker any more. */
+  STOPPED: string;
+  /** Versions, separated by spaces, that may have let the maker's credentials leak. */
+  LEAKED: string;
+  /** The makers that the release works with. */
+  MAKERS: string;
 }
 
 const RELEASES = "https://github.com/mike-north/image-frame-relay/releases/download";
@@ -22,13 +31,30 @@ export default {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return messagePage("Not allowed", "This page can't be used that way.", 405);
     }
-    const ready = env.CLIENT_ID !== "" && env.RELEASE_TAG !== "";
-    if (pathname === "/") return welcomePage(ready);
+    const { version, stopped } = latest(env);
+    // A version that was stopped isn't installed again either.
+    const ready = env.CLIENT_ID !== "" && version !== "" && !stopped.includes(version);
+    if (pathname === "/") return welcomePage(env, ready);
+    if (pathname === "/latest.json" && version !== "") {
+      return Response.json(latest(env), {
+        headers: { "Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*" },
+      });
+    }
     if (pathname === "/start" && ready) return start(env, origin);
     if (pathname === "/callback" && ready) return finish(request, env, ctx, origin, searchParams);
     return messagePage("Not found", "There is nothing at this address.", 404);
   },
 } satisfies ExportedHandler<Env>;
+
+/** Every relay reads this once an hour, to know whether it is behind, or was stopped. */
+const latest = (env: Env): Latest => ({
+  version: env.RELEASE_TAG.replace(/^v/, ""),
+  oldest_good: env.OLDEST_GOOD,
+  stopped: versionsIn(env.STOPPED),
+  leaked: versionsIn(env.LEAKED),
+});
+
+const versionsIn = (text: string) => text.split(/\s+/).filter(Boolean);
 
 async function start(env: Env, origin: string): Promise<Response> {
   const state = randomText();
@@ -137,10 +163,16 @@ async function untilHealthy({ origin }: Installed): Promise<boolean> {
   return false;
 }
 
-const welcomePage = (ready: boolean) =>
+const welcomePage = (env: Env, ready: boolean) =>
   page(
-    "Set up your picture frame relay",
+    "Set up or upgrade your picture frame relay",
     `<p>This puts a small program, the Image Frame Relay, into your own Cloudflare account. It lets your AI apps send pictures to your frames, gently, and it can't reach any other device.</p>
+${
+  ready
+    ? `<p><strong>Version ${escapeHtml(latest(env).version)}</strong> works with ${escapeHtml(env.MAKERS)}. <a href="https://github.com/mike-north/image-frame-relay/releases/tag/${escapeHtml(env.RELEASE_TAG)}">What's new</a></p>
+<p><strong>Already have a relay?</strong> The same button upgrades it. Your frames, apps and passphrase stay as they are.</p>`
+    : ""
+}
 <ol>
   <li>Sign in with Cloudflare, or make a <a href="https://dash.cloudflare.com/sign-up">free account</a> first.</li>
   <li>Choose your account and allow the install.</li>

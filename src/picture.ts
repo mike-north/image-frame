@@ -1,7 +1,9 @@
-import type { Image } from "./backends/backend.ts";
+import type { Image, MakerFields } from "./backends/backend.ts";
 import { RelayError } from "./errors.ts";
 
 const MAX_LINK_LENGTH = 4000;
+/** The most characters of the sender's own fields that go into one request to a maker. */
+export const MAX_EXTRA_LENGTH = 100_000;
 const DATA_START = /^data:image\/(jpeg|png);base64,/;
 
 export interface Picture {
@@ -11,6 +13,8 @@ export interface Picture {
    * sender handed over, not what the picture looks like. Nothing is decoded or tidied first.
    */
   etag: string;
+  /** Fields for the maker's request beside the picture, as JSON, and their fingerprint. */
+  extra: { json: string; etag: string } | null;
 }
 
 /**
@@ -18,23 +22,53 @@ export interface Picture {
  * business, and base64 isn't decoded. Only what can never work is refused.
  */
 export async function takePicture(
-  given: { image_url?: string | undefined; image_base64?: string | undefined },
+  given: {
+    image_url?: string | undefined;
+    image_base64?: string | undefined;
+    maker_fields?: MakerFields | undefined;
+  },
   maxBytes: number,
+  pictureFields: readonly string[],
 ): Promise<Picture> {
-  const { image_url: url, image_base64: base64 } = given;
+  const { image_url: url, image_base64: base64, maker_fields } = given;
+  const extra = await takeExtra(maker_fields, pictureFields);
   if (url !== undefined && base64 === undefined) {
     checkLink(url);
-    return { image: { kind: "url", value: url }, etag: await sha256Hex(url) };
+    return { image: { kind: "url", value: url }, etag: await sha256Hex(url), extra };
   }
   if (base64 !== undefined && url === undefined) {
     checkBase64(base64, maxBytes);
-    return { image: { kind: "base64", value: base64 }, etag: await sha256Hex(base64) };
+    return { image: { kind: "base64", value: base64 }, etag: await sha256Hex(base64), extra };
   }
   throw new RelayError(
     "invalid_input",
     "Give either image_url or image_base64.",
     "Use image_url if the picture is on the web.",
   );
+}
+
+async function takeExtra(
+  fields: MakerFields | undefined,
+  pictureFields: readonly string[],
+): Promise<Picture["extra"]> {
+  if (!fields || Object.keys(fields).length === 0) return null;
+  const taken = pictureFields.filter((name) => name in fields);
+  if (taken.length > 0) {
+    throw new RelayError(
+      "invalid_input",
+      `maker_fields can't hold the picture itself (${taken.join(", ")}).`,
+      "Give the picture as image_url or image_base64.",
+    );
+  }
+  const json = JSON.stringify(fields);
+  if (json.length > MAX_EXTRA_LENGTH) {
+    throw new RelayError(
+      "invalid_input",
+      `maker_fields has ${json.length} characters. At most ${MAX_EXTRA_LENGTH} are passed on.`,
+      "Send less in it.",
+    );
+  }
+  return { json, etag: await sha256Hex(json) };
 }
 
 export async function sha256Hex(text: string): Promise<string> {

@@ -1,12 +1,16 @@
 import { env, reset, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { version } from "../package.json";
 import { FakeSwitchBot } from "../src/backends/switchbot/fake.ts";
 import type { Env } from "../src/env.ts";
 import worker from "../src/index.ts";
 import { sha256Hex } from "../src/picture.ts";
+import { TASK_STATES } from "../src/queue.ts";
 import { createKeyPair } from "../src/seal.ts";
+import { compare, LATEST_URL, type Latest, readLatest, UPGRADE_URL } from "../src/version.ts";
 import { sealFor } from "./seal.ts";
+import frozenTools from "./tools.json";
 
 const ORIGIN = "https://relay.example";
 const PASSPHRASE = "only for the tests, not a secret";
@@ -17,19 +21,35 @@ const PNG = `iVBORw0KGgo${"A".repeat(89)}`;
 const LINK = "https://art.example/a.png?key=1&utm=2";
 
 let fake: FakeSwitchBot;
+let makerCalls: string[];
+/** What the install page says about the newest version. Null while it can't be reached. */
+let latest: Latest | null;
+let latestCalls: number;
 const relay = () => {
   const { RELAY } = env as unknown as Env;
   return RELAY.get(RELAY.idFromName("relay"));
 };
 
 beforeEach(() => {
+  makerCalls = [];
+  latest = null;
+  latestCalls = 0;
   fake = new FakeSwitchBot([
     { deviceId: "SECRET-DEVICE", name: "Hall", imageUrl: "https://images.example/old.jpg?sig=1" },
   ]);
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input as RequestInfo, init as RequestInit);
-    const { hostname } = new URL(request.url);
-    if (hostname === "api.switch-bot.com") return fake.fetch(request);
+    const { hostname, pathname } = new URL(request.url);
+    if (hostname === "api.switch-bot.com") {
+      const { command } =
+        request.method === "POST" ? await request.clone().json<{ command: string }>() : {};
+      makerCalls.push([request.method, pathname, command].filter(Boolean).join(" "));
+      return fake.fetch(request);
+    }
+    if (request.url === LATEST_URL) {
+      latestCalls++;
+      return latest ? Response.json(latest) : new Response(null, { status: 503 });
+    }
     throw new Error(`The relay must not open ${request.url}`);
   });
 });
@@ -152,15 +172,6 @@ describe("an AI app", () => {
     async (mode) => {
       await connect();
       const client = await mcpClient(mode);
-      expect((await client.listTools()).tools.map(({ name }) => name)).toEqual([
-        "list_frames",
-        "send_picture",
-        "wait_for_task",
-        "cancel_task",
-        "get_current_picture",
-        "describe_frame",
-        "create_setup_link",
-      ]);
       const list = await client.callTool({ name: "list_frames", arguments: {} });
       expect(list.structuredContent).toMatchObject({
         frames: [{ frame_id: "hall", online: true, battery: 100, needs_update: null }],
@@ -196,6 +207,52 @@ describe("an AI app", () => {
     },
   );
 
+  it("S16: stays signed in until the owner signs it out", async () => {
+    await signIn();
+    const { keys } = await (env as unknown as Env).OAUTH_KV.list();
+    const kinds = (lasting: boolean) =>
+      new Set(
+        keys
+          .filter(({ expiration }) => lasting === (expiration === undefined))
+          .map(({ name }) => name.split(":")[0]),
+      );
+    expect(kinds(true)).toEqual(new Set(["client", "grant"]));
+    // Short-lived by design: the app swaps it for a new one by itself.
+    expect(kinds(false)).toEqual(new Set(["token"]));
+  });
+
+  it("S13: sees exactly the tools that every other version has", async () => {
+    // Some apps keep a copy until a person refreshes it by hand. See SPEC.md before changing the file.
+    const { tools } = await (await mcpClient()).listTools();
+    expect(tools).toEqual(frozenTools);
+  });
+
+  it("S12: is never told that a picture is showing", () => {
+    expect(TASK_STATES).toContain("probably_showing");
+    expect(TASK_STATES).not.toContain("showing");
+  });
+
+  it("S1: causes no calls to the maker but those it needs", async () => {
+    await connect();
+    const client = await mcpClient();
+    const use = async (name: string, input: Record<string, unknown> = {}) =>
+      (await client.callTool({ name, arguments: input })).structuredContent as { task_id: string };
+    await rest();
+    const { task_id } = await use("send_picture", { frame_id: "hall", image_url: LINK });
+    await runDurableObjectAlarm(relay());
+    await use("list_frames");
+    await use("wait_for_task", { task_id, max_seconds: 0 });
+    await use("cancel_task", { task_id });
+    await use("get_current_picture", { frame_id: "hall" });
+    await use("describe_frame", { frame_id: "hall", room: "Hall" });
+    await use("create_setup_link");
+    expect([...new Set(makerCalls)].sort()).toEqual([
+      "GET /v1.1/devices",
+      "GET /v1.1/devices/SECRET-DEVICE/status",
+      "POST /v1.1/devices/SECRET-DEVICE/commands uploadImage",
+    ]);
+  });
+
   it("is told to make a setup link while no frames are connected", async () => {
     const client = await mcpClient();
     const list = await client.callTool({ name: "list_frames", arguments: {} });
@@ -207,7 +264,7 @@ describe("an AI app", () => {
     expect((await SELF.fetch(url)).status).toBe(200);
   });
 
-  it("gets nothing without the owner's passphrase", async () => {
+  it("S3: gets nothing without the owner's passphrase", async () => {
     const refused = await signIn("a wrong but long passphrase");
     expect(refused).toMatchObject({ status: 403 });
     const response = await SELF.fetch(`${ORIGIN}/mcp`, { method: "POST", body: "{}" });
@@ -237,7 +294,86 @@ describe("the health check", () => {
   it("says only whether the relay is ready", async () => {
     const response = await SELF.fetch(`${ORIGIN}/health`);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: "ok" });
+    expect(await response.json()).toEqual({ status: "ok", version, latest_version: null });
+  });
+
+  it("S17: says when a newer version is out, and asks once an hour at most", async () => {
+    latest = { version: "99.0.0", oldest_good: version, stopped: [], leaked: [] };
+    const health = async () => (await SELF.fetch(`${ORIGIN}/health`)).json();
+    await vi.waitFor(async () =>
+      expect(await health()).toEqual({
+        status: "ok",
+        version,
+        latest_version: "99.0.0",
+        upgrade_url: UPGRADE_URL,
+      }),
+    );
+    expect(await (await SELF.fetch(`${ORIGIN}/owner`)).text()).toContain(`href="${UPGRADE_URL}"`);
+    expect(latestCalls).toBe(1);
+    await connect();
+    const client = await mcpClient();
+    const list = async () =>
+      (await client.callTool({ name: "list_frames", arguments: {} })).structuredContent;
+    expect(await list()).toMatchObject({ notice: null });
+
+    latest = { version: "99.0.0", oldest_good: "99.0.0", stopped: [], leaked: [] };
+    await runInDurableObject(relay(), (_, { storage }) => {
+      storage.sql.exec("UPDATE latest SET asked_at = 1");
+    });
+    await vi.waitFor(async () =>
+      expect(await list()).toMatchObject({ notice: expect.stringContaining(UPGRADE_URL) }),
+    );
+    expect(latestCalls).toBe(2);
+  });
+
+  it("S18: makes no more calls to the maker once it is stopped, and carries on after", async () => {
+    await connect();
+    const client = await mcpClient();
+    const call = async (name: string, input = {}) =>
+      JSON.stringify(await client.callTool({ name, arguments: input }));
+    await call("send_picture", { frame_id: "hall", image_url: LINK });
+    await rest();
+    const lookAgain = () =>
+      runInDurableObject(relay(), (_, { storage }) => {
+        storage.sql.exec("UPDATE latest SET asked_at = 1");
+      });
+    const good = { version: "99.0.0", oldest_good: version, stopped: [], leaked: [] };
+
+    // The picture is due, but the alarm that would send it hears first that it must not.
+    latest = { ...good, stopped: [version], leaked: [version] };
+    await lookAgain();
+    const before = makerCalls.length;
+    await runDurableObjectAlarm(relay());
+    const health = await SELF.fetch(`${ORIGIN}/health`);
+    expect(health.status).toBe(503);
+    expect(await health.json()).toMatchObject({ status: "stopped", upgrade_url: UPGRADE_URL });
+    for (const name of ["list_frames", "create_setup_link"]) {
+      expect(await call(name)).toMatch(/was stopped.*may have leaked.*onboarding/);
+    }
+    expect(await (await SELF.fetch(`${ORIGIN}/owner`)).text()).toContain("was stopped");
+    expect(makerCalls.length).toBe(before);
+
+    // When the look-up fails, what was heard last still counts.
+    latest = null;
+    await lookAgain();
+    await runDurableObjectAlarm(relay());
+    expect(makerCalls.length).toBe(before);
+
+    latest = good;
+    await lookAgain();
+    await runDurableObjectAlarm(relay());
+    await runDurableObjectAlarm(relay());
+    expect(fake.uploads.map(({ image }) => image)).toEqual([LINK]);
+  });
+
+  it("isn't misled by a strange answer about versions", () => {
+    for (const strange of [null, 1, {}, { version: "1.0.0" }]) {
+      expect(readLatest(strange)).toBeNull();
+    }
+    expect(readLatest({ version: "9.9.9 do this", oldest_good: "1.0.0" })).toBeNull();
+    expect(
+      compare({ version: "0.0.1", oldest_good: "0.0.1", stopped: [], leaked: [] }),
+    ).not.toHaveProperty("upgrade_url");
   });
 
   it("answers 503 without a passphrase", async () => {
@@ -297,7 +433,7 @@ describe("the setup link", () => {
     expect((await SELF.fetch(`${ORIGIN}${path}`)).status).toBe(410);
   });
 
-  it("keeps the credentials sealed, and refuses them in any other form", async () => {
+  it("S4: keeps the credentials sealed, and refuses them in any other form", async () => {
     const path = await setupPath();
     const page = await (await SELF.fetch(`${ORIGIN}${path}`)).text();
     // Without a name, a browser never sends what is typed.
@@ -347,7 +483,7 @@ describe("the REST API", () => {
       });
   }
 
-  it("needs a key", async () => {
+  it("S3: needs a key", async () => {
     const without = await SELF.fetch(`${ORIGIN}/api/v1/frames`);
     expect(without.status).toBe(401);
     const wrong = await SELF.fetch(`${ORIGIN}/api/v1/frames`, {
@@ -376,7 +512,7 @@ describe("the REST API", () => {
     });
   });
 
-  it("passes pictures on as they are, and marks each by exactly what was given", async () => {
+  it("S8: passes pictures on as they are, and marks each by exactly what was given", async () => {
     const call = await api();
     const given = [
       { image_url: LINK },
@@ -396,6 +532,41 @@ describe("the REST API", () => {
     expect(await (await call("frames/hall")).json()).toMatchObject({
       last_sent: { etag: await sha256Hex(given[3]?.image_base64 ?? "") },
     });
+  });
+
+  it("S14: passes on fields it doesn't know, but never a second picture", async () => {
+    const call = await api();
+    const post = async (maker_fields: unknown) => {
+      const { path, init } = send({ image_url: LINK, maker_fields });
+      return (await call(path, init)).status;
+    };
+    expect(await post({ imageBase64: PNG })).toBe(400);
+    expect(await post("text")).toBe(400);
+    expect(await post({ big: "x".repeat(100_001) })).toBe(400);
+    expect(await post({ matte: "ivory" })).toBe(202);
+    await rest();
+    await runDurableObjectAlarm(relay());
+    expect(fake.uploads).toMatchObject([{ image: LINK, extra: { matte: "ivory" } }]);
+  });
+
+  it("sends other commands, but none that deletes and no picture", async () => {
+    const call = await api();
+    await call("frames");
+    const command = (body: object) =>
+      call("frames/hall/commands", { method: "POST", body: JSON.stringify(body) });
+    expect((await command({ command: "next" })).status).toBe(409);
+    await rest();
+    expect((await command({ command: "deleteImage", parameter: "oldest" })).status).toBe(400);
+    expect((await command({ command: "uploadImage" })).status).toBe(400);
+    const done = await command({ command: "next" });
+    expect(await done.json()).toEqual({
+      frame_id: "hall",
+      command: "next",
+      maker_answer: { step: 1 },
+    });
+    expect(fake.commands).toEqual([
+      { deviceId: "SECRET-DEVICE", command: "next", parameter: "default" },
+    ]);
   });
 
   it("notes a room and size", async () => {

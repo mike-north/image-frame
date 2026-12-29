@@ -6,6 +6,9 @@ export interface FakeFrame {
   imageUrl: string;
   online?: boolean;
   battery?: number;
+  /** Fields that SwitchBot might add one day, in the list and in the status. */
+  listed?: Record<string, unknown>;
+  reported?: Record<string, unknown>;
 }
 
 export type FakeUploadBehavior =
@@ -30,6 +33,8 @@ export interface FakeUpload {
   image: string;
   at: number;
   behavior: FakeUploadBehavior;
+  /** What came beside the picture. */
+  extra: Record<string, unknown>;
 }
 
 /**
@@ -44,6 +49,9 @@ export class FakeSwitchBot {
   drawMs = 60_000;
   /** What the next uploads do, first to last. Falls back to "normal". */
   readonly nextUploads: FakeUploadBehavior[] = [];
+  /** Commands other than a picture, as they arrived. */
+  readonly commands: { deviceId: string; command: string; parameter: unknown }[] = [];
+  readonly knownCommands = ["next", "previous"];
   requestCount = 0;
   /** What is really on each wall, which the status can get wrong. */
   readonly walls = new Map<string, string>();
@@ -53,6 +61,12 @@ export class FakeSwitchBot {
   changeElsewhere(deviceId: string, imageUrl: string): void {
     const frame = this.#frames.get(deviceId);
     if (frame) frame.imageUrl = imageUrl;
+  }
+
+  /** Adds fields that nobody has heard of yet. */
+  learn(deviceId: string, fields: Pick<FakeFrame, "listed" | "reported">): void {
+    const frame = this.#frames.get(deviceId);
+    if (frame) Object.assign(frame, fields);
   }
 
   setOnline(deviceId: string, online: boolean): void {
@@ -97,6 +111,7 @@ export class FakeSwitchBot {
           deviceType: "AI Art Frame 2",
           enableCloudService: true,
           hubDeviceId: "",
+          ...frame.listed,
         })),
         infraredRemoteList: [],
       });
@@ -117,22 +132,28 @@ export class FakeSwitchBot {
         imageUrl: frame.imageUrl,
         onlineStatus: frame.online === false ? "offline" : "online",
         version: "V1.3-2.4",
+        ...frame.reported,
       });
     }
     return this.#upload(frame, await request.json());
   };
 
   #upload(frame: FakeFrame, body: unknown): Response {
-    const { command, parameter } = body as {
+    const { command = "", parameter } = body as {
       command?: string;
       parameter?: { imageBase64?: string; imageUrl?: string };
     };
-    const image = parameter?.imageUrl ?? parameter?.imageBase64;
+    if (this.knownCommands.includes(command)) {
+      this.commands.push({ deviceId: frame.deviceId, command, parameter });
+      return ok({ deviceId: frame.deviceId, step: 1 });
+    }
+    const { imageUrl, imageBase64, ...extra } = parameter ?? {};
+    const image = imageUrl ?? imageBase64;
     if (command !== "uploadImage" || typeof image !== "string") {
       return Response.json({ statusCode: 160, body: {}, message: "command not supported" });
     }
     const behavior = this.nextUploads.shift() ?? "normal";
-    this.uploads.push({ deviceId: frame.deviceId, image, at: this.#now(), behavior });
+    this.uploads.push({ deviceId: frame.deviceId, image, at: this.#now(), behavior, extra });
     switch (behavior) {
       case "network_error":
         throw new TypeError("connection reset");
