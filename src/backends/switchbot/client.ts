@@ -98,10 +98,15 @@ export class SwitchBotClient {
     image: { imageUrl: string } | { imageBase64: string },
     extra: Readonly<Json> = {},
   ): Promise<void> {
-    await this.#request("POST", `/v1.1/devices/${encodeURIComponent(deviceId)}/commands`, {
+    await this.sendCommand(deviceId, "uploadImage", { ...extra, ...image });
+  }
+
+  /** Any command, as SwitchBot names it. Gives what is in its answer. */
+  sendCommand(deviceId: string, command: string, parameter: unknown): Promise<Json> {
+    return this.#request("POST", `/v1.1/devices/${encodeURIComponent(deviceId)}/commands`, {
       commandType: "command",
-      command: "uploadImage",
-      parameter: { ...extra, ...image },
+      command,
+      parameter,
     });
   }
 

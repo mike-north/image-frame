@@ -43,7 +43,7 @@ async function create(sql: SqlStorage, options: { rested?: boolean; callsPerDay?
     const connection = new LimitedConnection(
       backend.connect(
         async () => ({ token: fake.token, secret: fake.secret }),
-        fenced(backend.reach, fake.fetch),
+        fenced(backend.reach, (id) => id.startsWith("device-"), fake.fetch),
       ),
       backend.traits,
       calls,
@@ -390,6 +390,31 @@ describe("frames", () => {
     // The same request again, and then one that differs only in those fields.
     expect(t.send("A", { request_id: "r", picture: { ...picture("A"), extra } })).toBe(id);
     expect(() => t.send("A", { request_id: "r" })).toThrow(/already used/);
+  });
+
+  test("S6: rest after any command, and take none while they rest", async (t) => {
+    t.fake.knownCommands.push("setMatte");
+    expect(await t.queue.command("one", "setMatte", { color: "ivory" })).toEqual({ step: 1 });
+    expect(t.fake.commands).toEqual([
+      { deviceId: "device-one", command: "setMatte", parameter: { color: "ivory" } },
+    ]);
+    await expect(t.queue.command("one", "next", "default")).rejects.toThrow(/resting/);
+    const id = t.send("A");
+    await t.pass(5 * MINUTE);
+    expect(t.state(id)).toBe("waiting");
+    await t.pass(2 * MINUTE);
+    expect(t.sent()).toEqual(["A"]);
+    await expect(t.queue.command("one", "next", "default")).rejects.toThrow(/resting/);
+    // Two at once: only one gets through.
+    const both = ["next", "next"].map((name) => t.queue.command("two", name, "default"));
+    const results = (await Promise.allSettled(both)).map(({ status }) => status);
+    expect(results.sort()).toEqual(["fulfilled", "rejected"]);
+  });
+
+  test("don't rest after a command that the maker refused", async (t) => {
+    await expect(t.queue.command("one", "nonsense", "default")).rejects.toThrow(/not supported/);
+    await t.queue.command("one", "next", "default");
+    expect(t.fake.commands).toHaveLength(1);
   });
 
   test("S15: keep what an older version stored", async (t) => {

@@ -6,7 +6,7 @@ import {
   type Image,
   type MakerFields,
 } from "./backends/backend.ts";
-import { type CallLimit, CallLimitError, type LimitedConnection } from "./calls.ts";
+import { CallLimitError, type LimitedConnection } from "./calls.ts";
 import type { Clock } from "./clock.ts";
 import { RelayError } from "./errors.ts";
 import type { Picture } from "./picture.ts";
@@ -296,6 +296,14 @@ export class FrameQueue {
     return this.frames().find((frame) => frame.frame_id === frameId) as FrameView;
   }
 
+  /** Whether a device is one that displays art. One that has left the account still counts. */
+  isFrame(backend: string, deviceId: string): boolean {
+    return (
+      this.#rows("SELECT 1 FROM frames WHERE backend = ? AND device_id = ?", backend, deviceId)
+        .length > 0
+    );
+  }
+
   countFrames(backend: string): number {
     return this.#rows("SELECT 1 FROM frames WHERE backend = ? AND present = 1", backend).length;
   }
@@ -367,6 +375,42 @@ export class FrameQueue {
       last_changed_at: frame.last_changed_at,
       last_changed_by: frame.last_changed_by,
     };
+  }
+
+  /**
+   * Passes on something other than a picture. It isn't queued: it may well redraw the frame, so it is
+   * refused while the frame rests, and the frame rests after it.
+   */
+  async command(frameId: string, command: string, parameter: unknown): Promise<MakerFields> {
+    const row = this.#frame(frameId);
+    this.#mustBeRested(frameId);
+    try {
+      const { online } = await this.#observe(row, "start");
+      if (!online) throw new BackendError("retry", "The frame is offline.");
+      // From here to the call nothing else can run, so two commands can't both find it rested.
+      this.#mustBeRested(frameId);
+      const { rested_from } = this.#frame(frameId);
+      this.#setFrame(frameId, { rested_from: this.#options.clock.now() });
+      this.#lastLook.delete(frameId);
+      try {
+        return await this.#connection(row).command(row.device_id, command, parameter);
+      } catch (error) {
+        const nothingDone = !(error instanceof BackendError) || error.failure !== "unknown";
+        if (nothingDone) this.#setFrame(frameId, { rested_from });
+        throw error;
+      }
+    } catch (error) {
+      if (error instanceof RelayError) throw error;
+      const unsure = error instanceof BackendError && error.failure === "unknown";
+      throw new RelayError(
+        error instanceof CallLimitError ? "limit_reached" : "backend_failed",
+        textOf(error),
+        unsure
+          ? "It may have been done, so look at the frame before trying again."
+          : "The frame was not changed.",
+        { cause: error },
+      );
+    }
   }
 
   // ---- Tasks
@@ -869,14 +913,30 @@ export class FrameQueue {
     }
   }
 
-  #toView(row: FrameRow, all: FrameRow[]): FrameView {
+  /** The earliest time at which something new could go to a frame. */
+  #nextSendAt(row: FrameRow): number {
     const now = this.#options.clock.now();
-    const traits = this.#options.traits(row.backend);
-    const calls: CallLimit | undefined = this.#options.connection(row.backend)?.calls;
+    const { restMs, drawMs } = this.#options.traits(row.backend);
     const active = this.#active(row.frame_id);
     const rested = active
-      ? (active.sent_at ?? now) + traits.drawMs + traits.restMs
-      : (row.rested_from ?? now) + traits.restMs;
+      ? (active.sent_at ?? now) + drawMs + restMs
+      : (row.rested_from ?? now) + restMs;
+    return Math.max(now, rested, this.#options.connection(row.backend)?.calls.freeAt("start") ?? 0);
+  }
+
+  #mustBeRested(frameId: string): void {
+    const at = this.#nextSendAt(this.#frame(frameId));
+    if (at <= this.#options.clock.now()) return;
+    throw new RelayError(
+      "resting",
+      "The frame is still resting after its last change.",
+      `Try again at ${iso(at)}.`,
+    );
+  }
+
+  #toView(row: FrameRow, all: FrameRow[]): FrameView {
+    const traits = this.#options.traits(row.backend);
+    const active = this.#active(row.frame_id);
     const task =
       this.#waiting(row.frame_id) ??
       active ??
@@ -909,7 +969,7 @@ export class FrameQueue {
       checked_at: iso(row.seen_at),
       last_changed_at: iso(row.changed_at),
       last_changed_by: row.changed_by,
-      next_send_at: new Date(Math.max(now, rested, calls?.freeAt("start") ?? 0)).toISOString(),
+      next_send_at: new Date(this.#nextSendAt(row)).toISOString(),
       last_sent: sent
         ? {
             task_id: sent.task_id,
@@ -945,14 +1005,9 @@ export class FrameQueue {
 
     const now = this.#options.clock.now();
     const frame = this.#frame(row.frame_id);
-    const { restMs, drawMs } = this.#options.traits(frame.backend);
-    const active = this.#active(row.frame_id);
-    const rested = active
-      ? (active.sent_at ?? now) + drawMs + restMs
-      : (frame.rested_from ?? now) + restMs;
     const calls = this.#options.connection(frame.backend)?.calls;
     const callsFrom = calls?.freeAt("start") ?? 0;
-    const at = Math.max(now, rested, row.not_before, callsFrom);
+    const at = Math.max(this.#nextSendAt(frame), row.not_before);
     task.sends_at = new Date(at).toISOString();
     if (row.message) return task;
     if (callsFrom === at && calls) {

@@ -49,6 +49,9 @@ export class FakeSwitchBot {
   drawMs = 60_000;
   /** What the next uploads do, first to last. Falls back to "normal". */
   readonly nextUploads: FakeUploadBehavior[] = [];
+  /** Commands other than a picture, as they arrived. */
+  readonly commands: { deviceId: string; command: string; parameter: unknown }[] = [];
+  readonly knownCommands = ["next", "previous"];
   requestCount = 0;
   /** What is really on each wall, which the status can get wrong. */
   readonly walls = new Map<string, string>();
@@ -136,10 +139,14 @@ export class FakeSwitchBot {
   };
 
   #upload(frame: FakeFrame, body: unknown): Response {
-    const { command, parameter } = body as {
+    const { command = "", parameter } = body as {
       command?: string;
       parameter?: { imageBase64?: string; imageUrl?: string };
     };
+    if (this.knownCommands.includes(command)) {
+      this.commands.push({ deviceId: frame.deviceId, command, parameter });
+      return ok({ deviceId: frame.deviceId, step: 1 });
+    }
     const { imageUrl, imageBase64, ...extra } = parameter ?? {};
     const image = imageUrl ?? imageBase64;
     if (command !== "uploadImage" || typeof image !== "string") {

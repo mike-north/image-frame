@@ -14,9 +14,10 @@ has none.
 Many makers give out one key for everything: lamps, cameras and door locks too. So it is the relay that
 has to keep that key to art. It reaches only devices that display art, and only to display art on them.
 
-- **S1.** It can find frames, read their status and send them a picture. It makes no other call to a maker,
-  whoever asks. Every adapter lists the calls it may make, by whatever tells them apart at that maker, and
-  the relay stops all others.
+- **S1.** Every call that goes out is checked last of all: it must be one of the few kinds that its adapter
+  lists, and if it names a device, that device must be one that displays art. All else is stopped, whoever
+  asks. A device that does nothing but display art may get any command. One that does more, as a TV does,
+  may get only a list.
 - **S2.** It sees only devices that display art, whatever else the account holds. If such a device does
   more, as a TV does, the relay still offers only the art.
 - **S3.** Only the owner gets in, or an app or program that the owner let in.
@@ -26,7 +27,8 @@ has to keep that key to art. It reaches only devices that display art, and only 
 - **S4.** The maker's credentials are stored sealed, and opened only to sign a call to the maker. An adapter
   gets those of its own maker only.
 - **S5.** A maker's device ids never leave the relay.
-- **S6.** A frame rests between pictures. Nothing can skip that.
+- **S6.** A frame rests between changes, whatever caused them. Nothing can skip that.
+- **S19.** It passes on nothing that deletes or resets, because that can't be undone.
 - **S7.** All calls to a maker together stay under a daily limit. Nothing can go around that.
 
 ## What it does with a picture
@@ -43,7 +45,8 @@ has to keep that key to art. It reaches only devices that display art, and only 
   them until a person refreshes it by hand, so a change would look like a broken product.
 - **S14.** A new field at the maker needs no new version of the relay. Whatever the maker reports about a
   frame is passed on in `maker_fields`, and whatever a sender puts in `maker_fields` goes into the
-  maker's request, whether or not the relay knows it. What stays fixed is the call: S1 and S5 still hold.
+  maker's request, whether or not the relay knows it. The same goes for a new command. S1, S5, S6 and S19
+  still hold.
 - **S15.** An update keeps the relay's address, the apps that are signed in, the credentials and the queue.
 - **S16.** An app stays signed in until the owner signs it out, however long it isn't used.
 - **S17.** It never updates itself. Once an hour at most, it looks up which version is the newest. The

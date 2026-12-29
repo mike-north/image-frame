@@ -68,8 +68,8 @@ It can't stop a relay whose code someone has changed, and it says nothing about 
 ## Adding a maker
 
 Write an adapter that is a `Backend` (`src/backends/backend.ts`) and add it to
-`src/backends/index.ts`. In `reach`, list the exact calls it makes. `src/fence.ts` stops all others. The setup page builds its form from the adapter's `fields`. Offer only what
-that interface has, and never a way to send any other command.
+`src/backends/index.ts`. In `reach`, list the exact calls it makes. `src/fence.ts` stops all others. The setup page builds its form from the adapter's `fields`. For
+a device that does more than display art, let `refusal` and `reach` pass only a list of art commands.
 
 ## The spec
 

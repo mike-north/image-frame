@@ -232,7 +232,7 @@ describe("an AI app", () => {
     expect(TASK_STATES).not.toContain("showing");
   });
 
-  it("S1: causes no calls to the maker but the three it needs", async () => {
+  it("S1: causes no calls to the maker but those it needs", async () => {
     await connect();
     const client = await mcpClient();
     const use = async (name: string, input: Record<string, unknown> = {}) =>
@@ -547,6 +547,26 @@ describe("the REST API", () => {
     await rest();
     await runDurableObjectAlarm(relay());
     expect(fake.uploads).toMatchObject([{ image: LINK, extra: { matte: "ivory" } }]);
+  });
+
+  it("sends other commands, but none that deletes and no picture", async () => {
+    const call = await api();
+    await call("frames");
+    const command = (body: object) =>
+      call("frames/hall/commands", { method: "POST", body: JSON.stringify(body) });
+    expect((await command({ command: "next" })).status).toBe(409);
+    await rest();
+    expect((await command({ command: "deleteImage", parameter: "oldest" })).status).toBe(400);
+    expect((await command({ command: "uploadImage" })).status).toBe(400);
+    const done = await command({ command: "next" });
+    expect(await done.json()).toEqual({
+      frame_id: "hall",
+      command: "next",
+      maker_answer: { step: 1 },
+    });
+    expect(fake.commands).toEqual([
+      { deviceId: "SECRET-DEVICE", command: "next", parameter: "default" },
+    ]);
   });
 
   it("notes a room and size", async () => {

@@ -2,7 +2,8 @@ import type { Image, MakerFields } from "./backends/backend.ts";
 import { RelayError } from "./errors.ts";
 
 const MAX_LINK_LENGTH = 4000;
-const MAX_EXTRA_LENGTH = 100_000;
+/** The most characters of the sender's own fields that go into one request to a maker. */
+export const MAX_EXTRA_LENGTH = 100_000;
 const DATA_START = /^data:image\/(jpeg|png);base64,/;
 
 export interface Picture {

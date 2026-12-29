@@ -104,6 +104,7 @@ addresses start with `/api/v1`.
 | `PATCH /frames/{id}` | Notes `room`, `width` and `height` |
 | `GET /frames/{id}/current-picture` | A temporary link to the current picture |
 | `POST /frames/{id}/pictures` | Queues a picture. Answers 202 with a task |
+| `POST /frames/{id}/commands` | Sends another command of the maker's, such as `{ "command": "next" }` |
 | `GET /tasks/{id}?wait=50` | A task, at once or when it is finished |
 | `DELETE /tasks/{id}` | Cancels a task |
 | `POST /setup-links` | A setup link |
@@ -117,7 +118,8 @@ curl "https://<your relay>/api/v1/frames/hall/pictures" -H "Authorization: Beare
 
 SwitchBot may offer more one day than a picture. Whatever you put in `maker_fields` goes into its request
 untouched, and whatever it reports about a frame beyond what the relay knows is in the frame's own
-`maker_fields`. Neither needs a new version of the relay.
+`maker_fields`. A command that SwitchBot adds for its frames works at once too. None of this needs a new
+version of the relay. Only commands that delete or reset are refused, because that can't be undone.
 
 Repeating a call with the same `request_id` never sends twice. Errors have a `code`, a `message` and
 a `next_step`.

@@ -4,6 +4,8 @@ import { version } from "../package.json";
 import { asRelayError } from "./errors.ts";
 import type { Relay } from "./relay.ts";
 import {
+  command,
+  commandAnswer,
   currentPicture,
   frame,
   frameDetails,
@@ -107,6 +109,18 @@ function createServer(relay: Relay, origin: string): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },
     (input) => relay.send(input),
+  );
+  add(
+    "send_command",
+    {
+      title: "Send another command",
+      description:
+        "Rarely needed. Sends a frame a command of its maker's own API, other than a picture, such as next. It is passed on as given, also when the relay doesn't know it, so look the command up in the maker's documentation. It goes out at once or not at all: a resting frame refuses it until next_send_at, and the frame rests after it. Commands that delete or reset are refused.",
+      input: command.extend({ frame_id: frameId }),
+      output: commandAnswer,
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    },
+    (input) => relay.sendCommand(input),
   );
   add(
     "wait_for_task",

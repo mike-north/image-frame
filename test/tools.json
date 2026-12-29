@@ -444,6 +444,58 @@
     }
   },
   {
+    "name": "send_command",
+    "title": "Send another command",
+    "description": "Rarely needed. Sends a frame a command of its maker's own API, other than a picture, such as next. It is passed on as given, also when the relay doesn't know it, so look the command up in the maker's documentation. It goes out at once or not at all: a resting frame refuses it until next_send_at, and the frame rests after it. Commands that delete or reset are refused.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The maker's own name for it, such as next."
+        },
+        "parameter": {
+          "description": "What the maker wants with it, passed on untouched. Left out: \"default\"."
+        },
+        "frame_id": {
+          "type": "string",
+          "description": "From list_frames"
+        }
+      },
+      "required": ["command", "frame_id"]
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "frame_id": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "maker_answer": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "description": "What the maker answered. It accepted the command, no more."
+        }
+      },
+      "required": ["frame_id", "command", "maker_answer"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "wait_for_task",
     "title": "Wait for a task",
     "description": "Answers as soon as a task is finished, or after the given time with where it stands. Look at sends_at first: a resting frame can take minutes. Use 0 seconds to only look.",

@@ -120,4 +120,10 @@ export class LimitedConnection {
     this.calls.take("follow");
     await this.#connection.send(deviceId, image, extra);
   }
+
+  /** Something other than a picture. Only follows a look too. */
+  async command(deviceId: string, command: string, parameter: unknown): Promise<MakerFields> {
+    this.calls.take("start");
+    return this.#connection.command(deviceId, command, parameter);
+  }
 }

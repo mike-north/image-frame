@@ -26,16 +26,25 @@ export const SWITCHBOT_TRAITS: FrameTraits = {
   imageUrlMs: 20 * MINUTE,
 };
 
-/** The account may also hold locks and cameras, so nothing else gets through. */
+const PICTURE_COMMAND = "uploadImage";
+/** Pictures that are deleted from a frame can't be brought back. */
+const DELETING = /delete|remove|erase|clear|wipe|reset|format|unbind/i;
+
+/**
+ * The account may also hold locks and cameras, at the same addresses. What keeps the relay away from
+ * them is the device: a frame can't do anything but display art, so any command for one is fine unless
+ * it deletes.
+ */
 export const SWITCHBOT_REACH: Reach = {
   origin: "https://api.switch-bot.com",
   calls: [
     { method: "GET", path: /\/v1\.1\/devices/ },
-    { method: "GET", path: /\/v1\.1\/devices\/[^/]+\/status/ },
+    { method: "GET", path: /\/v1\.1\/devices\/(?<device>[^/]+)\/status/ },
     {
       method: "POST",
-      path: /\/v1\.1\/devices\/[^/]+\/commands/,
-      body: { commandType: "command", command: "uploadImage" },
+      path: /\/v1\.1\/devices\/(?<device>[^/]+)\/commands/,
+      body: ({ commandType, command }) =>
+        commandType === "command" && typeof command === "string" && !DELETING.test(command),
     },
   ],
 };
@@ -61,6 +70,14 @@ export function switchbot(options: Pick<SwitchBotClientOptions, "now"> = {}): Ba
     traits: SWITCHBOT_TRAITS,
     reach: SWITCHBOT_REACH,
     pictureFields: ["imageUrl", "imageBase64"],
+    refusal: (command) => {
+      if (command.toLowerCase() === PICTURE_COMMAND.toLowerCase()) {
+        return "Pictures are sent with send_picture, which waits for the frame and follows them.";
+      }
+      return DELETING.test(command)
+        ? "The relay passes on nothing that deletes or resets, because it can't be undone."
+        : null;
+    },
     connect: (credentials, fetch) => connect(credentials, { ...options, fetch }),
   };
 }
@@ -105,6 +122,10 @@ function connect(
           kind === "url" ? { imageUrl: value } : { imageBase64: value },
           extra,
         ),
+      ),
+    command: (deviceId, command, parameter) =>
+      translated(async () =>
+        extraFields(await client.sendCommand(deviceId, command, parameter), [], deviceId),
       ),
   };
 }

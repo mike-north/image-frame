@@ -47,6 +47,20 @@ export const frameDetails = z.object({
   height: pixels.describe("Height in pixels of the pictures it takes."),
 });
 
+export const command = z.object({
+  command: z.string().min(1).max(100).describe("The maker's own name for it, such as next."),
+  parameter: z
+    .unknown()
+    .optional()
+    .describe('What the maker wants with it, passed on untouched. Left out: "default".'),
+});
+
+export const commandAnswer = z.object({
+  frame_id: z.string(),
+  command: z.string(),
+  maker_answer: makerFields.describe("What the maker answered. It accepted the command, no more."),
+});
+
 const time = z.string().describe("ISO 8601, UTC");
 
 export const task = z.object({

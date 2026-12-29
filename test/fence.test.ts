@@ -8,7 +8,7 @@ const upload = (more: object = {}) =>
 
 function setup() {
   const send = vi.fn(async () => new Response("ok"));
-  return { send, call: fenced(SWITCHBOT_REACH, send) };
+  return { send, call: fenced(SWITCHBOT_REACH, (id) => id === "a" || id === "a b", send) };
 }
 
 describe("the fence around the SwitchBot adapter", () => {
@@ -16,6 +16,7 @@ describe("the fence around the SwitchBot adapter", () => {
     [`${API}/devices`, { method: "GET" }],
     [`${API}/devices/a%20b/status`, { method: "GET", body: null }],
     [`${API}/devices/a/commands`, { method: "POST", body: upload() }],
+    [`${API}/devices/a/commands`, { method: "POST", body: upload({ command: "brandNew" }) }],
   ])("lets %s through, without following redirects", async (address, init) => {
     const { send, call } = setup();
     await call(address, { ...init, redirect: "follow" });
@@ -25,7 +26,12 @@ describe("the fence around the SwitchBot adapter", () => {
   it("S1: stops every other call", async () => {
     const post = (body: BodyInit) => ({ method: "POST", body });
     const calls: [string, RequestInit?][] = [
-      [`${API}/devices/a/commands`, post(upload({ command: "unlock" }))],
+      // Another device, such as a lock at the same kind of address.
+      [`${API}/devices/lock/commands`, post(upload({ command: "unlock" }))],
+      [`${API}/devices/lock/commands`, post(upload())],
+      [`${API}/devices/lock/status`, { method: "GET" }],
+      [`${API}/devices/a%2F..%2Flock/commands`, post(upload())],
+      [`${API}/devices/a/commands`, post(upload({ command: 1 }))],
       [`${API}/devices/a/commands`, post(upload({ commandType: "customize" }))],
       [`${API}/devices/a/commands`, post("null")],
       [`${API}/devices/a/commands`, post("not JSON")],
@@ -44,6 +50,15 @@ describe("the fence around the SwitchBot adapter", () => {
     for (const [address, init] of calls) {
       const { send, call } = setup();
       await expect(call(address, init), address).rejects.toThrow();
+      expect(send).not.toHaveBeenCalled();
+    }
+  });
+
+  it("S19: stops commands that delete or reset, also on a frame", async () => {
+    for (const command of ["deleteImage", "DeleteImage", "clearAlbum", "factoryReset"]) {
+      const { send, call } = setup();
+      const init = { method: "POST", body: upload({ command }) };
+      await expect(call(`${API}/devices/a/commands`, init), command).rejects.toThrow();
       expect(send).not.toHaveBeenCalled();
     }
   });

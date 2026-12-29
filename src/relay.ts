@@ -13,7 +13,7 @@ import type { Env } from "./env.ts";
 import { RelayError } from "./errors.ts";
 import { fenced } from "./fence.ts";
 import { createMcp } from "./mcp.ts";
-import { sha256Hex, takePicture } from "./picture.ts";
+import { MAX_EXTRA_LENGTH, sha256Hex, takePicture } from "./picture.ts";
 import { FrameQueue, type FrameView, type Task, type TaskInput } from "./queue.ts";
 import { setUpTables } from "./schema.ts";
 import { createKeyPair, type KeyPair, open } from "./seal.ts";
@@ -41,6 +41,18 @@ export type SendInput = TaskInput & {
   image_base64?: string | undefined;
   maker_fields?: MakerFields | undefined;
 };
+
+export interface CommandInput {
+  frame_id: string;
+  command: string;
+  parameter?: unknown;
+}
+
+export interface CommandAnswer {
+  frame_id: string;
+  command: string;
+  maker_answer: MakerFields;
+}
 
 export interface FrameList {
   /** Something to tell the owner about the relay itself. */
@@ -227,6 +239,18 @@ export class Relay extends DurableObject<Env> {
     return this.queue.add({ ...input, picture });
   }
 
+  /** Passes on a command other than a picture, whether or not the relay knows it. */
+  async sendCommand({ frame_id, command, parameter }: CommandInput): Promise<CommandAnswer> {
+    this.#mustBeSetUp();
+    const refusal = this.#backend(this.queue.backendOf(frame_id)).refusal(command);
+    if (refusal) throw new RelayError("invalid_input", refusal, "Nothing was sent.");
+    if (JSON.stringify(parameter ?? "").length > MAX_EXTRA_LENGTH) {
+      throw new RelayError("invalid_input", "The parameter is too long.", "Send a shorter one.");
+    }
+    const maker_answer = await this.queue.command(frame_id, command, parameter ?? "default");
+    return { frame_id, command, maker_answer };
+  }
+
   #mustBeSetUp(): void {
     if (this.#connections.size > 0) return;
     throw new RelayError(
@@ -395,7 +419,7 @@ export class Relay extends DurableObject<Env> {
   #connect(backend: Backend, sealed: string): LimitedConnection {
     const connection = backend.connect(
       () => this.#open(backend.id, sealed),
-      fenced(backend.reach, this.#fetch),
+      fenced(backend.reach, (deviceId) => this.queue.isFrame(backend.id, deviceId), this.#fetch),
     );
     const { id, traits } = backend;
     const calls = new CallLimit({

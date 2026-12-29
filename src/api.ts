@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { asRelayError, RelayError } from "./errors.ts";
 import type { Relay } from "./relay.ts";
-import { frameDetails, picture, sending } from "./shapes.ts";
+import { command, frameDetails, picture, sending } from "./shapes.ts";
 
 const MAX_WAIT_SECONDS = 50;
 
@@ -42,6 +42,10 @@ async function route(relay: Relay, request: Request): Promise<Response> {
       status: 202,
       headers: { Location: `/api/v1/tasks/${task.task_id}` },
     });
+  }
+  if (is("POST", "frames", 3) && action === "commands") {
+    const input = parse(command, await json(request));
+    return Response.json(await relay.sendCommand({ frame_id: id, ...input }));
   }
   if (is("GET", "tasks", 2)) {
     const seconds = Number(url.searchParams.get("wait") ?? 0);

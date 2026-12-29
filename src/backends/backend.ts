@@ -1,8 +1,8 @@
 import type { Reach } from "../fence.ts";
 
 /**
- * What the relay needs from a maker's API. An adapter offers these few actions and nothing else:
- * the same credentials may also open doors, so there is no way to pass a command through.
+ * What the relay needs from a maker's API. The same credentials may also open doors, so an adapter
+ * offers these few actions, and only for devices that display art.
  */
 export interface Backend {
   /** Stays the same forever: it is stored with every frame. */
@@ -15,6 +15,12 @@ export interface Backend {
   readonly traits: FrameTraits;
   /** The fields of the maker's request that hold the picture, so nothing extra may use them. */
   readonly pictureFields: readonly string[];
+  /**
+   * Why a command isn't passed on, for people. Null if it is. Where a device does nothing but display
+   * art, let through every command, also ones that don't exist yet, but none that deletes. Where it
+   * does more, as a TV does, let through only a list.
+   */
+  refusal(command: string): string | null;
   /** Every call it may make. The relay stops all others. */
   readonly reach: Reach;
   /**
@@ -42,6 +48,8 @@ export interface Connection {
    * request beside the picture, untouched, whether or not the adapter knows its fields.
    */
   send(deviceId: string, image: Image, extra: MakerFields): Promise<void>;
+  /** Passes a command on, and gives the maker's answer without device ids. Rejects as `send` does. */
+  command(deviceId: string, command: string, parameter: unknown): Promise<MakerFields>;
 }
 
 /** Fields as the maker names them. The relay doesn't need to know them. */
