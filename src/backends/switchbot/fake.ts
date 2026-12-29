@@ -21,6 +21,7 @@ export type FakeUploadBehavior =
   | "upload_limit"
   | "too_large"
   | "rate_limited"
+  | "dead_link"
   | "network_error";
 
 export interface FakeUpload {
@@ -135,6 +136,13 @@ export class FakeSwitchBot {
     switch (behavior) {
       case "network_error":
         throw new TypeError("connection reset");
+      case "dead_link":
+        return Response.json({
+          statusCode: 190,
+          body: {},
+          message:
+            "rpc error: code = Unknown desc = code=7302 message=prepare original image failed: status 404",
+        });
       case "too_large":
         return Response.json({ message: "Request body is too large" }, { status: 413 });
       case "rate_limited":

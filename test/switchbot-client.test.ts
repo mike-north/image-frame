@@ -84,6 +84,7 @@ describe("uploading", () => {
     ["too_large", "too_large"],
     ["rate_limited", "rate_limited"],
     ["network_error", "network"],
+    ["dead_link", "bad_picture"],
   ] as const)("reports %s as %s", async (behavior, kind) => {
     const { client, fake } = setup();
     fake.nextUploads.push(behavior);

@@ -4,6 +4,8 @@ export type SwitchBotErrorKind =
   | "rate_limited"
   /** The request body was over SwitchBot's size limit. */
   | "too_large"
+  /** SwitchBot couldn't open the link, or couldn't read the picture. Nothing was changed. */
+  | "bad_picture"
   /** The frame's upload limit was reached (statusCode 402). */
   | "upload_limit"
   | "device_offline"
@@ -40,7 +42,9 @@ export function kindForHttpStatus(status: number): SwitchBotErrorKind {
   return "unknown";
 }
 
-export function kindForStatusCode(code: number): SwitchBotErrorKind {
+export function kindForStatusCode(code: number, message = ""): SwitchBotErrorKind {
+  // SwitchBot uses 190 for many things. Seen with a link that answered 404.
+  if (code === 190 && message.includes("prepare original image failed")) return "bad_picture";
   if (code === 401) return "unauthorized";
   if (code === 402) return "upload_limit";
   if (code === 152) return "device_not_found";

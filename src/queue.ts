@@ -32,6 +32,8 @@ const KEEP_TASKS_MS = 30 * DAY;
 /** When something that should have been done wasn't, for a reason nobody foresaw. */
 const STUCK_MS = 10 * MINUTE;
 
+/** Follows the problem in a message, so that #giveUp can find the problem again. */
+const UNSURE = "It isn't known yet whether the frame got it.";
 const REPLACED = "A newer picture for this frame took its place, so this one was not sent.";
 
 export const TASK_STATES = [
@@ -186,6 +188,13 @@ const textOf = (error: unknown): string =>
   error instanceof BackendError || error instanceof CallLimitError
     ? error.message
     : "The frame's maker gave an answer that could not be used.";
+
+/** The whole chain, for the owner's own logs. */
+function causesOf(error: unknown): string {
+  const parts: string[] = [];
+  for (let at = error; at instanceof Error; at = at.cause) parts.push(`${at.name}: ${at.message}`);
+  return parts.join(" < ");
+}
 
 /** When to look at a frame after sending to it: once early for a stuck one, then when it's due. */
 export function checkTimes({ drawMs, confirmMs, suspiciouslyFastMs }: FrameTraits): number[] {
@@ -610,9 +619,10 @@ export class FrameQueue {
             : "unknown";
       if (failure === "unknown") {
         // It may have arrived. Watching the status is the only way to know.
+        console.warn("A send wasn't confirmed.", frame.frame_id, causesOf(error));
         this.#setTask(taskId, {
           state: "sent",
-          message: `The answer was lost, so it isn't known yet whether the frame got it.${note}`,
+          message: `${textOf(error)} ${UNSURE}${note}`,
         });
       } else if (failure === "retry") {
         this.#retryLater(this.#task(taskId), textOf(error));
@@ -678,7 +688,9 @@ export class FrameQueue {
   }
 
   #giveUp(task: TaskRow, reason: string): void {
-    this.#finishTask(task, "unconfirmed", `${reason} Look at the frame, or send it again later.`);
+    const [problem, unsure] = task.message.split(UNSURE);
+    const why = unsure === undefined ? reason : `${reason} The last answer was: ${problem?.trim()}`;
+    this.#finishTask(task, "unconfirmed", `${why} Look at the frame, or send it again later.`);
     // It may still have drawn, so the frame needs its rest.
     this.#setFrame(task.frame_id, { rested_from: this.#options.clock.now() });
   }

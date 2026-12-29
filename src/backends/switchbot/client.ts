@@ -138,7 +138,7 @@ export class SwitchBotClient {
     }
     if (json.statusCode !== 100) {
       throw new SwitchBotError(
-        kindForStatusCode(json.statusCode),
+        kindForStatusCode(json.statusCode, message),
         `SwitchBot answered status ${json.statusCode}${message ? `: ${message}` : ""}`,
         { httpStatus: response.status, statusCode: json.statusCode },
       );

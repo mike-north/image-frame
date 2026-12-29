@@ -102,6 +102,7 @@ function withoutSignature(imageUrl: string): string {
 
 function failureFor(error: SwitchBotError): BackendFailure {
   if (error.kind === "device_offline" || error.kind === "rate_limited") return "retry";
+  if (error.kind === "bad_picture") return "permanent";
   if (error.kind === "network" || error.kind === "bad_response") return "unknown";
   if ((error.httpStatus ?? 0) >= 500 || error.statusCode === 190) return "unknown";
   return "permanent";
@@ -115,6 +116,10 @@ function messageFor(error: SwitchBotError): string {
       return "SwitchBot is asking for fewer requests.";
     case "too_large":
       return "SwitchBot refused the picture because the file is too large.";
+    case "bad_picture": {
+      const status = /status (\d{3})/.exec(error.message.split("failed").pop() ?? "")?.[1];
+      return `SwitchBot couldn't open the picture${status ? ` (HTTP ${status})` : ""}. A link must still work when the picture is sent.`;
+    }
     case "upload_limit":
       return "The frame's upload limit is reached. Remove pictures from its album in the SwitchBot app.";
     case "unauthorized":

@@ -250,11 +250,20 @@ describe("when something goes wrong", () => {
     expect(t.sent()).toEqual([]);
   });
 
+  test("gives up at once when the maker can't open the link", async (t) => {
+    t.behave("dead_link");
+    const id = t.send("A");
+    await t.pass(30 * SECOND);
+    expect(t.state(id)).toBe("failed");
+    expect(t.queue.task(id).message).toMatch(/couldn't open the picture \(HTTP 404\)/);
+    expect(t.sent()).toEqual(["A"]);
+  });
+
   test("watches rather than resending when the answer was lost", async (t) => {
     t.behave("network_error");
     const id = t.send("A");
     await t.pass(30 * SECOND);
-    expect(t.queue.task(id).message).toMatch(/lost/);
+    expect(t.queue.task(id).message).toMatch(/could not be reached.*isn't known yet/);
     expect(t.sent()).toEqual(["A"]);
   });
 
