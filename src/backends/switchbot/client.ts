@@ -5,6 +5,8 @@ export interface ArtFrame {
   deviceId: string;
   name: string;
   deviceType: string;
+  /** The device as SwitchBot lists it. */
+  raw: Json;
 }
 
 export interface ArtFrameStatus {
@@ -16,6 +18,8 @@ export interface ArtFrameStatus {
   /** Temporary link to the picture SwitchBot believes is showing. It expires after about 20 minutes. */
   imageUrl: string | null;
   firmware: string | null;
+  /** The whole status as SwitchBot gives it. */
+  raw: Json;
 }
 
 export interface SwitchBotClientOptions {
@@ -64,7 +68,8 @@ export class SwitchBotClient {
       const { deviceId, deviceName, deviceType } = device;
       if (typeof deviceId !== "string" || typeof deviceType !== "string") return [];
       if (!deviceType.startsWith("AI Art Frame")) return [];
-      return [{ deviceId, deviceType, name: typeof deviceName === "string" ? deviceName : "" }];
+      const name = typeof deviceName === "string" ? deviceName : "";
+      return [{ deviceId, deviceType, name, raw: device }];
     });
   }
 
@@ -80,6 +85,7 @@ export class SwitchBotClient {
       slideshow: body.displayMode === 1,
       imageUrl: typeof body.imageUrl === "string" && body.imageUrl !== "" ? body.imageUrl : null,
       firmware: typeof body.version === "string" ? body.version : null,
+      raw: body,
     };
   }
 
@@ -90,11 +96,12 @@ export class SwitchBotClient {
   async uploadImage(
     deviceId: string,
     image: { imageUrl: string } | { imageBase64: string },
+    extra: Readonly<Json> = {},
   ): Promise<void> {
     await this.#request("POST", `/v1.1/devices/${encodeURIComponent(deviceId)}/commands`, {
       commandType: "command",
       command: "uploadImage",
-      parameter: image,
+      parameter: { ...extra, ...image },
     });
   }
 

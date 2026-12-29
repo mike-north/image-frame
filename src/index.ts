@@ -21,8 +21,9 @@ import { SEAL_SCRIPT } from "./seal.ts";
 export { Relay } from "./relay.ts";
 
 const MINUTE = 60_000;
-const DAY_SECONDS = 24 * 60 * 60;
 const MIN_PASSPHRASE = 16;
+/** The library takes an explicit `undefined` as "never", which its types don't say. */
+const NEVER_EXPIRE = { refreshTokenTTL: undefined, clientRegistrationTTL: undefined } as object;
 /** Everyone who signs in is the same person: the owner of this copy. */
 const OWNER = "owner";
 const SCOPE = "frames";
@@ -51,9 +52,9 @@ function providerFor(origin: string): OAuthProvider<Env> {
     },
     scopesSupported: [SCOPE, "offline_access"],
     requiredScopes: [SCOPE],
-    // An app stays signed in while it is used at least this often.
-    refreshTokenTTL: 90 * DAY_SECONDS,
-    refreshTokenIdleTTL: 90 * DAY_SECONDS,
+    // An app stays signed in until the owner signs it out. The library's own defaults would end that
+    // after some months, and the owner would have to connect the app again.
+    ...NEVER_EXPIRE,
     resourceMetadata: {
       resource: `${origin}/mcp`,
       authorization_servers: [origin],
@@ -95,18 +96,25 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
-/** Anyone may ask, so it says only whether the relay is ready, and never why not. */
+/**
+ * Anyone may ask, so it says only whether the relay is ready, never why not, and whether a newer
+ * version is out. An older version still works, so that alone never makes it unhealthy. One that
+ * was stopped is.
+ */
 async function health(env: Env): Promise<Response> {
-  const healthy =
-    isReady(env) &&
-    (await relayOf(env)
-      .isHealthy()
-      .catch(() => false));
+  const relay = relayOf(env);
+  const healthy = isReady(env) && (await relay.isHealthy().catch(() => false));
+  const about = healthy ? await relay.version().catch(() => null) : null;
+  const status = !healthy ? "unavailable" : about?.stopped ? "stopped" : "ok";
   return Response.json(
-    { status: healthy ? "ok" : "unavailable" },
+    { status, ...about },
     {
-      status: healthy ? 200 : 503,
-      headers: { "Cache-Control": "no-store", ...(healthy ? {} : { "Retry-After": "5" }) },
+      status: status === "ok" ? 200 : 503,
+      headers: {
+        "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": "*",
+        ...(status !== "unavailable" ? {} : { "Retry-After": "5" }),
+      },
     },
   );
 }
@@ -205,12 +213,14 @@ async function authorize(request: Request, env: EnvWithOAuth): Promise<Response>
  * and no other site can press a button here.
  */
 async function owner(request: Request, env: EnvWithOAuth): Promise<Response> {
-  if (request.method !== "POST") return ownerPage();
+  const relay = relayOf(env);
+  const show = async (message?: string, status = 200) =>
+    ownerPage(await relay.version(), await relay.makers(), message, status);
+  if (request.method !== "POST") return show();
   const form = await request.formData();
   const given = String(form.get("passphrase") ?? "");
   const refused = await refusal(request, env, given);
-  if (refused) return ownerPage(refused, 403);
-  const relay = relayOf(env);
+  if (refused) return show(refused, 403);
   switch (form.get("action")) {
     // Sent by the install page, which can't have the passphrase saved for this address itself.
     case "save":
@@ -236,7 +246,7 @@ async function owner(request: Request, env: EnvWithOAuth): Promise<Response> {
       );
     }
     default:
-      return ownerPage("Choose one of the buttons.", 400);
+      return show("Choose one of the buttons.", 400);
   }
 }
 

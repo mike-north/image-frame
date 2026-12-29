@@ -43,8 +43,19 @@ never ask for the credentials of the frames: those are typed on the visitor's ow
 - It repeats the bindings, flags and migrations of the relay's `wrangler.jsonc` in
   `installer/src/install.ts`. Change both together.
 - The page installs only the release in `installer/wrangler.jsonc`, and only if its fingerprint matches,
-  so update both values there after a release.
+  so update both values there after a release. Relays read the version from there too
+  (`/latest.json`). Raise `OLDEST_GOOD` only when older versions have a problem that their owners should
+  know about, because AI apps then tell them.
 - Deploy it with `pnpm exec wrangler deploy -c installer/wrangler.jsonc`.
+
+### Stopping a version
+
+If a released version is dangerous, add it to `STOPPED` in `installer/wrangler.jsonc` and deploy the install
+page. Relays of that version make no more calls to a maker within the hour. If credentials may have leaked,
+add it to `LEAKED` too, and the message asks for new ones. This stops the frames of everyone who has that
+version, so only the maintainer decides it. Release a fixed version first if that can be done quickly.
+
+It can't stop a relay whose code someone has changed, and it says nothing about who is affected.
 
 ## Releases
 
@@ -57,8 +68,14 @@ never ask for the credentials of the frames: those are typed on the visitor's ow
 ## Adding a maker
 
 Write an adapter that is a `Backend` (`src/backends/backend.ts`) and add it to
-`src/backends/index.ts`. The setup page builds its form from the adapter's `fields`. Offer only what
+`src/backends/index.ts`. In `reach`, list the exact calls it makes. `src/fence.ts` stops all others. The setup page builds its form from the adapter's `fields`. Offer only what
 that interface has, and never a way to send any other command.
+
+## The spec
+
+[SPEC.md](SPEC.md) lists what the relay does and never does. Put a line's number in the name of the test
+that proves it. The tools are frozen in `test/tools.json`: apps keep a copy of them until a person
+refreshes it by hand, so don't change that file to make a test pass.
 
 ## Conventions
 

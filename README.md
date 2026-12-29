@@ -15,8 +15,9 @@ gives your AI apps (over MCP) and your programs (over REST) one safe way to send
 
 It works with SwitchBot AI Art Frames today. Other makers can be added as adapters.
 
-> **Status:** early. It has been tested against a stand-in for SwitchBot, not yet on Cloudflare or
-> with real frames.
+> **Status:** early. It runs on Cloudflare's free plan and has sent a picture to a real frame.
+
+[SPEC.md](SPEC.md) says exactly what it does and never does.
 
 ## Set it up
 
@@ -114,8 +115,32 @@ curl "https://<your relay>/api/v1/frames/hall/pictures" -H "Authorization: Beare
   -d '{ "image_url": "https://example.com/finished.png", "reference": "my-picture" }'
 ```
 
+SwitchBot may offer more one day than a picture. Whatever you put in `maker_fields` goes into its request
+untouched, and whatever it reports about a frame beyond what the relay knows is in the frame's own
+`maker_fields`. Neither needs a new version of the relay.
+
 Repeating a call with the same `request_id` never sends twice. Errors have a `code`, a `message` and
 a `next_step`.
+
+## Upgrading
+
+The relay never changes itself. When a newer version is out, its owner page has an **Upgrade** button. It
+opens the install page, which replaces only the code: your frames, apps and passphrase stay as they are.
+
+Any app can tell you too. `GET /health` needs no sign-in, and answers with the version, the newest one and,
+if yours is older, where to upgrade:
+
+```json
+{ "status": "ok", "version": "0.3.0", "latest_version": "0.4.0", "upgrade_url": "https://onboarding.image-frame.com" }
+```
+
+To know this, the relay reads a small public file on the install page once an hour at most. It sends nothing
+about you or your frames, but Cloudflare adds the domain of your relay to every request a Worker makes. The
+install page doesn't store it.
+
+That file can also stop a version. If a version turns out to be dangerous, it makes no more calls to your
+frames' maker, and the health check, your apps and the owner page say so. Nothing is deleted, and after the
+upgrade it carries on. If the file can't be reached, your relay keeps working.
 
 ## Keeping it safe
 

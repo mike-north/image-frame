@@ -18,6 +18,8 @@ export const sending = {
   request_id: requestId.optional(),
 };
 
+const makerFields = z.record(z.string(), z.unknown());
+
 /** The picture itself, for everything that takes JSON. */
 export const picture = {
   image_url: z
@@ -30,6 +32,11 @@ export const picture = {
     .string()
     .optional()
     .describe("Or the file itself as base64. It is passed on exactly as given."),
+  maker_fields: makerFields
+    .optional()
+    .describe(
+      "Rarely needed. More fields for the maker's own request, by the maker's names, for something its API offers beyond the picture. They are passed on untouched, and the relay doesn't check that the maker knows them.",
+    ),
 };
 
 const pixels = z.number().int().min(1).max(20_000).nullable().optional();
@@ -84,11 +91,15 @@ export const frame = z.object({
     .describe(
       "A receipt for the last picture the relay sent. If last_changed_by is elsewhere, something else is probably showing.",
     ),
+  maker_fields: makerFields.describe(
+    "Whatever else the maker reports about it, by the maker's own names. The relay doesn't interpret these.",
+  ),
   max_file_bytes: z.number().describe("For image_base64, counted before the encoding."),
   task: task.nullable().describe("The picture waiting or being sent, or else the last one."),
 });
 
 export const frameList = z.object({
+  notice: z.string().nullable().describe("Something to tell the owner about the relay itself."),
   frames: z.array(frame),
   limits: z.array(
     z.object({

@@ -39,7 +39,7 @@ describe("signing", () => {
 });
 
 describe("reading", () => {
-  it("lists only art frames", async () => {
+  it("S2: lists only art frames", async () => {
     const client = answering({
       statusCode: 100,
       body: {
@@ -49,14 +49,14 @@ describe("reading", () => {
         ],
       },
     });
-    expect(await client.listFrames()).toEqual([
-      { deviceId: "1", name: "Hall", deviceType: "AI Art Frame 2" },
-    ]);
+    const frames = await client.listFrames();
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toMatchObject({ deviceId: "1", name: "Hall", deviceType: "AI Art Frame 2" });
   });
 
   it("reads a frame's status", async () => {
     const { client } = setup();
-    expect(await client.getStatus("frame-a")).toEqual({
+    expect(await client.getStatus("frame-a")).toMatchObject({
       deviceId: "frame-a",
       online: true,
       battery: 100,

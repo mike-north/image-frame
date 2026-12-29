@@ -1,0 +1,1091 @@
+[
+  {
+    "name": "list_frames",
+    "title": "List frames",
+    "description": "Lists the picture frames with their room, size, battery, whether they need a firmware update, when each last changed, when each can take a new picture, and the calls left today.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {}
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "notice": {
+          "description": "Something to tell the owner about the relay itself.",
+          "type": ["string", "null"]
+        },
+        "frames": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "frame_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "room": {
+                "type": ["string", "null"]
+              },
+              "model": {
+                "type": "string"
+              },
+              "width": {
+                "type": ["number", "null"]
+              },
+              "height": {
+                "type": ["number", "null"]
+              },
+              "orientation": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["portrait", "landscape", "square"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "online": {
+                "type": ["boolean", "null"]
+              },
+              "battery": {
+                "description": "Percent",
+                "type": ["number", "null"]
+              },
+              "needs_update": {
+                "description": "True if its firmware is older than on another frame of the same model here. Null if there is none to compare with.",
+                "type": ["boolean", "null"]
+              },
+              "checked_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "ISO 8601, UTC"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "last_changed_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "ISO 8601, UTC"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When its picture was last seen to change. Null if not since the relay was set up."
+              },
+              "last_changed_by": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["relay", "elsewhere"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "next_send_at": {
+                "type": "string",
+                "description": "The earliest time at which a new picture could be sent."
+              },
+              "last_sent": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "task_id": {
+                        "type": "string"
+                      },
+                      "etag": {
+                        "type": "string",
+                        "description": "SHA-256 of the image_url or image_base64 text, exactly as given."
+                      },
+                      "reference": {
+                        "description": "What the sender calls the picture.",
+                        "type": ["string", "null"]
+                      },
+                      "sent_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "ISO 8601, UTC"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["task_id", "etag", "reference", "sent_at"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "A receipt for the last picture the relay sent. If last_changed_by is elsewhere, something else is probably showing."
+              },
+              "maker_fields": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "description": "Whatever else the maker reports about it, by the maker's own names. The relay doesn't interpret these."
+              },
+              "max_file_bytes": {
+                "type": "number",
+                "description": "For image_base64, counted before the encoding."
+              },
+              "task": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "task_id": {
+                        "type": "string"
+                      },
+                      "frame_id": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "waiting",
+                          "sending",
+                          "sent",
+                          "probably_showing",
+                          "unconfirmed",
+                          "failed",
+                          "cancelled",
+                          "replaced"
+                        ]
+                      },
+                      "finished": {
+                        "type": "boolean",
+                        "description": "True once nothing more will happen."
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "etag": {
+                        "type": "string",
+                        "description": "SHA-256 of the image_url or image_base64 text, exactly as given."
+                      },
+                      "reference": {
+                        "description": "What the sender calls the picture.",
+                        "type": ["string", "null"]
+                      },
+                      "created_at": {
+                        "type": "string",
+                        "description": "ISO 8601, UTC"
+                      },
+                      "sends_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "ISO 8601, UTC"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "While it waits: when it will probably be sent."
+                      },
+                      "sent_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "ISO 8601, UTC"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "finished_at": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "description": "ISO 8601, UTC"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "task_id",
+                      "frame_id",
+                      "state",
+                      "finished",
+                      "message",
+                      "etag",
+                      "reference",
+                      "created_at",
+                      "sends_at",
+                      "sent_at",
+                      "finished_at"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The picture waiting or being sent, or else the last one."
+              }
+            },
+            "required": [
+              "frame_id",
+              "name",
+              "room",
+              "model",
+              "width",
+              "height",
+              "orientation",
+              "online",
+              "battery",
+              "needs_update",
+              "checked_at",
+              "last_changed_at",
+              "last_changed_by",
+              "next_send_at",
+              "last_sent",
+              "maker_fields",
+              "max_file_bytes",
+              "task"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "backend": {
+                "type": "string"
+              },
+              "calls_per_day": {
+                "type": "number"
+              },
+              "calls_left": {
+                "type": "number"
+              },
+              "rest_minutes": {
+                "type": "number"
+              }
+            },
+            "required": ["backend", "calls_per_day", "calls_left", "rest_minutes"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["notice", "frames", "limits"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "send_picture",
+    "title": "Send a picture",
+    "description": "Queues a finished picture for one frame and returns a task at once. Give image_url or image_base64. It is passed on unchanged when the frame has rested. A picture still waiting for that frame is replaced.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "frame_id": {
+          "type": "string",
+          "description": "From list_frames"
+        },
+        "image_url": {
+          "description": "Direct https link to a finished JPEG or PNG. The frames' maker opens it when the picture is sent, so it must still work at sends_at.",
+          "type": "string"
+        },
+        "image_base64": {
+          "description": "Or the file itself as base64. It is passed on exactly as given.",
+          "type": "string"
+        },
+        "maker_fields": {
+          "description": "Rarely needed. More fields for the maker's own request, by the maker's names, for something its API offers beyond the picture. They are passed on untouched, and the relay doesn't check that the maker knows them.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "reference": {
+          "description": "What you call this picture. It comes back with the task and the frame.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "request_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Any text of your own. Repeating a call with the same one never sends twice."
+        }
+      },
+      "required": ["frame_id"]
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "frame_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "sending",
+            "sent",
+            "probably_showing",
+            "unconfirmed",
+            "failed",
+            "cancelled",
+            "replaced"
+          ]
+        },
+        "finished": {
+          "type": "boolean",
+          "description": "True once nothing more will happen."
+        },
+        "message": {
+          "type": "string"
+        },
+        "etag": {
+          "type": "string",
+          "description": "SHA-256 of the image_url or image_base64 text, exactly as given."
+        },
+        "reference": {
+          "description": "What the sender calls the picture.",
+          "type": ["string", "null"]
+        },
+        "created_at": {
+          "type": "string",
+          "description": "ISO 8601, UTC"
+        },
+        "sends_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601, UTC"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "While it waits: when it will probably be sent."
+        },
+        "sent_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601, UTC"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601, UTC"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "task_id",
+        "frame_id",
+        "state",
+        "finished",
+        "message",
+        "etag",
+        "reference",
+        "created_at",
+        "sends_at",
+        "sent_at",
+        "finished_at"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "wait_for_task",
+    "title": "Wait for a task",
+    "description": "Answers as soon as a task is finished, or after the given time with where it stands. Look at sends_at first: a resting frame can take minutes. Use 0 seconds to only look.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "max_seconds": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        }
+      },
+      "required": ["task_id"]
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "frame_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "sending",
+            "sent",
+            "probably_showing",
+            "unconfirmed",
+            "failed",
+            "cancelled",
+            "replaced"
+          ]
+        },
+        "finished": {
+          "type": "boolean",
+          "description": "True once nothing more will happen."
+        },
+        "message": {
+          "type": "string"
+        },
+        "etag": {
+          "type": "string",
+          "description": "SHA-256 of the image_url or image_base64 text, exactly as given."
+        },
+        "reference": {
+          "description": "What the sender calls the picture.",
+          "type": ["string", "null"]
+        },
+        "created_at": {
+          "type": "string",
+          "description": "ISO 8601, UTC"
+        },
+        "sends_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601, UTC"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "While it waits: when it will probably be sent."
+        },
+        "sent_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601, UTC"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601, UTC"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "task_id",
+        "frame_id",
+        "state",
+        "finished",
+        "message",
+        "etag",
+        "reference",
+        "created_at",
+        "sends_at",
+        "sent_at",
+        "finished_at"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "cancel_task",
+    "title": "Cancel a task",
+    "description": "Cancels a picture that hasn't been sent yet.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": ["task_id"]
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "frame_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "sending",
+            "sent",
+            "probably_showing",
+            "unconfirmed",
+            "failed",
+            "cancelled",
+            "replaced"
+          ]
+        },
+        "finished": {
+          "type": "boolean",
+          "description": "True once nothing more will happen."
+        },
+        "message": {
+          "type": "string"
+        },
+        "etag": {
+          "type": "string",
+          "description": "SHA-256 of the image_url or image_base64 text, exactly as given."
+        },
+        "reference": {
+          "description": "What the sender calls the picture.",
+          "type": ["string", "null"]
+        },
+        "created_at": {
+          "type": "string",
+          "description": "ISO 8601, UTC"
+        },
+        "sends_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601, UTC"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "While it waits: when it will probably be sent."
+        },
+        "sent_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601, UTC"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601, UTC"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "task_id",
+        "frame_id",
+        "state",
+        "finished",
+        "message",
+        "etag",
+        "reference",
+        "created_at",
+        "sends_at",
+        "sent_at",
+        "finished_at"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_current_picture",
+    "title": "Get the current picture",
+    "description": "Gets a temporary link to the picture that the frame's maker believes is showing. It is the maker's own copy, and anyone with the link can open it until it expires.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "frame_id": {
+          "type": "string",
+          "description": "From list_frames"
+        }
+      },
+      "required": ["frame_id"]
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "frame_id": {
+          "type": "string"
+        },
+        "image_url": {
+          "type": ["string", "null"]
+        },
+        "image_url_expires_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601, UTC"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_changed_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601, UTC"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_changed_by": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["relay", "elsewhere"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "frame_id",
+        "image_url",
+        "image_url_expires_at",
+        "last_changed_at",
+        "last_changed_by"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "describe_frame",
+    "title": "Describe a frame",
+    "description": "Notes what the maker's API doesn't say about a frame: its room, and the size of picture it takes. The relay only passes these on, so that senders can prepare the right picture. Null forgets a value.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "room": {
+          "description": "Such as Dining room.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "width": {
+          "description": "Width in pixels of the pictures it takes.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "height": {
+          "description": "Height in pixels of the pictures it takes.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "frame_id": {
+          "type": "string",
+          "description": "From list_frames"
+        }
+      },
+      "required": ["frame_id"]
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "frame_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "room": {
+          "type": ["string", "null"]
+        },
+        "model": {
+          "type": "string"
+        },
+        "width": {
+          "type": ["number", "null"]
+        },
+        "height": {
+          "type": ["number", "null"]
+        },
+        "orientation": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["portrait", "landscape", "square"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "online": {
+          "type": ["boolean", "null"]
+        },
+        "battery": {
+          "description": "Percent",
+          "type": ["number", "null"]
+        },
+        "needs_update": {
+          "description": "True if its firmware is older than on another frame of the same model here. Null if there is none to compare with.",
+          "type": ["boolean", "null"]
+        },
+        "checked_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601, UTC"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_changed_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "ISO 8601, UTC"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When its picture was last seen to change. Null if not since the relay was set up."
+        },
+        "last_changed_by": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["relay", "elsewhere"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_send_at": {
+          "type": "string",
+          "description": "The earliest time at which a new picture could be sent."
+        },
+        "last_sent": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "etag": {
+                  "type": "string",
+                  "description": "SHA-256 of the image_url or image_base64 text, exactly as given."
+                },
+                "reference": {
+                  "description": "What the sender calls the picture.",
+                  "type": ["string", "null"]
+                },
+                "sent_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "ISO 8601, UTC"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["task_id", "etag", "reference", "sent_at"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A receipt for the last picture the relay sent. If last_changed_by is elsewhere, something else is probably showing."
+        },
+        "maker_fields": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {},
+          "description": "Whatever else the maker reports about it, by the maker's own names. The relay doesn't interpret these."
+        },
+        "max_file_bytes": {
+          "type": "number",
+          "description": "For image_base64, counted before the encoding."
+        },
+        "task": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "frame_id": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "waiting",
+                    "sending",
+                    "sent",
+                    "probably_showing",
+                    "unconfirmed",
+                    "failed",
+                    "cancelled",
+                    "replaced"
+                  ]
+                },
+                "finished": {
+                  "type": "boolean",
+                  "description": "True once nothing more will happen."
+                },
+                "message": {
+                  "type": "string"
+                },
+                "etag": {
+                  "type": "string",
+                  "description": "SHA-256 of the image_url or image_base64 text, exactly as given."
+                },
+                "reference": {
+                  "description": "What the sender calls the picture.",
+                  "type": ["string", "null"]
+                },
+                "created_at": {
+                  "type": "string",
+                  "description": "ISO 8601, UTC"
+                },
+                "sends_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "ISO 8601, UTC"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "While it waits: when it will probably be sent."
+                },
+                "sent_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "ISO 8601, UTC"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "finished_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "ISO 8601, UTC"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "task_id",
+                "frame_id",
+                "state",
+                "finished",
+                "message",
+                "etag",
+                "reference",
+                "created_at",
+                "sends_at",
+                "sent_at",
+                "finished_at"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The picture waiting or being sent, or else the last one."
+        }
+      },
+      "required": [
+        "frame_id",
+        "name",
+        "room",
+        "model",
+        "width",
+        "height",
+        "orientation",
+        "online",
+        "battery",
+        "needs_update",
+        "checked_at",
+        "last_changed_at",
+        "last_changed_by",
+        "next_send_at",
+        "last_sent",
+        "maker_fields",
+        "max_file_bytes",
+        "task"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "create_setup_link",
+    "title": "Create a setup link",
+    "description": "Makes a link that works once, for 15 minutes. The owner opens it to connect the relay to the frames' maker, or to replace the credentials. Give it only to the owner.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {}
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "string",
+          "description": "ISO 8601, UTC"
+        }
+      },
+      "required": ["url", "expires_at"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  }
+]

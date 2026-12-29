@@ -1,4 +1,4 @@
-export const SCHEMA = `
+const SCHEMA = `
   CREATE TABLE IF NOT EXISTS key_pair (
     id INTEGER PRIMARY KEY CHECK (id = 1), public_key TEXT NOT NULL, private_key TEXT NOT NULL
   ) STRICT;
@@ -26,6 +26,8 @@ export const SCHEMA = `
     rested_from INTEGER,
     polled_at INTEGER NOT NULL DEFAULT 0,
     seen_at INTEGER,
+    listed_extra TEXT,
+    status_extra TEXT,
     UNIQUE (backend, device_id)
   ) STRICT;
   CREATE TABLE IF NOT EXISTS tasks (
@@ -45,7 +47,9 @@ export const SCHEMA = `
     sent_at INTEGER,
     ended_at INTEGER,
     attempts INTEGER NOT NULL DEFAULT 0,
-    baseline_key TEXT
+    baseline_key TEXT,
+    extra TEXT,
+    extra_etag TEXT
   ) STRICT;
   CREATE INDEX IF NOT EXISTS tasks_by_frame ON tasks (frame_id, seq);
   CREATE TABLE IF NOT EXISTS calls (backend TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
@@ -54,5 +58,26 @@ export const SCHEMA = `
   CREATE TABLE IF NOT EXISTS api_keys (
     hash TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS latest (
+    id INTEGER PRIMARY KEY CHECK (id = 1), asked_at INTEGER NOT NULL, answer TEXT
+  ) STRICT;
   CREATE TABLE IF NOT EXISTS tries (name TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
 `;
+
+/** Columns that a relay set up with an older version doesn't have yet. Only ever add to this list. */
+const ADDED = [
+  ["frames", "listed_extra TEXT"],
+  ["frames", "status_extra TEXT"],
+  ["tasks", "extra TEXT"],
+  ["tasks", "extra_etag TEXT"],
+] as const;
+
+/** Makes the tables, or brings those of an older version up to date without touching what they hold. */
+export function setUpTables(sql: SqlStorage): void {
+  sql.exec(SCHEMA);
+  for (const [table, column] of ADDED) {
+    const names = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray();
+    if (names.some(({ name }) => name === column.split(" ")[0])) continue;
+    sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`);
+  }
+}

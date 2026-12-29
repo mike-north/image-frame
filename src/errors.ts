@@ -7,6 +7,7 @@ export type RelayErrorCode =
   | "file_too_large"
   | "limit_reached"
   | "backend_failed"
+  | "stopped"
   | "internal";
 
 const HTTP_STATUS: Record<RelayErrorCode, number> = {
@@ -18,6 +19,7 @@ const HTTP_STATUS: Record<RelayErrorCode, number> = {
   file_too_large: 413,
   limit_reached: 429,
   backend_failed: 502,
+  stopped: 503,
   internal: 500,
 };
 

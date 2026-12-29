@@ -1,0 +1,74 @@
+import { version } from "../package.json";
+import { isOlder } from "./queue.ts";
+
+/** Where the owner installs and upgrades the relay. */
+export const UPGRADE_URL = "https://onboarding.image-frame.com";
+/** Served by that same page, so it always names the version that the page would install. */
+export const LATEST_URL = `${UPGRADE_URL}/latest.json`;
+
+/** What `LATEST_URL` answers. Relays of every version read it, so fields are only ever added. */
+export interface Latest {
+  version: string;
+  /** Anything older has a problem that its owner should know about. */
+  oldest_good: string;
+  /** Versions with a problem so bad that they must not reach a maker any more. */
+  stopped: string[];
+  /** Versions that may have let the maker's credentials leak. */
+  leaked: string[];
+}
+
+export interface VersionInfo {
+  version: string;
+  /** Null until it could be looked up. */
+  latest_version: string | null;
+  /** Only there when a newer version is out. */
+  upgrade_url?: string;
+  /** Only there when this version was stopped: why. */
+  stopped?: string;
+}
+
+const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
+
+const isVersion = (value: unknown): value is string =>
+  typeof value === "string" && VERSION.test(value);
+const versionsIn = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter(isVersion) : [];
+
+/** Takes only plain version numbers, because what is read here is shown to people and AI apps. */
+export function readLatest(value: unknown): Latest | null {
+  const { version: latest, oldest_good, stopped, leaked } = (value ?? {}) as Partial<Latest>;
+  if (!isVersion(latest) || !isVersion(oldest_good)) return null;
+  return {
+    version: latest,
+    oldest_good,
+    stopped: versionsIn(stopped),
+    leaked: versionsIn(leaked),
+  };
+}
+
+/** Why this version must not reach a maker any more, for people. Null if it may. */
+export function whyStopped(latest: Latest | null, own = version): string | null {
+  if (!latest?.stopped.includes(own)) return null;
+  return `Version ${own} of this relay has a serious problem, so it was stopped. It sends nothing to the frames until it is upgraded. ${newKeys(latest, own)}`.trim();
+}
+
+const newKeys = (latest: Latest, own: string) =>
+  latest.leaked.includes(own)
+    ? "The credentials from the frames' maker may have leaked, so get new ones from the maker too."
+    : "";
+
+export function compare(latest: Latest | null, own = version): VersionInfo {
+  const stopped = whyStopped(latest, own);
+  return {
+    version: own,
+    latest_version: latest?.version ?? null,
+    ...(latest && isOlder(own, latest.version) && { upgrade_url: UPGRADE_URL }),
+    ...(stopped && { stopped }),
+  };
+}
+
+/** What AI apps tell the owner. Null unless this version has a problem. */
+export function notice(latest: Latest | null, own = version): string | null {
+  if (!latest || !isOlder(own, latest.oldest_good)) return null;
+  return `Tell the owner that this relay needs an upgrade, because its version ${own} has a known problem. It takes a minute at ${UPGRADE_URL} , and the apps stay connected. ${newKeys(latest, own)}`.trim();
+}

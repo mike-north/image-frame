@@ -1,8 +1,10 @@
+import type { Reach } from "../../fence.ts";
 import {
   type Backend,
   BackendError,
   type BackendFailure,
   type Connection,
+  extraFields,
   type FrameTraits,
   type OpenCredentials,
 } from "../backend.ts";
@@ -24,8 +26,26 @@ export const SWITCHBOT_TRAITS: FrameTraits = {
   imageUrlMs: 20 * MINUTE,
 };
 
+/** The account may also hold locks and cameras, so nothing else gets through. */
+export const SWITCHBOT_REACH: Reach = {
+  origin: "https://api.switch-bot.com",
+  calls: [
+    { method: "GET", path: /\/v1\.1\/devices/ },
+    { method: "GET", path: /\/v1\.1\/devices\/[^/]+\/status/ },
+    {
+      method: "POST",
+      path: /\/v1\.1\/devices\/[^/]+\/commands/,
+      body: { commandType: "command", command: "uploadImage" },
+    },
+  ],
+};
+
+/** Read here or shown elsewhere. The link opens the picture for anyone, so it is only given on request. */
+const LIST_FIELDS = ["deviceName", "deviceType"];
+const STATUS_FIELDS = ["deviceType", "onlineStatus", "battery", "version", "imageUrl"];
+
 /** SwitchBot AI Art Frames, through SwitchBot's cloud API v1.1. */
-export function switchbot(options: Pick<SwitchBotClientOptions, "fetch" | "now"> = {}): Backend {
+export function switchbot(options: Pick<SwitchBotClientOptions, "now"> = {}): Backend {
   return {
     id: "switchbot",
     title: "SwitchBot",
@@ -39,7 +59,9 @@ export function switchbot(options: Pick<SwitchBotClientOptions, "fetch" | "now">
       "Tap Developer Options, then Get Token, and copy both values.",
     ],
     traits: SWITCHBOT_TRAITS,
-    connect: (credentials) => connect(credentials, options),
+    reach: SWITCHBOT_REACH,
+    pictureFields: ["imageUrl", "imageBase64"],
+    connect: (credentials, fetch) => connect(credentials, { ...options, fetch }),
   };
 }
 
@@ -57,26 +79,32 @@ function connect(
   return {
     listFrames: () =>
       translated(async () =>
-        (await client.listFrames()).map(({ deviceId, name, deviceType }) => ({
+        (await client.listFrames()).map(({ deviceId, name, deviceType, raw }) => ({
           device_id: deviceId,
           name,
           model: deviceType,
+          extra: extraFields(raw, LIST_FIELDS, deviceId),
         })),
       ),
     status: (deviceId) =>
       translated(async () => {
-        const { online, battery, firmware, imageUrl } = await client.getStatus(deviceId);
+        const { online, battery, firmware, imageUrl, raw } = await client.getStatus(deviceId);
         return {
           online,
           battery,
           firmware,
           image_url: imageUrl,
           image_key: imageUrl && withoutSignature(imageUrl),
+          extra: extraFields(raw, STATUS_FIELDS, deviceId),
         };
       }),
-    send: (deviceId, { kind, value }) =>
+    send: (deviceId, { kind, value }, extra) =>
       translated(() =>
-        client.uploadImage(deviceId, kind === "url" ? { imageUrl: value } : { imageBase64: value }),
+        client.uploadImage(
+          deviceId,
+          kind === "url" ? { imageUrl: value } : { imageBase64: value },
+          extra,
+        ),
       ),
   };
 }

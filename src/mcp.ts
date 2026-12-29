@@ -62,6 +62,7 @@ function createServer(relay: Relay, origin: string): McpServer {
       },
       async (input: unknown) => {
         try {
+          relay.mustNotBeStopped();
           const data = about.output.parse(await run(input as z.infer<Input>));
           return {
             structuredContent: data as Record<string, unknown>,

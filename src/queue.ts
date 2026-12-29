@@ -4,6 +4,7 @@ import {
   type DeviceStatus,
   type FrameTraits,
   type Image,
+  type MakerFields,
 } from "./backends/backend.ts";
 import { type CallLimit, CallLimitError, type LimitedConnection } from "./calls.ts";
 import type { Clock } from "./clock.ts";
@@ -99,6 +100,8 @@ export interface FrameView {
    * matter: see last_changed_by.
    */
   last_sent: Receipt | null;
+  /** What else the maker reports, by its own names. */
+  maker_fields: MakerFields;
   max_file_bytes: number;
   /** The picture waiting or being sent, or else the last one. */
   task: Task | null;
@@ -139,6 +142,9 @@ type FrameRow = {
   polled_at: number;
   /** When a look last worked. */
   seen_at: number | null;
+  /** JSON: what the maker's list and status say beyond the fields above. */
+  listed_extra: string | null;
+  status_extra: string | null;
 };
 
 type TaskRow = {
@@ -158,10 +164,11 @@ type TaskRow = {
   ended_at: number | null;
   attempts: number;
   baseline_key: string | null;
+  extra_etag: string | null;
 };
 /** Everything but the picture, which is read only to send it. */
 const TASK_COLUMNS =
-  "seq, task_id, frame_id, request_id, etag, reference, state, message, created_at, not_before, failing_since, sent_at, ended_at, attempts, baseline_key";
+  "seq, task_id, frame_id, request_id, etag, reference, state, message, created_at, not_before, failing_since, sent_at, ended_at, attempts, baseline_key, extra_etag";
 
 type Plan = { at: number; what: "look" | "send" | "follow" };
 
@@ -241,23 +248,31 @@ export class FrameQueue {
   /** Notes which frames an account has. Known ones keep their id, even when they are renamed. */
   sync(backend: string, devices: Device[]): void {
     this.#sql.exec("UPDATE frames SET present = 0 WHERE backend = ?", backend);
-    for (const { device_id, name, model, room } of devices) {
+    for (const { device_id, name, model, room, extra } of devices) {
+      const listed_extra = JSON.stringify(extra);
       const known = this.#rows<FrameRow>(
         "SELECT * FROM frames WHERE backend = ? AND device_id = ?",
         backend,
         device_id,
       )[0];
       if (known) {
-        this.#setFrame(known.frame_id, { present: 1, name, model, ...(room && { room }) });
+        this.#setFrame(known.frame_id, {
+          present: 1,
+          name,
+          model,
+          listed_extra,
+          ...(room && { room }),
+        });
       } else {
         this.#sql.exec(
-          "INSERT INTO frames (frame_id, backend, device_id, name, model, room) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT INTO frames (frame_id, backend, device_id, name, model, room, listed_extra) VALUES (?, ?, ?, ?, ?, ?, ?)",
           this.#newFrameId(name),
           backend,
           device_id,
           name,
           model,
           room ?? null,
+          listed_extra,
         );
       }
     }
@@ -285,8 +300,8 @@ export class FrameQueue {
     return this.#rows("SELECT 1 FROM frames WHERE backend = ? AND present = 1", backend).length;
   }
 
-  traitsOf(frameId: string): FrameTraits {
-    return this.#options.traits(this.#frame(frameId).backend);
+  backendOf(frameId: string): string {
+    return this.#frame(frameId).backend;
   }
 
   /** What the maker's API doesn't say. Left out: unchanged. Null: forgotten. */
@@ -360,7 +375,7 @@ export class FrameQueue {
     const { picture, request_id } = input;
     const frame = this.#frame(input.frame_id);
     const now = this.#options.clock.now();
-    const earlier = this.repeated(input, picture.etag);
+    const earlier = this.repeated(input, picture);
     if (earlier) return earlier;
     const waiting = this.#waiting(frame.frame_id);
     if (waiting) this.#finishTask(waiting, "replaced", REPLACED);
@@ -371,8 +386,8 @@ export class FrameQueue {
     );
     const taskId = `task_${crypto.randomUUID()}`;
     this.#sql.exec(
-      `INSERT INTO tasks (task_id, frame_id, request_id, etag, reference, kind, image, state, message, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', '', ?)`,
+      `INSERT INTO tasks (task_id, frame_id, request_id, etag, reference, kind, image, extra, extra_etag, state, message, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', '', ?)`,
       taskId,
       frame.frame_id,
       request_id ?? null,
@@ -380,6 +395,8 @@ export class FrameQueue {
       input.reference ?? null,
       picture.image.kind,
       picture.image.value,
+      picture.extra?.json ?? null,
+      picture.extra?.etag ?? null,
       now,
     );
     this.#options.wake();
@@ -387,10 +404,12 @@ export class FrameQueue {
   }
 
   /** The task that an earlier call with the same request_id made. */
-  repeated({ frame_id, request_id }: TaskInput, etag: string): Task | undefined {
+  repeated({ frame_id, request_id }: TaskInput, { etag, extra }: Picture): Task | undefined {
     if (request_id === undefined) return undefined;
     const row = this.#tasks("request_id = ?", request_id)[0];
-    if (!row || (row.frame_id === frame_id && row.etag === etag)) return row && this.#toTask(row);
+    if (!row) return undefined;
+    const same = row.etag === etag && row.extra_etag === (extra?.etag ?? null);
+    if (same && row.frame_id === frame_id) return this.#toTask(row);
     throw new RelayError(
       "invalid_input",
       "That request_id was already used for another picture or frame.",
@@ -597,15 +616,15 @@ export class FrameQueue {
 
   async #deliver(frame: FrameRow, taskId: string, note = ""): Promise<void> {
     this.#lastLook.delete(frame.frame_id);
-    const image = this.#sql
-      .exec<{ kind: Image["kind"]; value: string }>(
-        "SELECT kind, image AS value FROM tasks WHERE task_id = ?",
+    const { extra, ...image } = this.#sql
+      .exec<{ kind: Image["kind"]; value: string; extra: string | null }>(
+        "SELECT kind, image AS value, extra FROM tasks WHERE task_id = ?",
         taskId,
       )
       .one();
     const { drawMs } = this.#options.traits(frame.backend);
     try {
-      await this.#connection(frame).send(frame.device_id, image);
+      await this.#connection(frame).send(frame.device_id, image, JSON.parse(extra ?? "{}"));
       this.#setTask(taskId, {
         state: "sent",
         message: `It was accepted. Drawing takes about ${inMinutes(drawMs)}.${note}`,
@@ -706,11 +725,12 @@ export class FrameQueue {
     });
   }
 
-  #noteHealth(frame: FrameRow, { online, battery, firmware }: DeviceStatus): void {
+  #noteHealth(frame: FrameRow, { online, battery, firmware, extra }: DeviceStatus): void {
     this.#setFrame(frame.frame_id, {
       online: online ? 1 : 0,
       battery,
       firmware,
+      status_extra: JSON.stringify(extra),
       seen_at: this.#options.clock.now(),
     });
   }
@@ -751,6 +771,7 @@ export class FrameQueue {
       state,
       message,
       image: null,
+      extra: null,
       ended_at: this.#options.clock.now(),
     });
     for (const done of this.#waiters.get(task.task_id) ?? []) done();
@@ -830,7 +851,7 @@ export class FrameQueue {
     this.#update("frames", "frame_id", frameId, values);
   }
 
-  #setTask(taskId: string, values: Partial<TaskRow> & { image?: null }): void {
+  #setTask(taskId: string, values: Partial<TaskRow> & { image?: null; extra?: null }): void {
     this.#update("tasks", "task_id", taskId, values);
   }
 
@@ -897,6 +918,10 @@ export class FrameQueue {
             sent_at: iso(sent.sent_at),
           }
         : null,
+      maker_fields: {
+        ...JSON.parse(row.listed_extra ?? "{}"),
+        ...JSON.parse(row.status_extra ?? "{}"),
+      },
       max_file_bytes: traits.maxFileBytes,
       task: task ? this.#toTask(task) : null,
     };

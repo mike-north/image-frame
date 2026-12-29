@@ -1,4 +1,11 @@
-import type { Connection, Device, DeviceStatus, FrameTraits, Image } from "./backends/backend.ts";
+import type {
+  Connection,
+  Device,
+  DeviceStatus,
+  FrameTraits,
+  Image,
+  MakerFields,
+} from "./backends/backend.ts";
 import type { Clock } from "./clock.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -109,8 +116,8 @@ export class LimitedConnection {
   }
 
   /** Only follows a look that was counted as "start", so it may use the calls kept back. */
-  async send(deviceId: string, image: Image): Promise<void> {
+  async send(deviceId: string, image: Image, extra: MakerFields): Promise<void> {
     this.calls.take("follow");
-    await this.#connection.send(deviceId, image);
+    await this.#connection.send(deviceId, image, extra);
   }
 }

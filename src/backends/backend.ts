@@ -1,3 +1,5 @@
+import type { Reach } from "../fence.ts";
+
 /**
  * What the relay needs from a maker's API. An adapter offers these few actions and nothing else:
  * the same credentials may also open doors, so there is no way to pass a command through.
@@ -11,8 +13,15 @@ export interface Backend {
   /** Where to find those, one step per line. */
   readonly help: readonly string[];
   readonly traits: FrameTraits;
-  /** Opens the credentials for each call, just before signing it, and never keeps them. */
-  connect(credentials: OpenCredentials): Connection;
+  /** The fields of the maker's request that hold the picture, so nothing extra may use them. */
+  readonly pictureFields: readonly string[];
+  /** Every call it may make. The relay stops all others. */
+  readonly reach: Reach;
+  /**
+   * Opens the credentials for each call, just before signing it, and never keeps them. Uses only the
+   * `fetch` it is given, which lets nothing through that isn't within `reach`.
+   */
+  connect(credentials: OpenCredentials, fetch: typeof globalThis.fetch): Connection;
 }
 
 export interface CredentialField {
@@ -28,9 +37,15 @@ export interface Connection {
   listFrames(): Promise<Device[]>;
   /** Rejects with a BackendError. */
   status(deviceId: string): Promise<DeviceStatus>;
-  /** Resolving means accepted, not shown. Rejects with a BackendError. */
-  send(deviceId: string, image: Image): Promise<void>;
+  /**
+   * Resolving means accepted, not shown. Rejects with a BackendError. `extra` goes into the maker's
+   * request beside the picture, untouched, whether or not the adapter knows its fields.
+   */
+  send(deviceId: string, image: Image, extra: MakerFields): Promise<void>;
 }
+
+/** Fields as the maker names them. The relay doesn't need to know them. */
+export type MakerFields = Readonly<Record<string, unknown>>;
 
 /** A picture as its sender gave it: a link for the maker to open, or a file as base64. */
 export interface Image {
@@ -44,6 +59,8 @@ export interface Device {
   model: string;
   /** Left out when the maker's API doesn't say. */
   room?: string;
+  /** Everything else that the maker's list says about it, without device ids. */
+  extra: MakerFields;
 }
 
 export interface DeviceStatus {
@@ -55,6 +72,8 @@ export interface DeviceStatus {
   image_key: string | null;
   /** The maker's own link to that picture. */
   image_url: string | null;
+  /** Everything else that the maker reports, without device ids. */
+  extra: MakerFields;
 }
 
 /** Limits and waits, so that nothing else has to know which frames these are. */
@@ -91,4 +110,24 @@ export class BackendError extends Error {
     super(message, options);
     this.failure = failure;
   }
+}
+
+/**
+ * What the maker says beyond the fields the adapter reads. Device ids are taken out at any depth: a
+ * field named like one, and any text that holds the id of this device, however it is written.
+ */
+export function extraFields(
+  answer: MakerFields,
+  read: readonly string[],
+  deviceId: string,
+): MakerFields {
+  const plain = (text: string) => text.replace(/[^a-z0-9]/gi, "").toLowerCase();
+  const id = plain(deviceId);
+  const rest = Object.entries(answer).filter(([name]) => !read.includes(name));
+  return JSON.parse(JSON.stringify(Object.fromEntries(rest)), (name, value) => {
+    const isId = /device_?ids?$/i.test(name) || (id !== "" && plain(`${name}`).includes(id));
+    return isId || (typeof value === "string" && id !== "" && plain(value).includes(id))
+      ? undefined
+      : value;
+  });
 }
