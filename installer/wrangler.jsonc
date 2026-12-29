@@ -1,0 +1,17 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "image-frame-onboarding",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "onboarding.image-frame.com", "custom_domain": true }],
+  "vars": {
+    // From Cloudflare's OAuth clients page. It isn't a secret.
+    "CLIENT_ID": "",
+    // The release that gets installed, and the fingerprint its relay.js must have.
+    "RELEASE_TAG": "",
+    "RELEASE_SHA256": ""
+  }
+}

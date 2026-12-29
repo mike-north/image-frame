@@ -1,0 +1,170 @@
+import { escapeHtml, messagePage, page } from "../../src/pages.ts";
+import { sha256Hex } from "../../src/picture.ts";
+import { api, CloudflareError, exchangeCode, revoke, signInUrl } from "./cloudflare.ts";
+import { type Installed, install } from "./install.ts";
+
+export interface Env {
+  CLIENT_ID: string;
+  RELEASE_TAG: string;
+  RELEASE_SHA256: string;
+}
+
+const RELEASES = "https://github.com/mike-north/image-frame-relay/releases/download";
+const COOKIE = "__Host-install";
+
+/**
+ * Installs a relay into the visitor's own Cloudflare account. It keeps nothing: the access that the
+ * visitor gives lives only as long as one request, and is given back at the end of it.
+ */
+export default {
+  async fetch(request, env) {
+    const { origin, pathname, searchParams } = new URL(request.url);
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return messagePage("Not allowed", "This page can't be used that way.", 405);
+    }
+    const ready = env.CLIENT_ID !== "" && env.RELEASE_TAG !== "";
+    if (pathname === "/") return welcomePage(ready);
+    if (pathname === "/start" && ready) return start(env, origin);
+    if (pathname === "/callback" && ready) return finish(request, env, origin, searchParams);
+    return messagePage("Not found", "There is nothing at this address.", 404);
+  },
+} satisfies ExportedHandler<Env>;
+
+async function start(env: Env, origin: string): Promise<Response> {
+  const state = randomText();
+  const verifier = randomText();
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const url = signInUrl(env.CLIENT_ID, `${origin}/callback`, state, base64Url(digest));
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: url,
+      "Set-Cookie": cookie(`${state}.${verifier}`, 600),
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+async function finish(
+  request: Request,
+  env: Env,
+  origin: string,
+  query: URLSearchParams,
+): Promise<Response> {
+  const [state, verifier] = readCookie(request).split(".");
+  const code = query.get("code");
+  if (!state || !verifier || query.get("state") !== state) {
+    return problemPage("This sign-in has expired or was already used.", 400);
+  }
+  if (!code) return problemPage("Cloudflare wasn't given permission, so nothing was changed.", 400);
+  let token: string | null = null;
+  try {
+    // Before any access is asked for, so that a bad release can't leave half an install.
+    const release = await relayCode(env);
+    token = await exchangeCode(env.CLIENT_ID, `${origin}/callback`, code, verifier);
+    const call = api(token);
+    const accounts = await call<{ id: string; name: string }[]>("GET", "/accounts?per_page=2");
+    const [account] = accounts;
+    if (!account || accounts.length > 1) {
+      return problemPage(
+        "Choose exactly one Cloudflare account on the permission page, so that it's clear where the relay goes. Nothing was changed.",
+        400,
+      );
+    }
+    const installed = await install(call, account.id, release);
+    return donePage(installed, await setupLink(installed));
+  } catch (error) {
+    if (error instanceof CloudflareError) return problemPage(error.message, 502);
+    // Only the kind of error, because its text could hold something private.
+    console.error("The install failed.", error instanceof Error ? error.name : "unknown");
+    return problemPage("Something went wrong on our side.", 500);
+  } finally {
+    if (token && !(await revoke(env.CLIENT_ID, token))) console.warn("Access was not given back.");
+  }
+}
+
+/** Only the exact release this page was published for, whatever happens to the repository later. */
+async function relayCode(env: Env): Promise<string> {
+  const response = await fetch(`${RELEASES}/${env.RELEASE_TAG}/relay.js`);
+  if (!response.ok) throw new CloudflareError(502, "The relay could not be downloaded.");
+  const code = await response.text();
+  if ((await sha256Hex(code)) !== env.RELEASE_SHA256) {
+    throw new CloudflareError(502, "The downloaded relay isn't the one we published.");
+  }
+  return code;
+}
+
+/**
+ * Asks the new relay for its own link to the page where frames are connected. The credentials for
+ * the frames are typed there, never here. Null if the relay's address doesn't work yet.
+ */
+async function setupLink({ origin, passphrase }: Installed): Promise<string | null> {
+  if (!passphrase) return null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000));
+    const response = await fetch(`${origin}/owner`, {
+      method: "POST",
+      redirect: "manual",
+      body: new URLSearchParams({ passphrase, action: "setup" }),
+    }).catch(() => null);
+    const link = response?.headers.get("Location");
+    if (link?.startsWith(`${origin}/setup/`)) return link;
+  }
+  return null;
+}
+
+const welcomePage = (ready: boolean) =>
+  page(
+    "Set up your picture frame relay",
+    `<p>This puts a small program, the Image Frame Relay, into your own Cloudflare account. It lets your AI apps send pictures to your frames, gently, and it can't reach any other device.</p>
+<ol>
+  <li>Sign in with Cloudflare, or make a <a href="https://dash.cloudflare.com/sign-up">free account</a> first.</li>
+  <li>Choose your account and allow the install.</li>
+  <li>Connect your frames on your own relay.</li>
+</ol>
+${ready ? '<p><a href="/start"><strong>Sign in with Cloudflare</strong></a></p>' : "<p><strong>Not open yet.</strong> Come back soon.</p>"}
+<p>For the install, Cloudflare lets this page change the Workers and the storage in your account. It uses that only to install the relay, then gives the access back. It keeps nothing, and it never sees the keys to your frames.</p>
+<p><a href="https://github.com/mike-north/image-frame-relay">Read the code</a></p>`,
+  );
+
+function donePage({ origin, passphrase }: Installed, link: string | null): Response {
+  const address = escapeHtml(origin);
+  const body = passphrase
+    ? `<p>Save these two now, for example in your password manager. The passphrase isn't shown again.</p>
+<p>Your relay's address for AI apps:<br><code>${address}/mcp</code></p>
+<p>Your passphrase:<br><code>${escapeHtml(passphrase)}</code></p>
+<h2>Next</h2>
+<ol>
+  <li>${
+    link
+      ? `<a href="${escapeHtml(link)}" target="_blank" rel="noreferrer"><strong>Connect your frames</strong></a>. The link works for 15 minutes.`
+      : `Wait a minute, then open <a href="${address}/owner" target="_blank" rel="noreferrer">your relay's own page</a> and choose "Connect my frames".`
+  }</li>
+  <li>In your AI app, add the address as a custom connector, and sign in with the passphrase.</li>
+</ol>`
+    : `<p>Your relay at <code>${address}</code> now has the newest version. Your frames, apps and passphrase stay as they were.</p>`;
+  return page(passphrase ? "Your relay is ready" : "Your relay is up to date", body, {
+    headers: { "Set-Cookie": cookie("", 0) },
+  });
+}
+
+const problemPage = (message: string, status: number) =>
+  page("That didn't work", `<p>${escapeHtml(message)}</p><p><a href="/">Start again</a></p>`, {
+    status,
+    headers: { "Set-Cookie": cookie("", 0) },
+  });
+
+const cookie = (value: string, seconds: number) =>
+  `${COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
+
+const readCookie = (request: Request): string =>
+  new RegExp(`(?:^|; )${COOKIE}=([^;]*)`).exec(request.headers.get("Cookie") ?? "")?.[1] ?? "";
+
+const randomText = () => base64Url(crypto.getRandomValues(new Uint8Array(32)));
+
+function base64Url(bytes: ArrayBuffer | Uint8Array): string {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+}

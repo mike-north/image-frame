@@ -1,0 +1,25 @@
+# Publishes the built relay when a version tag is pushed, for the install page to use.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm exec wrangler deploy --dry-run --minify --outdir dist
+      - run: mv dist/index.js dist/relay.js && sha256sum dist/relay.js
+      - run: gh release create "$GITHUB_REF_NAME" dist/relay.js --verify-tag --prerelease --notes "The built relay."
+        env:
+          GH_TOKEN: ${{ github.token }}
