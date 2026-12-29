@@ -254,7 +254,7 @@ describe("when something goes wrong", () => {
     t.behave("network_error");
     const id = t.send("A");
     await t.pass(30 * SECOND);
-    expect(t.queue.task(id).message).toMatch(/lost/);
+    expect(t.queue.task(id).message).toMatch(/could not be reached.*isn't known yet/);
     expect(t.sent()).toEqual(["A"]);
   });
 

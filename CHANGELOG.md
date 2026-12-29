@@ -1,5 +1,11 @@
 # image-frame-relay
 
+## 0.2.1
+
+### Patch Changes
+
+- A task now says what the maker answered when it isn't known whether a picture arrived.
+
 ## 0.2.0
 
 ### Minor Changes
