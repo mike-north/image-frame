@@ -42,9 +42,17 @@ never ask for the credentials of the frames: those are typed on the visitor's ow
 
 - It repeats the bindings, flags and migrations of the relay's `wrangler.jsonc` in
   `installer/src/install.ts`. Change both together.
-- A new tag such as `v0.1.0`, pushed or made with a release on GitHub, publishes `relay.js`. The page installs only the release in
-  `installer/wrangler.jsonc`, and only if its fingerprint matches, so update both values there.
+- The page installs only the release in `installer/wrangler.jsonc`, and only if its fingerprint matches,
+  so update both values there after a release.
 - Deploy it with `pnpm exec wrangler deploy -c installer/wrangler.jsonc`.
+
+## Releases
+
+[Changesets](https://github.com/changesets/changesets) keeps the version and the changelog.
+
+- A change that users of the relay notice comes with a changeset: run `pnpm changeset`.
+- To release, run `pnpm changeset version` and merge the result. The Release workflow then makes the
+  tag and the GitHub release, with the built `relay.js`.
 
 ## Adding a maker
 

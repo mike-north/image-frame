@@ -1,5 +1,6 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { version } from "../package.json";
 import { asRelayError } from "./errors.ts";
 import type { Relay } from "./relay.ts";
 import {
@@ -35,7 +36,7 @@ export function createMcp(relay: Relay) {
 
 function createServer(relay: Relay, origin: string): McpServer {
   const server = new McpServer(
-    { name: "image-frame-relay", title: "Image Frame Relay", version: "0.1.0" },
+    { name: "image-frame-relay", title: "Image Frame Relay", version },
     { instructions: INSTRUCTIONS },
   );
 

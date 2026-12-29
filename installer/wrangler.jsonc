@@ -9,9 +9,9 @@
   "routes": [{ "pattern": "onboarding.image-frame.com", "custom_domain": true }],
   "vars": {
     // From Cloudflare's OAuth clients page. It isn't a secret.
-    "CLIENT_ID": "",
+    "CLIENT_ID": "3a36158644b512b2b0a16b68c42c08cb",
     // The release that gets installed, and the fingerprint its relay.js must have.
-    "RELEASE_TAG": "",
-    "RELEASE_SHA256": ""
+    "RELEASE_TAG": "v0.1.0",
+    "RELEASE_SHA256": "4bbcff6a17ad4b7cd1f91b72996831276e6f566c08dec7f285d32ec0a033b2db"
   }
 }
