@@ -1,0 +1,148 @@
+import { kindForHttpStatus, kindForStatusCode, SwitchBotError } from "./errors.ts";
+import { type SwitchBotCredentials, signedHeaders } from "./sign.ts";
+
+export interface ArtFrame {
+  deviceId: string;
+  name: string;
+  deviceType: string;
+}
+
+export interface ArtFrameStatus {
+  deviceId: string;
+  online: boolean;
+  /** 0 to 100. */
+  battery: number | null;
+  slideshow: boolean;
+  /** Temporary link to the picture SwitchBot believes is showing. It expires after about 20 minutes. */
+  imageUrl: string | null;
+  firmware: string | null;
+}
+
+export interface SwitchBotClientOptions {
+  /** Asked for at every request, so that nothing here holds on to them. */
+  credentials: () => Promise<SwitchBotCredentials>;
+  baseUrl?: string;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+  now?: () => number;
+  nonce?: () => string;
+}
+
+/**
+ * Largest image we send as base64. SwitchBot refused a 1.07 MB JPEG and accepted 735 KB; the exact
+ * limit isn't documented.
+ */
+export const MAX_IMAGE_BYTES = 750_000;
+
+type Json = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null;
+
+export class SwitchBotClient {
+  readonly #credentials: () => Promise<SwitchBotCredentials>;
+  readonly #baseUrl: string;
+  readonly #fetch: typeof fetch;
+  readonly #timeoutMs: number;
+  readonly #now: () => number;
+  readonly #nonce: () => string;
+
+  constructor(options: SwitchBotClientOptions) {
+    this.#credentials = options.credentials;
+    this.#baseUrl = (options.baseUrl ?? "https://api.switch-bot.com").replace(/\/+$/, "");
+    this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
+    this.#timeoutMs = options.timeoutMs ?? 30_000;
+    this.#now = options.now ?? Date.now;
+    this.#nonce = options.nonce ?? (() => crypto.randomUUID());
+  }
+
+  async listFrames(): Promise<ArtFrame[]> {
+    const body = await this.#request("GET", "/v1.1/devices");
+    if (!Array.isArray(body.deviceList)) {
+      throw new SwitchBotError("bad_response", "SwitchBot's device list was not in its answer.");
+    }
+    return body.deviceList.filter(isObject).flatMap((device) => {
+      const { deviceId, deviceName, deviceType } = device;
+      if (typeof deviceId !== "string" || typeof deviceType !== "string") return [];
+      if (!deviceType.startsWith("AI Art Frame")) return [];
+      return [{ deviceId, deviceType, name: typeof deviceName === "string" ? deviceName : "" }];
+    });
+  }
+
+  async getStatus(deviceId: string): Promise<ArtFrameStatus> {
+    const body = await this.#request("GET", `/v1.1/devices/${encodeURIComponent(deviceId)}/status`);
+    if (typeof body.onlineStatus !== "string") {
+      throw new SwitchBotError("bad_response", "SwitchBot's answer had no frame status in it.");
+    }
+    return {
+      deviceId,
+      online: body.onlineStatus === "online",
+      battery: typeof body.battery === "number" ? body.battery : null,
+      slideshow: body.displayMode === 1,
+      imageUrl: typeof body.imageUrl === "string" && body.imageUrl !== "" ? body.imageUrl : null,
+      firmware: typeof body.version === "string" ? body.version : null,
+    };
+  }
+
+  /**
+   * Sends a picture to a frame. Resolving means SwitchBot accepted it, not that it is showing:
+   * SwitchBot sometimes reports success and changes nothing, so watch `getStatus` afterwards.
+   */
+  async uploadImage(
+    deviceId: string,
+    image: { imageUrl: string } | { imageBase64: string },
+  ): Promise<void> {
+    await this.#request("POST", `/v1.1/devices/${encodeURIComponent(deviceId)}/commands`, {
+      commandType: "command",
+      command: "uploadImage",
+      parameter: image,
+    });
+  }
+
+  async #request(method: "GET" | "POST", path: string, payload?: Json): Promise<Json> {
+    const headers = await signedHeaders(await this.#credentials(), this.#now(), this.#nonce());
+    let response: Response;
+    let text: string;
+    try {
+      response = await this.#fetch(`${this.#baseUrl}${path}`, {
+        method,
+        headers: { ...headers, "Content-Type": "application/json; charset=utf8" },
+        body: payload ? JSON.stringify(payload) : null,
+        // Never follow a redirect: it would carry the signed headers to another address.
+        redirect: "manual",
+        signal: AbortSignal.timeout(this.#timeoutMs),
+      });
+      text = await response.text();
+    } catch (cause) {
+      throw new SwitchBotError("network", "SwitchBot could not be reached.", { cause });
+    }
+
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = undefined;
+    }
+    const message = isObject(json) && typeof json.message === "string" ? json.message : "";
+
+    if (!response.ok) {
+      throw new SwitchBotError(
+        kindForHttpStatus(response.status),
+        `SwitchBot answered HTTP ${response.status}${message ? `: ${message}` : ""}`,
+        { httpStatus: response.status },
+      );
+    }
+    if (!isObject(json) || typeof json.statusCode !== "number") {
+      throw new SwitchBotError("bad_response", "SwitchBot's answer could not be read.", {
+        httpStatus: response.status,
+      });
+    }
+    if (json.statusCode !== 100) {
+      throw new SwitchBotError(
+        kindForStatusCode(json.statusCode),
+        `SwitchBot answered status ${json.statusCode}${message ? `: ${message}` : ""}`,
+        { httpStatus: response.status, statusCode: json.statusCode },
+      );
+    }
+    return isObject(json.body) ? json.body : {};
+  }
+}

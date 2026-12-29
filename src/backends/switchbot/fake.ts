@@ -1,0 +1,177 @@
+import { signedHeaders } from "./sign.ts";
+
+export interface FakeFrame {
+  deviceId: string;
+  name: string;
+  imageUrl: string;
+  online?: boolean;
+  battery?: number;
+}
+
+export type FakeUploadBehavior =
+  /** Accepts the picture and shows it after `drawMs`. */
+  | "normal"
+  /** Says success and changes nothing, as the real service sometimes does. */
+  | "ignored"
+  /** The status changes within seconds, but the wall keeps its old picture. */
+  | "stuck"
+  /** Shows the picture, but only after five times the usual wait. */
+  | "slow"
+  | "offline"
+  | "upload_limit"
+  | "too_large"
+  | "rate_limited"
+  | "network_error";
+
+export interface FakeUpload {
+  deviceId: string;
+  /** The link or base64, exactly as it arrived. */
+  image: string;
+  at: number;
+  behavior: FakeUploadBehavior;
+}
+
+/**
+ * An in-memory SwitchBot v1.1 API that behaves the way the real one was observed to. It checks
+ * signatures. Use `fetch` directly in tests, or put it behind an HTTP server for local runs.
+ */
+export class FakeSwitchBot {
+  readonly token = "fake-token";
+  readonly secret = "fake-secret";
+  readonly uploads: FakeUpload[] = [];
+  /** How long after an upload the status starts reporting the new picture. */
+  drawMs = 60_000;
+  /** What the next uploads do, first to last. Falls back to "normal". */
+  readonly nextUploads: FakeUploadBehavior[] = [];
+  requestCount = 0;
+  /** What is really on each wall, which the status can get wrong. */
+  readonly walls = new Map<string, string>();
+
+  readonly #frames: Map<string, FakeFrame>;
+  /** Changes a frame from outside, as the SwitchBot app would. */
+  changeElsewhere(deviceId: string, imageUrl: string): void {
+    const frame = this.#frames.get(deviceId);
+    if (frame) frame.imageUrl = imageUrl;
+  }
+
+  setOnline(deviceId: string, online: boolean): void {
+    const frame = this.#frames.get(deviceId);
+    if (frame) frame.online = online;
+  }
+
+  readonly #pending: {
+    deviceId: string;
+    imageUrl: string;
+    showAt: number;
+    image: string | null;
+  }[] = [];
+  readonly #now: () => number;
+
+  constructor(frames: FakeFrame[], now: () => number = Date.now) {
+    this.#frames = new Map(frames.map((frame) => [frame.deviceId, { ...frame }]));
+    this.#now = now;
+  }
+
+  readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    this.requestCount++;
+    const request = new Request(input, init);
+    const { pathname } = new URL(request.url);
+    const expected = await signedHeaders(
+      { token: this.token, secret: this.secret },
+      Number(request.headers.get("t")),
+      request.headers.get("nonce") ?? "",
+    );
+    if (
+      request.headers.get("Authorization") !== expected.Authorization ||
+      request.headers.get("sign") !== expected.sign
+    ) {
+      return Response.json({ message: "Unauthorized" }, { status: 401 });
+    }
+
+    if (request.method === "GET" && pathname === "/v1.1/devices") {
+      return ok({
+        deviceList: [...this.#frames.values()].map((frame) => ({
+          deviceId: frame.deviceId,
+          deviceName: frame.name,
+          deviceType: "AI Art Frame 2",
+          enableCloudService: true,
+          hubDeviceId: "",
+        })),
+        infraredRemoteList: [],
+      });
+    }
+
+    const match = /^\/v1\.1\/devices\/([^/]+)\/(status|commands)$/.exec(pathname);
+    const frame = match?.[1] ? this.#frames.get(decodeURIComponent(match[1])) : undefined;
+    if (!match || !frame) return Response.json({ statusCode: 152, body: {}, message: "not found" });
+
+    if (match[2] === "status") {
+      this.#settle();
+      return ok({
+        deviceId: frame.deviceId,
+        deviceType: "AI Art Frame 2",
+        hubDeviceId: "",
+        battery: frame.battery ?? 100,
+        displayMode: 0,
+        imageUrl: frame.imageUrl,
+        onlineStatus: frame.online === false ? "offline" : "online",
+        version: "V1.3-2.4",
+      });
+    }
+    return this.#upload(frame, await request.json());
+  };
+
+  #upload(frame: FakeFrame, body: unknown): Response {
+    const { command, parameter } = body as {
+      command?: string;
+      parameter?: { imageBase64?: string; imageUrl?: string };
+    };
+    const image = parameter?.imageUrl ?? parameter?.imageBase64;
+    if (command !== "uploadImage" || typeof image !== "string") {
+      return Response.json({ statusCode: 160, body: {}, message: "command not supported" });
+    }
+    const behavior = this.nextUploads.shift() ?? "normal";
+    this.uploads.push({ deviceId: frame.deviceId, image, at: this.#now(), behavior });
+    switch (behavior) {
+      case "network_error":
+        throw new TypeError("connection reset");
+      case "too_large":
+        return Response.json({ message: "Request body is too large" }, { status: 413 });
+      case "rate_limited":
+        return Response.json({ message: "Too many requests" }, { status: 429 });
+      case "upload_limit":
+        return Response.json({ statusCode: 402, body: {}, message: "upload limit reached" });
+      case "offline":
+        return Response.json({ statusCode: 161, body: {}, message: "device offline" });
+      case "ignored":
+        return ok({});
+      case "normal":
+      case "slow":
+      case "stuck":
+        this.#pending.push({
+          deviceId: frame.deviceId,
+          imageUrl: `https://images.example/${frame.deviceId}/${this.uploads.length}.jpg?sig=${this.requestCount}`,
+          showAt:
+            this.#now() +
+            (behavior === "stuck" ? 8_000 : this.drawMs * (behavior === "slow" ? 5 : 1)),
+          image: behavior === "stuck" ? null : image,
+        });
+        return ok({});
+    }
+  }
+
+  #settle(): void {
+    for (const change of this.#pending.splice(0)) {
+      const frame = this.#frames.get(change.deviceId);
+      if (change.showAt > this.#now()) this.#pending.push(change);
+      else if (frame) {
+        frame.imageUrl = change.imageUrl;
+        if (change.image) this.walls.set(change.deviceId, change.image);
+      }
+    }
+  }
+}
+
+function ok(body: unknown): Response {
+  return Response.json({ statusCode: 100, body, message: "success" });
+}

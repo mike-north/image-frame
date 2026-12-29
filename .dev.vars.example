@@ -1,0 +1,2 @@
+# A passphrase you make up, at least 16 characters long. It is how you sign in to your relay.
+OWNER_PASSPHRASE=

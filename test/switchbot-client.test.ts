@@ -1,0 +1,136 @@
+import { describe, expect, it, vi } from "vitest";
+import { SwitchBotClient } from "../src/backends/switchbot/client.ts";
+import { FakeSwitchBot } from "../src/backends/switchbot/fake.ts";
+import { signedHeaders } from "../src/backends/switchbot/sign.ts";
+
+function setup() {
+  let time = 1_700_000_000_000;
+  const fake = new FakeSwitchBot(
+    [{ deviceId: "frame-a", name: "Hall", imageUrl: "https://images.example/old.jpg" }],
+    () => time,
+  );
+  const client = new SwitchBotClient({ credentials: async () => fake, fetch: fake.fetch });
+  return {
+    fake,
+    client,
+    advance: (ms: number) => {
+      time += ms;
+    },
+  };
+}
+
+const answering = (body: unknown, status = 200) =>
+  new SwitchBotClient({
+    credentials: async () => ({ token: "t", secret: "s" }),
+    fetch: async () => Response.json(body, { status }),
+  });
+
+describe("signing", () => {
+  it("matches a signature computed independently", async () => {
+    // printf 'tok1700000000000abc' | openssl dgst -sha256 -hmac sec -binary | base64
+    const headers = await signedHeaders({ token: "tok", secret: "sec" }, 1_700_000_000_000, "abc");
+    expect(headers).toEqual({
+      Authorization: "tok",
+      sign: "EbpDdMwP/0yzP+eoJF/QvsF/QYkSSstGBlOa51/DHzU=",
+      t: "1700000000000",
+      nonce: "abc",
+    });
+  });
+});
+
+describe("reading", () => {
+  it("lists only art frames", async () => {
+    const client = answering({
+      statusCode: 100,
+      body: {
+        deviceList: [
+          { deviceId: "1", deviceName: "Hall", deviceType: "AI Art Frame 2" },
+          { deviceId: "2", deviceName: "Lamp", deviceType: "Color Bulb" },
+        ],
+      },
+    });
+    expect(await client.listFrames()).toEqual([
+      { deviceId: "1", name: "Hall", deviceType: "AI Art Frame 2" },
+    ]);
+  });
+
+  it("reads a frame's status", async () => {
+    const { client } = setup();
+    expect(await client.getStatus("frame-a")).toEqual({
+      deviceId: "frame-a",
+      online: true,
+      battery: 100,
+      slideshow: false,
+      imageUrl: "https://images.example/old.jpg",
+      firmware: "V1.3-2.4",
+    });
+  });
+});
+
+describe("uploading", () => {
+  it("passes a picture on as it is, and the status changes only after the frame has drawn", async () => {
+    const { client, fake, advance } = setup();
+    await client.uploadImage("frame-a", { imageBase64: "AQ==" });
+    expect(fake.uploads[0]?.image).toBe("AQ==");
+    expect((await client.getStatus("frame-a")).imageUrl).toBe("https://images.example/old.jpg");
+    advance(60_000);
+    expect((await client.getStatus("frame-a")).imageUrl).toContain("frame-a/1.jpg");
+    await client.uploadImage("frame-a", { imageUrl: "https://art.example/a.png" });
+    expect(fake.uploads[1]?.image).toBe("https://art.example/a.png");
+  });
+
+  it.each([
+    ["upload_limit", "upload_limit"],
+    ["too_large", "too_large"],
+    ["rate_limited", "rate_limited"],
+    ["network_error", "network"],
+  ] as const)("reports %s as %s", async (behavior, kind) => {
+    const { client, fake } = setup();
+    fake.nextUploads.push(behavior);
+    await expect(client.uploadImage("frame-a", { imageBase64: "AQ==" })).rejects.toMatchObject({
+      kind,
+    });
+  });
+});
+
+describe("failures", () => {
+  it("asks for the credentials again at every request", async () => {
+    const { fake } = setup();
+    const credentials = vi.fn(async () => fake);
+    const client = new SwitchBotClient({ credentials, fetch: fake.fetch });
+    expect(credentials).not.toHaveBeenCalled();
+    await client.listFrames();
+    await client.getStatus("frame-a");
+    expect(credentials).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports wrong keys without repeating them", async () => {
+    const { fake } = setup();
+    const client = new SwitchBotClient({
+      credentials: async () => ({ token: "wrong", secret: "hush" }),
+      fetch: fake.fetch,
+    });
+    const error = await client.listFrames().catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: "unauthorized", httpStatus: 401 });
+    expect(String(error)).not.toMatch(/wrong|hush/);
+  });
+
+  it("does not treat an unreadable answer or a redirect as success", async () => {
+    await expect(answering("hello").listFrames()).rejects.toMatchObject({ kind: "bad_response" });
+    const redirecting = vi.fn(async () => new Response(null, { status: 302 }));
+    const client = new SwitchBotClient({
+      credentials: async () => ({ token: "t", secret: "s" }),
+      fetch: redirecting,
+    });
+    await expect(client.listFrames()).rejects.toMatchObject({ httpStatus: 302 });
+    expect(redirecting).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ redirect: "manual" }),
+    );
+  });
+
+  it("reports an offline device", async () => {
+    const client = answering({ statusCode: 161, body: {}, message: "device offline" });
+    await expect(client.getStatus("x")).rejects.toMatchObject({ kind: "device_offline" });
+  });
+});
