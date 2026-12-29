@@ -42,7 +42,7 @@ never ask for the credentials of the frames: those are typed on the visitor's ow
 
 - It repeats the bindings, flags and migrations of the relay's `wrangler.jsonc` in
   `installer/src/install.ts`. Change both together.
-- Pushing a tag such as `v0.1.0` publishes a release. The page installs only the release in
+- A new tag such as `v0.1.0`, pushed or made with a release on GitHub, publishes `relay.js`. The page installs only the release in
   `installer/wrangler.jsonc`, and only if its fingerprint matches, so update both values there.
 - Deploy it with `pnpm exec wrangler deploy -c installer/wrangler.jsonc`.
 
