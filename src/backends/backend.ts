@@ -1,0 +1,92 @@
+/**
+ * What the relay needs from a maker's API. An adapter offers these few actions and nothing else:
+ * the same credentials may also open doors, so there is no way to pass a command through.
+ */
+export interface Backend {
+  /** Stays the same forever: it is stored with every frame. */
+  readonly id: string;
+  readonly title: string;
+  /** What the setup page asks for. */
+  readonly fields: readonly CredentialField[];
+  /** Where to find those, one step per line. */
+  readonly help: readonly string[];
+  readonly traits: FrameTraits;
+  connect(credentials: Credentials): Connection;
+}
+
+export interface CredentialField {
+  name: string;
+  label: string;
+}
+
+export type Credentials = Readonly<Record<string, string>>;
+
+export interface Connection {
+  /** Only picture frames, whatever else the account holds. Rejects with a BackendError. */
+  listFrames(): Promise<Device[]>;
+  /** Rejects with a BackendError. */
+  status(deviceId: string): Promise<DeviceStatus>;
+  /** Resolving means accepted, not shown. Rejects with a BackendError. */
+  send(deviceId: string, image: Image): Promise<void>;
+}
+
+/** A picture as its sender gave it: a link for the maker to open, or a file as base64. */
+export interface Image {
+  kind: "url" | "base64";
+  value: string;
+}
+
+export interface Device {
+  device_id: string;
+  name: string;
+  model: string;
+  /** Left out when the maker's API doesn't say. */
+  room?: string;
+}
+
+export interface DeviceStatus {
+  online: boolean;
+  /** 0 to 100. */
+  battery: number | null;
+  firmware: string | null;
+  /** Changes when, and only when, the picture that the maker reports changes. */
+  image_key: string | null;
+  /** The maker's own link to that picture. */
+  image_url: string | null;
+}
+
+/** Limits and waits, so that nothing else has to know which frames these are. */
+export interface FrameTraits {
+  /** The largest file it takes as base64, counted before the encoding. */
+  maxFileBytes: number;
+  /** The most calls to the maker in any 24 hours, over all frames together. */
+  callsPerDay: number;
+  /** How long drawing a picture takes, roughly. */
+  drawMs: number;
+  /** Rest a frame needs after a change before the next one. */
+  restMs: number;
+  /** How long to wait for the status to change before sending once more, and then giving up. */
+  confirmMs: number;
+  /** A status that changes sooner than this may mean that the frame is stuck. */
+  suspiciouslyFastMs: number;
+  /** How long the link to the current picture works. */
+  imageUrlMs: number;
+}
+
+export type BackendFailure =
+  /** Worth trying the same again later: offline or rate limited. */
+  | "retry"
+  /** Trying again won't help. */
+  | "permanent"
+  /** The answer was lost, so it may or may not have been done. */
+  | "unknown";
+
+/** Its message is shown to people, so it never holds credentials or device ids. */
+export class BackendError extends Error {
+  override readonly name = "BackendError";
+  readonly failure: BackendFailure;
+  constructor(failure: BackendFailure, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.failure = failure;
+  }
+}

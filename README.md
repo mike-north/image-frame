@@ -1,3 +1,119 @@
 # Image Frame Relay
 
 Gets finished pictures onto digital picture frames, gently.
+
+You run your own copy on your own Cloudflare account. It holds the credentials for your frames, and
+gives your AI apps (over MCP) and your programs (over REST) one safe way to send a picture:
+
+- **It reaches frames and nothing else.** The same credentials may also open your front door. The
+  relay can only list frames, check them and send pictures. There is no way to pass on any other
+  command.
+- **It is gentle.** E-paper needs rest between pictures, and makers limit how often they may be
+  called. The relay keeps those limits for each frame and overall, whoever is asking.
+- **It delivers, and that's all.** A picture is never resized, cropped, recoloured or compressed. It
+  is kept only until it has been delivered, and a link is passed on without being opened.
+
+It works with SwitchBot AI Art Frames today. Other makers can be added as adapters.
+
+> **Status:** early. It has been tested against a stand-in for SwitchBot, not yet on Cloudflare or
+> with real frames.
+
+## Set it up
+
+You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up).
+
+1. Deploy it from a copy of this repository:
+
+   ```sh
+   pnpm install
+   pnpm exec wrangler login
+   pnpm run deploy
+   pnpm exec wrangler secret put OWNER_PASSPHRASE
+   ```
+
+   Make up the passphrase yourself, at least 16 characters long. It is how you sign in to your relay.
+2. In your AI app, add `https://<your relay>/mcp` as a custom connector, and sign in with the
+   passphrase.
+3. Ask the app to list your frames. It gives you a link that works once. Open it on your phone and
+   paste the two values from the SwitchBot app. The page says where to find them.
+
+You can also make that link yourself, at `https://<your relay>/owner`.
+
+## What an app can do
+
+| Tool | What it does |
+| --- | --- |
+| `list_frames` | Rooms, sizes, battery, firmware, when each frame last changed, when it can take a new picture, and the calls left today |
+| `send_picture` | Queues a picture and returns a task at once |
+| `wait_for_task` | Answers when a task is finished, or after up to 50 seconds |
+| `cancel_task` | Cancels a picture that hasn't been sent |
+| `get_current_picture` | A temporary link to what the maker believes is showing |
+| `describe_frame` | Notes a frame's room and picture size, which SwitchBot doesn't report |
+| `create_setup_link` | A link for connecting the frames, or replacing the credentials |
+
+### How a task goes
+
+`waiting` → `sending` → `sent` → `probably_showing`
+
+It can also end as `failed`, `cancelled`, `replaced` (a newer picture for the frame came first) or
+`unconfirmed` (the maker never reported it as showing, even after a second try).
+
+There is no plain "showing", because nobody can know: the maker's report is about its own records.
+A frame whose battery dies while it draws still counts as changed.
+
+### Names for a picture
+
+- **`reference`** is yours. Put in whatever you call the picture. It comes back with the task, and
+  in the frame's `last_sent`.
+- **`etag`** is the relay's: the SHA-256 of what you gave, exactly as you gave it. That is the text of
+  the link, or the text of the base64. Nothing is opened, decoded or tidied first.
+
+Each frame has a `last_sent` receipt with both. It says what you handed over last, and makes no claim
+about the picture itself: a link can lead to another file tomorrow, and the same file has another
+etag when it is given in another way. The relay never skips a send because of a match. What a match
+means is up to you.
+
+### Good to know
+
+- **A link must work until the picture is sent.** The frames' maker opens it, not the relay, and only
+  once the frame has rested. Every task says when that is, in `sends_at`.
+- **Picture sizes aren't checked.** Describe a frame's size once, and senders can read it from there.
+- **`needs_update`** compares a frame's firmware with your other frames of the same model, because
+  SwitchBot doesn't say which version is the newest. With a single frame it is `null`.
+- **SwitchBot limits:** at most 750 KB for a picture sent as base64, 6 minutes of rest between
+  pictures, and 1,000 of SwitchBot's 10,000 calls a day.
+
+## REST
+
+Make a key at `https://<your relay>/owner`, and send it as `Authorization: Bearer <key>`. All
+addresses start with `/api/v1`.
+
+| Request | What it does |
+| --- | --- |
+| `GET /frames`, `GET /frames/{id}` | Frames |
+| `PATCH /frames/{id}` | Notes `room`, `width` and `height` |
+| `GET /frames/{id}/current-picture` | A temporary link to the current picture |
+| `POST /frames/{id}/pictures` | Queues a picture. Answers 202 with a task |
+| `GET /tasks/{id}?wait=50` | A task, at once or when it is finished |
+| `DELETE /tasks/{id}` | Cancels a task |
+| `POST /setup-links` | A setup link |
+
+A picture is JSON with `image_url` or `image_base64`, and if you like a `reference` and a `request_id`:
+
+```sh
+curl "https://<your relay>/api/v1/frames/hall/pictures" -H "Authorization: Bearer $RELAY_KEY" \
+  -d '{ "image_url": "https://example.com/finished.png", "reference": "my-picture" }'
+```
+
+Repeating a call with the same `request_id` never sends twice. Errors have a `code`, a `message` and
+a `next_step`.
+
+## Keeping it safe
+
+- Anyone with your passphrase can use your frames. Ten wrong tries in 15 minutes lock out the address
+  they came from.
+- If something leaks, "Sign everything out" on the owner page cancels every app's access and every
+  API key. Then change `OWNER_PASSPHRASE` too.
+- Your maker's credentials stay in your relay's storage on Cloudflare. No tool, page or log shows
+  them. Cloudflare encrypts that storage, but anyone who can sign in to your Cloudflare account can
+  change the relay's code and so get at them.

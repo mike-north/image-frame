@@ -1,0 +1,89 @@
+import { z } from "zod";
+import { asRelayError, RelayError } from "./errors.ts";
+import type { Relay } from "./relay.ts";
+import { frameDetails, picture, sending } from "./shapes.ts";
+
+const MAX_WAIT_SECONDS = 50;
+
+const sendJson = z.object({ ...picture, ...sending });
+
+/** The REST API, for programs. The caller has already been checked. */
+export async function handleApi(relay: Relay, request: Request): Promise<Response> {
+  try {
+    return await route(relay, request);
+  } catch (error) {
+    const known = asRelayError(error);
+    return Response.json({ error: known.toBody() }, { status: known.httpStatus });
+  }
+}
+
+async function route(relay: Relay, request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/^\/api\/v1\//, "").split("/");
+  const [collection, id = "", action] = path.map(decode);
+  const is = (method: string, name: string, length: number) =>
+    request.method === method && collection === name && path.length === length;
+
+  if (is("GET", "frames", 1)) return Response.json(await relay.listFrames());
+  if (is("GET", "frames", 2)) {
+    await relay.queue.refresh([id]);
+    return Response.json(relay.queue.frame(id));
+  }
+  if (is("PATCH", "frames", 2)) {
+    return Response.json(relay.queue.describe(id, parse(frameDetails, await json(request))));
+  }
+  if (is("GET", "frames", 3) && action === "current-picture") {
+    return Response.json(await relay.queue.currentPicture(id));
+  }
+  if (is("POST", "frames", 3) && action === "pictures") {
+    const task = await relay.send({ frame_id: id, ...parse(sendJson, await json(request)) });
+    return Response.json(task, {
+      status: 202,
+      headers: { Location: `/api/v1/tasks/${task.task_id}` },
+    });
+  }
+  if (is("GET", "tasks", 2)) {
+    const seconds = Number(url.searchParams.get("wait") ?? 0);
+    const wait = Math.min(Math.max(seconds || 0, 0), MAX_WAIT_SECONDS);
+    return Response.json(await relay.queue.wait(id, wait * 1000));
+  }
+  if (is("DELETE", "tasks", 2)) return Response.json(relay.queue.cancel(id));
+  if (is("POST", "setup-links", 1)) {
+    return Response.json(await relay.createSetupLink(url.origin), { status: 201 });
+  }
+  return Response.json(
+    {
+      error: {
+        code: "not_found",
+        message: "There is nothing at this address.",
+        next_step: "See the REST section of the README.",
+      },
+    },
+    { status: 404 },
+  );
+}
+
+function decode(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
+async function json(request: Request): Promise<unknown> {
+  try {
+    return await request.json();
+  } catch {
+    throw invalid("The request's body is not JSON.");
+  }
+}
+
+function parse<Shape extends z.ZodType>(shape: Shape, value: unknown): z.infer<Shape> {
+  const result = shape.safeParse(value);
+  if (!result.success) throw invalid(z.prettifyError(result.error));
+  return result.data;
+}
+
+const invalid = (message: string) =>
+  new RelayError("invalid_input", message, "See the REST section of the README.");
