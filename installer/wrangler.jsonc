@@ -11,7 +11,7 @@
     // From Cloudflare's OAuth clients page. It isn't a secret.
     "CLIENT_ID": "3a36158644b512b2b0a16b68c42c08cb",
     // The release that gets installed, and the fingerprint its relay.js must have.
-    "RELEASE_TAG": "v0.1.0",
-    "RELEASE_SHA256": "4bbcff6a17ad4b7cd1f91b72996831276e6f566c08dec7f285d32ec0a033b2db"
+    "RELEASE_TAG": "v0.2.0",
+    "RELEASE_SHA256": "90d7aa9c7a783783781d28ae1e6aa083cfa4db8cc6b621eb0b7861673215375b"
   }
 }
