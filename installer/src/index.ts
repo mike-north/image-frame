@@ -17,7 +17,7 @@ const COOKIE = "__Host-install";
  * visitor gives lives only as long as one request, and is given back at the end of it.
  */
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { origin, pathname, searchParams } = new URL(request.url);
     if (request.method !== "GET" && request.method !== "HEAD") {
       return messagePage("Not allowed", "This page can't be used that way.", 405);
@@ -25,7 +25,7 @@ export default {
     const ready = env.CLIENT_ID !== "" && env.RELEASE_TAG !== "";
     if (pathname === "/") return welcomePage(ready);
     if (pathname === "/start" && ready) return start(env, origin);
-    if (pathname === "/callback" && ready) return finish(request, env, origin, searchParams);
+    if (pathname === "/callback" && ready) return finish(request, env, ctx, origin, searchParams);
     return messagePage("Not found", "There is nothing at this address.", 404);
   },
 } satisfies ExportedHandler<Env>;
@@ -48,6 +48,7 @@ async function start(env: Env, origin: string): Promise<Response> {
 async function finish(
   request: Request,
   env: Env,
+  ctx: ExecutionContext,
   origin: string,
   query: URLSearchParams,
 ): Promise<Response> {
@@ -57,6 +58,33 @@ async function finish(
     return problemPage("This sign-in has expired or was already used.", 400);
   }
   if (!code) return problemPage("Cloudflare wasn't given permission, so nothing was changed.", 400);
+  // The page is sent in pieces, so that the visitor sees what happens instead of a blank wait.
+  const { readable, writable } = new IdentityTransformStream();
+  const writer = writable.getWriter();
+  const encoder = new TextEncoder();
+  const send = (html: string) => {
+    // A visitor who leaves must not stop the install halfway.
+    writer.write(encoder.encode(html)).catch(() => {});
+  };
+  const shell = progressPage();
+  send((await shell.text()).replace("</html>", ""));
+  const work = async () => {
+    const result = await installFor(env, origin, code, verifier, send);
+    send(`<style>.progress { display: none; }</style>\n${result}\n</html>`);
+    await writer.close().catch(() => {});
+  };
+  ctx.waitUntil(work());
+  return new Response(readable, shell);
+}
+
+/** Does the whole install, and gives the rest of the page. */
+async function installFor(
+  env: Env,
+  origin: string,
+  code: string,
+  verifier: string,
+  send: (html: string) => void,
+): Promise<string> {
   let token: string | null = null;
   try {
     // Before any access is asked for, so that a bad release can't leave half an install.
@@ -66,18 +94,18 @@ async function finish(
     const accounts = await call<{ id: string; name: string }[]>("GET", "/accounts?per_page=2");
     const [account] = accounts;
     if (!account || accounts.length > 1) {
-      return problemPage(
+      return problem(
         "Choose exactly one Cloudflare account on the permission page, so that it's clear where the relay goes. Nothing was changed.",
-        400,
       );
     }
     const installed = await install(call, account.id, release);
-    return donePage(installed, await untilHealthy(installed));
+    send('<p class="progress">Installed. Waiting until its address works…</p>');
+    return done(installed, await untilHealthy(installed));
   } catch (error) {
-    if (error instanceof CloudflareError) return problemPage(error.message, 502);
+    if (error instanceof CloudflareError) return problem(error.message);
     // Only the kind of error, because its text could hold something private.
     console.error("The install failed.", error instanceof Error ? error.name : "unknown");
-    return problemPage("Something went wrong on our side.", 500);
+    return problem("Something went wrong on our side.");
   } finally {
     if (token && !(await revoke(env.CLIENT_ID, token))) console.warn("Access was not given back.");
   }
@@ -124,10 +152,11 @@ ${ready ? '<p><a href="/start"><strong>Sign in with Cloudflare</strong></a></p>'
   );
 
 /** The rest happens on the relay itself: the credentials for the frames are typed there, never here. */
-function donePage({ origin, passphrase }: Installed, healthy: boolean): Response {
+function done({ origin, passphrase }: Installed, healthy: boolean): string {
   const address = escapeHtml(origin);
-  const body = passphrase
-    ? `<form method="post" action="${address}/owner" target="_blank">
+  return passphrase
+    ? `<h2>Your relay is ready</h2>
+<form method="post" action="${address}/owner" target="_blank">
   <input type="hidden" name="passphrase" value="${escapeHtml(passphrase)}">
   <button name="action" value="save">Open my relay</button>
 </form>
@@ -135,14 +164,26 @@ function donePage({ origin, passphrase }: Installed, healthy: boolean): Response
 <p>Keep this page open until then. Your passphrase isn't shown here again:<br><code>${escapeHtml(passphrase)}</code></p>
 <h2>Then add your AI app</h2>
 <p>Add this address as a custom connector, and sign in with the passphrase:<br><code>${address}/mcp</code></p>`
-    : `<p>Your relay at <code>${address}</code> now has the newest version. Your frames, apps and passphrase stay as they were.</p>`;
-  return page(passphrase ? "Your relay is ready" : "Your relay is up to date", body, {
-    headers: {
-      "Set-Cookie": cookie("", 0),
-      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${origin}; base-uri 'none'; frame-ancestors 'none'`,
-    },
-  });
+    : `<h2>Your relay is up to date</h2>
+<p>Your relay at <code>${address}</code> now has the newest version. Your frames, apps and passphrase stay as they were.</p>`;
 }
+
+const progressPage = () =>
+  page(
+    "Your picture frame relay",
+    '<p class="progress" role="status">Installing. This can take half a minute, so keep this page open…</p>',
+    {
+      headers: {
+        "Set-Cookie": cookie("", 0),
+        // The page is sent before the relay's address is known.
+        "Content-Security-Policy":
+          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://*.workers.dev; base-uri 'none'; frame-ancestors 'none'",
+      },
+    },
+  );
+
+const problem = (message: string) =>
+  `<h2>That didn't work</h2><p>${escapeHtml(message)}</p><p><a href="/">Start again</a></p>`;
 
 const problemPage = (message: string, status: number) =>
   page("That didn't work", `<p>${escapeHtml(message)}</p><p><a href="/">Start again</a></p>`, {
