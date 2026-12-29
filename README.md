@@ -20,24 +20,31 @@ It works with SwitchBot AI Art Frames today. Other makers can be added as adapte
 
 ## Set it up
 
-You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up).
+You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and a free
+[GitHub account](https://github.com/signup), which gets your copy of the code.
 
-1. Deploy it from a copy of this repository:
+1. Press the button. Cloudflare makes the storage by itself and asks you for one thing: a passphrase.
+   Make it up yourself, at least 16 characters long. It is how you sign in to your relay.
 
-   ```sh
-   pnpm install
-   pnpm exec wrangler login
-   pnpm run deploy
-   pnpm exec wrangler secret put OWNER_PASSPHRASE
-   ```
-
-   Make up the passphrase yourself, at least 16 characters long. It is how you sign in to your relay.
+   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/mike-north/image-frame-relay)
 2. In your AI app, add `https://<your relay>/mcp` as a custom connector, and sign in with the
    passphrase.
 3. Ask the app to list your frames. It gives you a link that works once. Open it on your phone and
    paste the two values from the SwitchBot app. The page says where to find them.
 
 You can also make that link yourself, at `https://<your relay>/owner`.
+
+<details>
+<summary>Deploying from the command line instead</summary>
+
+```sh
+pnpm install
+pnpm exec wrangler login
+pnpm run deploy
+pnpm exec wrangler secret put OWNER_PASSPHRASE
+```
+
+</details>
 
 ## What an app can do
 
