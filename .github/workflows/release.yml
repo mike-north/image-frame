@@ -1,29 +1,44 @@
-# Publishes the built relay when a version tag is pushed, for the install page to use.
+# When main holds a version that isn't released yet, releases it with the built relay,
+# for the install page to use. Changesets sets the version: see CONTRIBUTING.md.
 name: Release
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
 permissions:
   contents: write
+concurrency:
+  group: release
 jobs:
   release:
+    # Copies made with the deploy button have nothing to release.
+    if: github.repository == 'mike-north/image-frame-relay'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - id: version
+        run: |
+          tag="v$(jq -r .version package.json)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          released=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "any(.[]; .tag_name == \"$tag\")")
+          echo "released=$released" >> "$GITHUB_OUTPUT"
+      - if: steps.version.outputs.released == 'false'
+        uses: pnpm/action-setup@v4
+      - if: steps.version.outputs.released == 'false'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm exec wrangler deploy --dry-run --minify --outdir dist
-      - run: mv dist/index.js dist/relay.js && sha256sum dist/relay.js
-      # Making a release on GitHub's page pushes the tag too, so it may be there already.
-      - run: |
-          gh release view "$GITHUB_REF_NAME" ||
-            gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --notes "The built relay."
-          gh release upload "$GITHUB_REF_NAME" dist/relay.js
+      - if: steps.version.outputs.released == 'false'
         env:
-          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
+          pnpm exec wrangler deploy --dry-run --minify --outdir dist
+          mv dist/index.js dist/relay.js
+          sha256sum dist/relay.js
+          awk '/^## /{n++; next} n==1' CHANGELOG.md > notes.md
+          gh release create "$TAG" dist/relay.js --target "$GITHUB_SHA" --title "$TAG" --prerelease --notes-file notes.md
