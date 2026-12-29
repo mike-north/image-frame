@@ -69,7 +69,9 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 const get = (path: string, cookie = "") =>
-  installer.fetch(new Request(`${ORIGIN}${path}`, { headers: { Cookie: cookie } }), env);
+  installer.fetch(new Request(`${ORIGIN}${path}`, { headers: { Cookie: cookie } }), env, {
+    waitUntil: (work: Promise<unknown>) => void work,
+  } as unknown as ExecutionContext);
 
 function skipWaits() {
   vi.spyOn(globalThis, "setTimeout").mockImplementation((run) => {
@@ -95,9 +97,7 @@ describe("the install page", () => {
     const html = await response.text();
     expect(html).toContain(`${RELAY}/mcp`);
     expect(html).toContain(`<form method="post" action="${RELAY}/owner"`);
-    expect(response.headers.get("Content-Security-Policy")).toContain(
-      `form-action 'self' ${RELAY};`,
-    );
+    expect(response.headers.get("Content-Security-Policy")).toContain("https://*.workers.dev;");
     expect(html).not.toContain("TOKEN");
     const passphrase = /<code>((?:[a-z2-9]{4}-){4}[a-z2-9]{4})<\/code>/.exec(html)?.[1];
     expect(passphrase).toBeDefined();
@@ -111,6 +111,15 @@ describe("the install page", () => {
       migrations: { new_tag: "v1", new_sqlite_classes: ["Relay"] },
     });
     expect(calls.at(-1)).toBe("/oauth2/revoke");
+  });
+
+  it("shows that it is installing before it is done", async () => {
+    const reader = (await signIn()).body?.getReader();
+    const first = new TextDecoder().decode((await reader?.read())?.value);
+    expect(first).toContain("Installing");
+    expect(first).not.toContain("ready");
+    await reader?.cancel();
+    await vi.waitFor(() => expect(calls.at(-1)).toBe("/oauth2/revoke"));
   });
 
   it("waits until the relay is healthy, and says so if it takes too long", async () => {
@@ -148,7 +157,7 @@ describe("the install page", () => {
   ])("changes nothing when %s", async (_, arrange) => {
     arrange();
     const response = await signIn();
-    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(await response.text()).toContain("That didn't work");
     expect(calls.filter((call) => /^(PUT|POST) /.test(call))).toEqual([]);
     if (calls.includes("/oauth2/token")) expect(calls.at(-1)).toBe("/oauth2/revoke");
   });
