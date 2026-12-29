@@ -3,7 +3,7 @@
 const API = "https://api.cloudflare.com/client/v4";
 const OAUTH = "https://dash.cloudflare.com/oauth2";
 /** Edit Workers, edit KV, and see which account was chosen. */
-const SCOPES = ["account-settings.read", "workers-scripts.write", "workers-kv-storage.write"];
+const SCOPES = ["account-settings.read", "workers-scripts.admin", "workers-kv-storage.write"];
 
 /** Its message is shown to the person, so it never holds a token. */
 export class CloudflareError extends Error {
