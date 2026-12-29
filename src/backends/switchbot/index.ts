@@ -102,6 +102,7 @@ function withoutSignature(imageUrl: string): string {
 
 function failureFor(error: SwitchBotError): BackendFailure {
   if (error.kind === "device_offline" || error.kind === "rate_limited") return "retry";
+  if (error.kind === "bad_picture") return "permanent";
   if (error.kind === "network" || error.kind === "bad_response") return "unknown";
   if ((error.httpStatus ?? 0) >= 500 || error.statusCode === 190) return "unknown";
   return "permanent";
