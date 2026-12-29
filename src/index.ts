@@ -6,7 +6,15 @@ import {
   OAuthProvider,
 } from "@cloudflare/workers-oauth-provider";
 import type { Env, EnvWithOAuth } from "./env.ts";
-import { consentPage, homePage, keyPage, messagePage, ownerPage, setupPage } from "./pages.ts";
+import {
+  consentPage,
+  homePage,
+  keyPage,
+  messagePage,
+  ownerPage,
+  savePage,
+  setupPage,
+} from "./pages.ts";
 import { sha256Hex } from "./picture.ts";
 import { SEAL_SCRIPT } from "./seal.ts";
 
@@ -59,6 +67,7 @@ function providerFor(origin: string): OAuthProvider<Env> {
 export default {
   async fetch(request, env, ctx) {
     const { origin, pathname } = new URL(request.url);
+    if (pathname === "/health") return health(env);
     if (!isReady(env)) {
       return messagePage(
         "Almost there",
@@ -85,6 +94,22 @@ export default {
     return providerFor(origin).fetch(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;
+
+/** Anyone may ask, so it says only whether the relay is ready, and never why not. */
+async function health(env: Env): Promise<Response> {
+  const healthy =
+    isReady(env) &&
+    (await relayOf(env)
+      .isHealthy()
+      .catch(() => false));
+  return Response.json(
+    { status: healthy ? "ok" : "unavailable" },
+    {
+      status: healthy ? 200 : 503,
+      headers: { "Cache-Control": "no-store", ...(healthy ? {} : { "Retry-After": "5" }) },
+    },
+  );
+}
 
 async function handlePages(request: Request, env: EnvWithOAuth): Promise<Response> {
   const { origin, pathname } = new URL(request.url);
@@ -182,10 +207,14 @@ async function authorize(request: Request, env: EnvWithOAuth): Promise<Response>
 async function owner(request: Request, env: EnvWithOAuth): Promise<Response> {
   if (request.method !== "POST") return ownerPage();
   const form = await request.formData();
-  const refused = await refusal(request, env, String(form.get("passphrase") ?? ""));
+  const given = String(form.get("passphrase") ?? "");
+  const refused = await refusal(request, env, given);
   if (refused) return ownerPage(refused, 403);
   const relay = relayOf(env);
   switch (form.get("action")) {
+    // Sent by the install page, which can't have the passphrase saved for this address itself.
+    case "save":
+      return savePage(given);
     case "setup": {
       const { url } = await relay.createSetupLink(new URL(request.url).origin);
       return Response.redirect(url, 303);

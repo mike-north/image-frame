@@ -13,12 +13,18 @@ let uploaded: { metadata: Record<string, unknown>; code: string } | null;
 /** What the stand-in for Cloudflare's API answers. Undefined means 404. */
 let answers: Record<string, unknown>;
 let released: string;
+/** How often the new relay was checked, and how many checks fail first. */
+let checks: number;
+let unhealthy: number;
 
 beforeEach(async () => {
+  skipWaits();
   env = { CLIENT_ID: "client", RELEASE_TAG: "v1", RELEASE_SHA256: await sha256Hex(CODE) };
   calls = [];
   uploaded = null;
   released = CODE;
+  checks = 0;
+  unhealthy = 0;
   answers = {
     "GET /accounts": [{ id: "acc", name: "Someone" }],
     "GET /accounts/acc/workers/subdomain": { subdomain: "someone" },
@@ -36,8 +42,9 @@ beforeEach(async () => {
       calls.push(pathname);
       return Response.json({ access_token: "TOKEN" });
     }
-    if (request.url === `${RELAY}/owner`) {
-      return new Response(null, { status: 303, headers: { Location: `${RELAY}/setup/abc` } });
+    if (request.url === `${RELAY}/health`) {
+      checks++;
+      return new Response(null, { status: checks > unhealthy ? 200 : 503 });
     }
     expect(hostname).toBe("api.cloudflare.com");
     expect(request.headers.get("Authorization")).toBe("Bearer TOKEN");
@@ -64,6 +71,13 @@ afterEach(() => vi.restoreAllMocks());
 const get = (path: string, cookie = "") =>
   installer.fetch(new Request(`${ORIGIN}${path}`, { headers: { Cookie: cookie } }), env);
 
+function skipWaits() {
+  vi.spyOn(globalThis, "setTimeout").mockImplementation((run) => {
+    (run as () => void)();
+    return 0 as never;
+  });
+}
+
 async function signIn(change: (query: URLSearchParams) => void = () => {}): Promise<Response> {
   const started = await get("/start");
   const url = new URL(started.headers.get("Location") ?? "");
@@ -80,7 +94,10 @@ describe("the install page", () => {
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain(`${RELAY}/mcp`);
-    expect(html).toContain(`${RELAY}/setup/abc`);
+    expect(html).toContain(`<form method="post" action="${RELAY}/owner"`);
+    expect(response.headers.get("Content-Security-Policy")).toContain(
+      `form-action 'self' ${RELAY};`,
+    );
     expect(html).not.toContain("TOKEN");
     const passphrase = /<code>((?:[a-z2-9]{4}-){4}[a-z2-9]{4})<\/code>/.exec(html)?.[1];
     expect(passphrase).toBeDefined();
@@ -96,12 +113,16 @@ describe("the install page", () => {
     expect(calls.at(-1)).toBe("/oauth2/revoke");
   });
 
+  it("waits until the relay is healthy, and says so if it takes too long", async () => {
+    unhealthy = 4;
+    expect(await (await signIn()).text()).not.toContain("still starting");
+    expect(checks).toBe(7);
+    unhealthy = Number.POSITIVE_INFINITY;
+    expect(await (await signIn()).text()).toContain("still starting");
+  });
+
   it("gives a new account an address for its Workers", async () => {
     delete answers["GET /accounts/acc/workers/subdomain"];
-    vi.spyOn(globalThis, "setTimeout").mockImplementation((run) => {
-      (run as () => void)();
-      return 0 as never;
-    });
     const html = await (await signIn()).text();
     expect(calls).toContain("PUT /accounts/acc/workers/subdomain");
     expect(html).toMatch(/image-frame-relay\.frames-[a-z2-9]{8}\.workers\.dev\/owner/);

@@ -72,7 +72,7 @@ async function finish(
       );
     }
     const installed = await install(call, account.id, release);
-    return donePage(installed, await setupLink(installed));
+    return donePage(installed, await untilHealthy(installed));
   } catch (error) {
     if (error instanceof CloudflareError) return problemPage(error.message, 502);
     // Only the kind of error, because its text could hold something private.
@@ -95,22 +95,18 @@ async function relayCode(env: Env): Promise<string> {
 }
 
 /**
- * Asks the new relay for its own link to the page where frames are connected. The credentials for
- * the frames are typed there, never here. Null if the relay's address doesn't work yet.
+ * Waits for the relay's health check. Until a new address works everywhere, Cloudflare itself answers
+ * with errors now and then, so one good answer isn't enough.
  */
-async function setupLink({ origin, passphrase }: Installed): Promise<string | null> {
-  if (!passphrase) return null;
-  for (let attempt = 0; attempt < 6; attempt++) {
+async function untilHealthy({ origin }: Installed): Promise<boolean> {
+  let good = 0;
+  for (let attempt = 0; attempt < 15; attempt++) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000));
-    const response = await fetch(`${origin}/owner`, {
-      method: "POST",
-      redirect: "manual",
-      body: new URLSearchParams({ passphrase, action: "setup" }),
-    }).catch(() => null);
-    const link = response?.headers.get("Location");
-    if (link?.startsWith(`${origin}/setup/`)) return link;
+    const response = await fetch(`${origin}/health`).catch(() => null);
+    good = response?.ok ? good + 1 : 0;
+    if (good === 3) return true;
   }
-  return null;
+  return false;
 }
 
 const welcomePage = (ready: boolean) =>
@@ -127,24 +123,24 @@ ${ready ? '<p><a href="/start"><strong>Sign in with Cloudflare</strong></a></p>'
 <p><a href="https://github.com/mike-north/image-frame-relay">Read the code</a></p>`,
   );
 
-function donePage({ origin, passphrase }: Installed, link: string | null): Response {
+/** The rest happens on the relay itself: the credentials for the frames are typed there, never here. */
+function donePage({ origin, passphrase }: Installed, healthy: boolean): Response {
   const address = escapeHtml(origin);
   const body = passphrase
-    ? `<p>Save these two now, for example in your password manager. The passphrase isn't shown again.</p>
-<p>Your relay's address for AI apps:<br><code>${address}/mcp</code></p>
-<p>Your passphrase:<br><code>${escapeHtml(passphrase)}</code></p>
-<h2>Next</h2>
-<ol>
-  <li>${
-    link
-      ? `<a href="${escapeHtml(link)}" target="_blank" rel="noreferrer"><strong>Connect your frames</strong></a>. The link works for 15 minutes.`
-      : `Wait a minute, then open <a href="${address}/owner" target="_blank" rel="noreferrer">your relay's own page</a> and choose "Connect my frames".`
-  }</li>
-  <li>In your AI app, add the address as a custom connector, and sign in with the passphrase.</li>
-</ol>`
+    ? `<form method="post" action="${address}/owner" target="_blank">
+  <input type="hidden" name="passphrase" value="${escapeHtml(passphrase)}">
+  <button name="action" value="save">Open my relay</button>
+</form>
+<p>There you save your passphrase and connect your frames.${healthy ? "" : " <strong>It is still starting</strong>, so wait a minute first. If it shows an error, press the button again a little later."}</p>
+<p>Keep this page open until then. Your passphrase isn't shown here again:<br><code>${escapeHtml(passphrase)}</code></p>
+<h2>Then add your AI app</h2>
+<p>Add this address as a custom connector, and sign in with the passphrase:<br><code>${address}/mcp</code></p>`
     : `<p>Your relay at <code>${address}</code> now has the newest version. Your frames, apps and passphrase stay as they were.</p>`;
   return page(passphrase ? "Your relay is ready" : "Your relay is up to date", body, {
-    headers: { "Set-Cookie": cookie("", 0) },
+    headers: {
+      "Set-Cookie": cookie("", 0),
+      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${origin}; base-uri 'none'; frame-ancestors 'none'`,
+    },
   });
 }
 

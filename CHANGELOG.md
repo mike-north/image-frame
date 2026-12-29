@@ -1,5 +1,13 @@
 # image-frame-relay
 
+## 0.2.0
+
+### Minor Changes
+
+- Password managers can save the passphrase: a new relay shows it once in a sign-in form on its own address,
+  and every page that asks for it can be filled in.
+- `/health` answers 200 when the relay is ready and 503 when it isn't.
+
 ## 0.1.0
 
 ### Minor Changes

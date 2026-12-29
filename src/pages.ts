@@ -8,6 +8,7 @@ const STYLE = `
   label { display: block; margin: 1rem 0; }
   input { display: block; box-sizing: border-box; width: 100%; padding: .7rem; font: inherit; }
   button { padding: .7rem 1.2rem; margin: 0 .5rem .5rem 0; font: inherit; }
+  [hidden] { display: none; }
   code { overflow-wrap: anywhere; }
   .problem { border-left: 4px solid #c33; padding-left: .8rem; }
 `;
@@ -48,7 +49,11 @@ ${body}
 const problem = (message?: string) =>
   message ? `<p class="problem" role="alert">${escapeHtml(message)}</p>` : "";
 
-const passphrase = `<label>Your relay's passphrase
+/** Password managers save a login under a name, and offer it again where they see that name. */
+const LOGIN_NAME = "owner";
+
+const passphrase = `<input name="username" autocomplete="username" value="${LOGIN_NAME}" hidden>
+  <label>Your relay's passphrase
   <input type="password" name="passphrase" autocomplete="current-password" required></label>`;
 
 export const homePage = (origin: string) =>
@@ -104,6 +109,24 @@ export const ownerPage = (message?: string, status = 200) =>
 </form>
 <p>An API key is for your own programs. Signing everything out cancels every API key and every app's access. Your frames stay connected.</p>`,
     { status },
+  );
+
+/**
+ * Shown once, right after an install. It is a plain sign-in form on the relay's own address, so
+ * password managers offer to save the passphrase, and for the site where it is needed.
+ */
+export const savePage = (given: string) =>
+  page(
+    "Save your passphrase",
+    `<p>You need it whenever you add an AI app or change this relay. If your password manager offers to save it, say yes. If not, copy it yourself.</p>
+<p><code>${escapeHtml(given)}</code></p>
+<form method="post" action="/owner">
+  <label>Name
+  <input name="username" autocomplete="username" value="${LOGIN_NAME}" readonly></label>
+  <label>Passphrase
+  <input type="password" name="passphrase" autocomplete="new-password" value="${escapeHtml(given)}" readonly></label>
+  <button name="action" value="setup">Continue</button>
+</form>`,
   );
 
 export const keyPage = (key: string) =>

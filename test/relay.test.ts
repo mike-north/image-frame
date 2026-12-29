@@ -3,6 +3,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeSwitchBot } from "../src/backends/switchbot/fake.ts";
 import type { Env } from "../src/env.ts";
+import worker from "../src/index.ts";
 import { sha256Hex } from "../src/picture.ts";
 import { createKeyPair } from "../src/seal.ts";
 import { sealFor } from "./seal.ts";
@@ -229,6 +230,37 @@ describe("an AI app", () => {
       headers: { Authorization: `Bearer ${key}` },
     });
     expect(api.status).toBe(401);
+  });
+});
+
+describe("the health check", () => {
+  it("says only whether the relay is ready", async () => {
+    const response = await SELF.fetch(`${ORIGIN}/health`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "ok" });
+  });
+
+  it("answers 503 without a passphrase", async () => {
+    const response = await worker.fetch(
+      new Request(`${ORIGIN}/health`) as never,
+      { ...(env as unknown as Env), OWNER_PASSPHRASE: "" },
+      {} as ExecutionContext,
+    );
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("5");
+  });
+});
+
+describe("saving the passphrase", () => {
+  it("offers password managers a login for the relay's own address", async () => {
+    const saved = await form("/owner", { passphrase: PASSPHRASE, action: "save" });
+    expect(saved.headers.get("Cache-Control")).toBe("no-store");
+    const html = await saved.text();
+    expect(html).toMatch(/autocomplete="username" value="owner"/);
+    expect(html).toContain(`autocomplete="new-password" value="${PASSPHRASE}"`);
+    const refused = await form("/owner", { passphrase: "not the right one", action: "save" });
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).not.toContain("new-password");
   });
 });
 

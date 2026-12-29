@@ -91,6 +91,11 @@ export class Relay extends DurableObject<Env> {
     this.#schedule();
   }
 
+  /** Whether this object and its storage work. */
+  isHealthy(): boolean {
+    return this.#sql.exec("SELECT 1").toArray().length === 1;
+  }
+
   /** MCP requests from an app that the owner signed in. */
   handleMcp(request: Request): Promise<Response> {
     return this.#mcp.fetch(request);
