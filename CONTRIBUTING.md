@@ -34,6 +34,18 @@ secret `fake-secret`. The made-up frames start again whenever the relay restarts
 
 The app stays a single package, because Cloudflare's deploy button doesn't fully support monorepos.
 
+## The install page
+
+`installer/` is a second, small Worker for people who don't want a GitHub account. The visitor signs in
+with Cloudflare, and it uploads a released `relay.js` to their account. It keeps nothing, and it must
+never ask for the credentials of the frames: those are typed on the visitor's own relay.
+
+- It repeats the bindings, flags and migrations of the relay's `wrangler.jsonc` in
+  `installer/src/install.ts`. Change both together.
+- Pushing a tag such as `v0.1.0` publishes a release. The page installs only the release in
+  `installer/wrangler.jsonc`, and only if its fingerprint matches, so update both values there.
+- Deploy it with `pnpm exec wrangler deploy -c installer/wrangler.jsonc`.
+
 ## Adding a maker
 
 Write an adapter that is a `Backend` (`src/backends/backend.ts`) and add it to

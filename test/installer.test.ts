@@ -1,0 +1,147 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import installer, { type Env } from "../installer/src/index.ts";
+import { sha256Hex } from "../src/picture.ts";
+
+const ORIGIN = "https://onboarding.example";
+const RELAY = "https://image-frame-relay.someone.workers.dev";
+const CODE = "export default {}";
+const SETTINGS = "GET /accounts/acc/workers/scripts/image-frame-relay/settings";
+
+let env: Env;
+let calls: string[];
+let uploaded: { metadata: Record<string, unknown>; code: string } | null;
+/** What the stand-in for Cloudflare's API answers. Undefined means 404. */
+let answers: Record<string, unknown>;
+let released: string;
+
+beforeEach(async () => {
+  env = { CLIENT_ID: "client", RELEASE_TAG: "v1", RELEASE_SHA256: await sha256Hex(CODE) };
+  calls = [];
+  uploaded = null;
+  released = CODE;
+  answers = {
+    "GET /accounts": [{ id: "acc", name: "Someone" }],
+    "GET /accounts/acc/workers/subdomain": { subdomain: "someone" },
+    "GET /accounts/acc/storage/kv/namespaces": [],
+    "POST /accounts/acc/storage/kv/namespaces": { id: "kv1" },
+    "PUT /accounts/acc/workers/subdomain": {},
+    "PUT /accounts/acc/workers/scripts/image-frame-relay": {},
+    "POST /accounts/acc/workers/scripts/image-frame-relay/subdomain": {},
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = new Request(input as RequestInfo, init as RequestInit);
+    const { hostname, pathname } = new URL(request.url);
+    if (hostname === "github.com") return new Response(released);
+    if (hostname === "dash.cloudflare.com") {
+      calls.push(pathname);
+      return Response.json({ access_token: "TOKEN" });
+    }
+    if (request.url === `${RELAY}/owner`) {
+      return new Response(null, { status: 303, headers: { Location: `${RELAY}/setup/abc` } });
+    }
+    expect(hostname).toBe("api.cloudflare.com");
+    expect(request.headers.get("Authorization")).toBe("Bearer TOKEN");
+    const name = `${request.method} ${pathname.replace("/client/v4", "")}`;
+    calls.push(name);
+    if (name === "PUT /accounts/acc/workers/scripts/image-frame-relay") {
+      const form = await request.formData();
+      const text = async (part: unknown) =>
+        typeof part === "string" ? part : await (part as File).text();
+      uploaded = {
+        metadata: JSON.parse(await text(form.get("metadata"))),
+        code: await text(form.get("index.js")),
+      };
+    }
+    const result = answers[name];
+    return result === undefined
+      ? Response.json({ success: false, errors: [{ message: "Not found" }] }, { status: 404 })
+      : Response.json({ success: true, result });
+  });
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+const get = (path: string, cookie = "") =>
+  installer.fetch(new Request(`${ORIGIN}${path}`, { headers: { Cookie: cookie } }), env);
+
+async function signIn(change: (query: URLSearchParams) => void = () => {}): Promise<Response> {
+  const started = await get("/start");
+  const url = new URL(started.headers.get("Location") ?? "");
+  expect(url.origin).toBe("https://dash.cloudflare.com");
+  expect(url.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/callback`);
+  const query = new URLSearchParams({ code: "c", state: url.searchParams.get("state") ?? "" });
+  change(query);
+  return get(`/callback?${query}`, (started.headers.get("Set-Cookie") ?? "").split(";")[0]);
+}
+
+describe("the install page", () => {
+  it("installs a relay, hands over to it, and gives the access back", async () => {
+    const response = await signIn();
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(`${RELAY}/mcp`);
+    expect(html).toContain(`${RELAY}/setup/abc`);
+    expect(html).not.toContain("TOKEN");
+    const passphrase = /<code>((?:[a-z2-9]{4}-){4}[a-z2-9]{4})<\/code>/.exec(html)?.[1];
+    expect(passphrase).toBeDefined();
+    expect(uploaded?.code).toBe(CODE);
+    expect(uploaded?.metadata).toMatchObject({
+      bindings: [
+        { name: "RELAY", class_name: "Relay" },
+        { name: "OAUTH_KV", namespace_id: "kv1" },
+        { name: "OWNER_PASSPHRASE", type: "secret_text", text: passphrase },
+      ],
+      migrations: { new_tag: "v1", new_sqlite_classes: ["Relay"] },
+    });
+    expect(calls.at(-1)).toBe("/oauth2/revoke");
+  });
+
+  it("gives a new account an address for its Workers", async () => {
+    delete answers["GET /accounts/acc/workers/subdomain"];
+    vi.spyOn(globalThis, "setTimeout").mockImplementation((run) => {
+      (run as () => void)();
+      return 0 as never;
+    });
+    const html = await (await signIn()).text();
+    expect(calls).toContain("PUT /accounts/acc/workers/subdomain");
+    expect(html).toMatch(/image-frame-relay\.frames-[a-z2-9]{8}\.workers\.dev\/owner/);
+  });
+
+  it("only replaces the code of a relay that is already there", async () => {
+    answers[SETTINGS] = {
+      bindings: [{ type: "durable_object_namespace", name: "RELAY", class_name: "Relay" }],
+    };
+    const html = await (await signIn()).text();
+    expect(html).toContain("up to date");
+    expect(uploaded?.metadata).not.toHaveProperty("migrations");
+    expect(JSON.stringify(uploaded?.metadata)).not.toContain("secret_text");
+  });
+
+  it.each([
+    ["something else has the relay's name", () => (answers[SETTINGS] = { bindings: [] })],
+    ["the release isn't the published one", () => (released = "export default {evil: 1}")],
+    [
+      "several accounts were chosen",
+      () => (answers["GET /accounts"] = [{ id: "acc" }, { id: "b" }]),
+    ],
+  ])("changes nothing when %s", async (_, arrange) => {
+    arrange();
+    const response = await signIn();
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(calls.filter((call) => /^(PUT|POST) /.test(call))).toEqual([]);
+    if (calls.includes("/oauth2/token")) expect(calls.at(-1)).toBe("/oauth2/revoke");
+  });
+
+  it("refuses a sign-in that it didn't start, or that was denied", async () => {
+    expect((await signIn((query) => query.set("state", "other"))).status).toBe(400);
+    expect((await signIn((query) => query.delete("code"))).status).toBe(400);
+    expect((await get("/callback?code=c&state=")).status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  it("stays closed until it has a client and a release", async () => {
+    env.CLIENT_ID = "";
+    expect(await (await get("/")).text()).toContain("Not open yet");
+    expect((await get("/start")).status).toBe(404);
+  });
+});
