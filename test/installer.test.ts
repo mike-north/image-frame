@@ -17,6 +17,7 @@ let released: string;
 /** How often the new relay was checked, and how many checks fail first. */
 let checks: number;
 let unhealthy: number;
+let stale: number;
 
 beforeEach(async () => {
   skipWaits();
@@ -34,6 +35,7 @@ beforeEach(async () => {
   released = CODE;
   checks = 0;
   unhealthy = 0;
+  stale = 0;
   answers = {
     "GET /accounts": [{ id: "acc", name: "Someone" }],
     "GET /accounts/acc/workers/subdomain": { subdomain: "someone" },
@@ -53,7 +55,9 @@ beforeEach(async () => {
     }
     if (request.url === `${RELAY}/health`) {
       checks++;
-      return new Response(null, { status: checks > unhealthy ? 200 : 503 });
+      // Right after an upgrade the old version may still answer.
+      if (checks <= stale) return Response.json({ status: "ok" });
+      return Response.json({ version: "1.2.3" }, { status: checks > unhealthy ? 200 : 503 });
     }
     expect(hostname).toBe("api.cloudflare.com");
     expect(request.headers.get("Authorization")).toBe("Bearer TOKEN");
@@ -153,6 +157,7 @@ describe("the install page", () => {
     const html = await (await signIn()).text();
     expect(html).toContain("up to date");
     expect(uploaded?.metadata).not.toHaveProperty("migrations");
+    expect(uploaded?.metadata).toMatchObject({ code_update_strategy: { mode: "immediate" } });
     expect(uploaded?.metadata).toMatchObject({
       bindings: ["RELAY", "OAUTH_KV", "OWNER_PASSPHRASE"].map((name) => ({
         type: "inherit",
@@ -160,6 +165,13 @@ describe("the install page", () => {
       })),
     });
     expect(JSON.stringify(uploaded?.metadata)).not.toContain("secret_text");
+
+    checks = 0;
+    stale = 5;
+    expect(await (await signIn()).text()).toContain("now has the newest version");
+    expect(checks).toBe(8);
+    stale = Number.POSITIVE_INFINITY;
+    expect(await (await signIn()).text()).toContain("can take a few minutes");
   });
 
   it.each([

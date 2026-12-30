@@ -4,7 +4,12 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  "durable_objects": { "bindings": [{ "name": "RELAY", "class_name": "Relay" }] },
+  "durable_objects": {
+    "bindings": [{ "name": "RELAY", "class_name": "Relay" }],
+    // By default the old code would keep running next to the new for up to five minutes. The queue is
+    // stored before anything is sent, so stopping at any moment is safe.
+    "code_update_strategy": { "mode": "immediate" }
+  },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Relay"] }],
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   "observability": { "enabled": true }
