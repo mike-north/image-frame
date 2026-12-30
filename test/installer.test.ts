@@ -128,7 +128,12 @@ describe("the install page", () => {
 
   it("shows that it is installing before it is done", async () => {
     const reader = (await signIn()).body?.getReader();
-    const first = new TextDecoder().decode((await reader?.read())?.value);
+    let first = "";
+    while (!first.includes("Installing")) {
+      const { done, value } = (await reader?.read()) ?? { done: true };
+      if (done) break;
+      first += new TextDecoder().decode(value);
+    }
     expect(first).toContain("Installing");
     expect(first).not.toContain("ready");
     await reader?.cancel();

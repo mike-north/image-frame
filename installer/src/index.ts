@@ -93,10 +93,10 @@ async function finish(
     writer.write(encoder.encode(html)).catch(() => {});
   };
   const shell = progressPage();
-  send((await shell.text()).replace("</html>", ""));
+  send((await shell.text()).replace(/<\/main>\s*<\/body>\s*<\/html>/, ""));
   const work = async () => {
     const result = await installFor(env, origin, code, verifier, send);
-    send(`<style>.progress { display: none; }</style>\n${result}\n</html>`);
+    send(`${result}\n</main>\n</body>\n</html>`);
     await writer.close().catch(() => {});
   };
   ctx.waitUntil(work());
@@ -125,7 +125,7 @@ async function installFor(
       );
     }
     const installed = await install(call, account.id, release);
-    send('<p class="progress">Installed. Waiting until its address works…</p>');
+    send('<p class="progress" role="status">Installed. Waiting until its address works…</p>');
     return done(installed, await untilHealthy(installed, latest(env).version));
   } catch (error) {
     if (error instanceof CloudflareError) return problem(error.message);
@@ -169,44 +169,55 @@ async function untilHealthy({ origin }: Installed, version: string): Promise<boo
 
 const welcomePage = (env: Env, ready: boolean) =>
   page(
-    "Set up or upgrade your picture frame relay",
-    `<p>This puts a small program, the Image Frame Relay, into your own Cloudflare account. It lets your AI apps send pictures to your frames, gently, and it can't reach any other device.</p>
+    "Let your AI apps hang pictures on your frames",
+    `<p>This puts your own relay into your own Cloudflare account. It sends pictures to your frames, gently, and it can't reach any other device. The free plan is enough.</p>
 ${
   ready
-    ? `<p><strong>Version ${escapeHtml(latest(env).version)}</strong> works with ${escapeHtml(env.MAKERS)}. <a href="https://github.com/mike-north/image-frame-relay/releases/tag/${escapeHtml(env.RELEASE_TAG)}">What's new</a></p>
-<p><strong>Already have a relay?</strong> The same button upgrades it. Your frames, apps and passphrase stay as they are.</p>`
-    : ""
+    ? `<p><a class="button" href="/start">Sign in with Cloudflare</a></p>
+<p class="small"><strong>Already have a relay?</strong> The same button upgrades it. Your frames, apps and passphrase stay as they are.</p>`
+    : '<p class="problem"><strong>Not open yet.</strong> Come back soon.</p>'
 }
 <ol>
   <li>Sign in with Cloudflare, or make a <a href="https://dash.cloudflare.com/sign-up">free account</a> first.</li>
   <li>Choose your account and allow the install.</li>
   <li>Connect your frames on your own relay.</li>
 </ol>
-${ready ? '<p><a href="/start"><strong>Sign in with Cloudflare</strong></a></p>' : "<p><strong>Not open yet.</strong> Come back soon.</p>"}
+<h2>What this page may do</h2>
 <p>For the install, Cloudflare lets this page change the Workers and the storage in your account. It uses that only to install the relay, then gives the access back. It keeps nothing, and it never sees the keys to your frames.</p>
-<p><a href="https://github.com/mike-north/image-frame-relay">Read the code</a></p>`,
+<p class="small">${
+      ready
+        ? `Version ${escapeHtml(latest(env).version)} works with ${escapeHtml(env.MAKERS)}. <a href="https://github.com/mike-north/image-frame-relay/releases/tag/${escapeHtml(env.RELEASE_TAG)}">What's new</a> · `
+        : ""
+    }<a href="https://github.com/mike-north/image-frame-relay">Read the code</a></p>`,
+    {},
+    "large",
   );
+
+/** The page's first title and its progress have had their time, and the picture is as good as drawn. */
+const FINISHED = "<style>.progress, h1:not(.result), .drawing .blank { display: none; }</style>";
 
 /** The rest happens on the relay itself: the credentials for the frames are typed there, never here. */
 function done({ origin, passphrase }: Installed, healthy: boolean): string {
   const address = escapeHtml(origin);
   return passphrase
-    ? `<h2>Your relay is ready</h2>
+    ? `${FINISHED}<h1 class="result">Your relay is ready</h1>
 <form method="post" action="${address}/owner" target="_blank">
   <input type="hidden" name="passphrase" value="${escapeHtml(passphrase)}">
   <button name="action" value="save">Open my relay</button>
 </form>
 <p>There you save your passphrase and connect your frames.${healthy ? "" : " <strong>It is still starting</strong>, so wait a minute first. If it shows an error, press the button again a little later."}</p>
-<p>Keep this page open until then. Your passphrase isn't shown here again:<br><code>${escapeHtml(passphrase)}</code></p>
+<p>Keep this page open until then. Your passphrase isn't shown here again:</p>
+<p class="copy"><code>${escapeHtml(passphrase)}</code></p>
 <h2>Then add your AI app</h2>
-<p>Add this address as a custom connector, and sign in with the passphrase:<br><code>${address}/mcp</code></p>`
-    : `<h2>Your relay is up to date</h2>
+<p>Add this address as a custom connector, and sign in with the passphrase:</p>
+<p class="copy"><code>${address}/mcp</code></p>`
+    : `${FINISHED}<h1 class="result">Your relay is up to date</h1>
 <p>Your relay at <code>${address}</code> ${healthy ? "now has the newest version" : "is getting the newest version, which can take a few minutes"}. Your frames, apps and passphrase stay as they were.</p>`;
 }
 
 const progressPage = () =>
   page(
-    "Your picture frame relay",
+    "Setting up your relay",
     '<p class="progress" role="status">Installing. This can take half a minute, so keep this page open…</p>',
     {
       headers: {
@@ -216,16 +227,20 @@ const progressPage = () =>
           "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://*.workers.dev; base-uri 'none'; frame-ancestors 'none'",
       },
     },
+    "drawing",
   );
 
 const problem = (message: string) =>
-  `<h2>That didn't work</h2><p>${escapeHtml(message)}</p><p><a href="/">Start again</a></p>`;
+  `${FINISHED}<style>.wall svg { transform: rotate(-7deg) scale(.92); }</style>
+<h1 class="result">That didn't work</h1><p>${escapeHtml(message)}</p><p><a class="button" href="/">Start again</a></p>`;
 
 const problemPage = (message: string, status: number) =>
-  page("That didn't work", `<p>${escapeHtml(message)}</p><p><a href="/">Start again</a></p>`, {
-    status,
-    headers: { "Set-Cookie": cookie("", 0) },
-  });
+  page(
+    "That didn't work",
+    `<p>${escapeHtml(message)}</p><p><a class="button" href="/">Start again</a></p>`,
+    { status, headers: { "Set-Cookie": cookie("", 0) } },
+    "fallen",
+  );
 
 const cookie = (value: string, seconds: number) =>
   `${COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
