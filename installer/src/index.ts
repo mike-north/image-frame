@@ -126,7 +126,7 @@ async function installFor(
     }
     const installed = await install(call, account.id, release);
     send('<p class="progress">Installed. Waiting until its address works…</p>');
-    return done(installed, await untilHealthy(installed));
+    return done(installed, await untilHealthy(installed, latest(env).version));
   } catch (error) {
     if (error instanceof CloudflareError) return problem(error.message);
     // Only the kind of error, because its text could hold something private.
@@ -150,14 +150,18 @@ async function relayCode(env: Env): Promise<string> {
 
 /**
  * Waits for the relay's health check. Until a new address works everywhere, Cloudflare itself answers
- * with errors now and then, so one good answer isn't enough.
+ * with errors now and then, and after an upgrade the old version may still answer. So it takes a few
+ * good answers from the new one.
  */
-async function untilHealthy({ origin }: Installed): Promise<boolean> {
+async function untilHealthy({ origin }: Installed, version: string): Promise<boolean> {
   let good = 0;
   for (let attempt = 0; attempt < 15; attempt++) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000));
     const response = await fetch(`${origin}/health`).catch(() => null);
-    good = response?.ok ? good + 1 : 0;
+    const about = response?.ok
+      ? await response.json<{ version?: string }>().catch(() => null)
+      : null;
+    good = about?.version === version ? good + 1 : 0;
     if (good === 3) return true;
   }
   return false;
@@ -197,7 +201,7 @@ function done({ origin, passphrase }: Installed, healthy: boolean): string {
 <h2>Then add your AI app</h2>
 <p>Add this address as a custom connector, and sign in with the passphrase:<br><code>${address}/mcp</code></p>`
     : `<h2>Your relay is up to date</h2>
-<p>Your relay at <code>${address}</code> now has the newest version. Your frames, apps and passphrase stay as they were.</p>`;
+<p>Your relay at <code>${address}</code> ${healthy ? "now has the newest version" : "is getting the newest version, which can take a few minutes"}. Your frames, apps and passphrase stay as they were.</p>`;
 }
 
 const progressPage = () =>

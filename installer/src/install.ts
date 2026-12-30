@@ -32,6 +32,8 @@ export async function install(call: Call, accountId: string, code: string): Prom
   const passphrase = existing ? null : newPassphrase();
   const metadata = {
     main_module: MODULE,
+    // Otherwise the old relay keeps running next to the new for up to five minutes.
+    code_update_strategy: { mode: "immediate" },
     compatibility_date: "2026-12-01",
     compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"],
     observability: { enabled: true },
