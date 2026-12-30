@@ -31,6 +31,8 @@ secret `fake-secret`. The made-up frames start again whenever the relay restarts
   change to the script, try the setup page in a real browser, because the tests don't run it.
 - `src/calls.ts` counts every call to a maker. Nothing else may hold a connection.
 - `src/mcp.ts` and `src/api.ts` are two ways to the same actions.
+- `src/look.ts` is the look of every page, the install page's too. Pages load nothing, so the picture is
+  drawn there and the fonts are the device's own.
 
 The app stays a single package, because Cloudflare's deploy button doesn't fully support monorepos.
 

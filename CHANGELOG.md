@@ -1,5 +1,11 @@
 # image-frame-relay
 
+## 0.3.1
+
+### Patch Changes
+
+- The relay's own pages have a finished look, for phones and computers, in light and dark.
+
 ## 0.3.0
 
 ### Minor Changes
