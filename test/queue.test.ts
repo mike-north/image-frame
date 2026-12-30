@@ -223,6 +223,16 @@ describe("when something goes wrong", () => {
     expect(t.sent()).toHaveLength(2);
   });
 
+  test("S12: doesn't take a much later change for a picture that never showed", async (t) => {
+    t.behave("ignored", "ignored");
+    const id = t.send("A");
+    await t.pass(24 * HOUR);
+    t.fake.changeElsewhere("device-one", "https://images.example/other.jpg");
+    await t.queue.refresh();
+    expect(t.state(id)).toBe("unconfirmed");
+    expect(t.queue.frame("one")).toMatchObject({ last_changed_by: "elsewhere" });
+  });
+
   test("warns when the status changes too fast", async (t) => {
     t.behave("stuck");
     const id = t.send("A");
