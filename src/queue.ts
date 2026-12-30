@@ -28,7 +28,8 @@ const LATE_LOOKS_MS = [5 * MINUTE, 12 * MINUTE, 25 * MINUTE];
 const RETRY_MS = MINUTE;
 const MAX_RETRY_MS = 10 * MINUTE;
 const GIVE_UP_MS = 60 * MINUTE;
-const SECOND_COPY_MS = 30 * MINUTE;
+/** A change within this time of sending may still be ours. */
+const LATE_CHANGE_MS = 30 * MINUTE;
 const KEEP_TASKS_MS = 30 * DAY;
 /** When something that should have been done wasn't, for a reason nobody foresaw. */
 const STUCK_MS = 10 * MINUTE;
@@ -604,19 +605,17 @@ export class FrameQueue {
     if (status.image_key === row.image_key) return status;
 
     const late = this.#lastSent(frame.frame_id);
-    if (late?.state === "unconfirmed" && late.baseline_key === row.image_key) {
+    const recent = now - (late?.sent_at ?? 0) < LATE_CHANGE_MS;
+    if (recent && late?.state === "unconfirmed" && late.baseline_key === row.image_key) {
       this.#noteShowing(
         frame,
         late,
         status,
-        "The frame now reports that it is showing. It took much longer than usual.",
+        "The frame changed much later than usual, so this is probably the picture. Look at the wall to be sure.",
       );
       return status;
     }
-    const secondCopy =
-      late?.state === "probably_showing" &&
-      late.attempts > 1 &&
-      now - (late.sent_at ?? 0) < SECOND_COPY_MS;
+    const secondCopy = recent && late?.state === "probably_showing" && late.attempts > 1;
     this.#setFrame(frame.frame_id, {
       image_key: status.image_key,
       rested_from: now,
