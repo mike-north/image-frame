@@ -21,7 +21,7 @@ a{color:inherit}a:hover{color:inherit;text-decoration-thickness:2px}
 .oak-v{background:url(/oak-v.jpg) 0 0/48.6px 960px}.oak-v.low{background-position:-6px -290px}
 .mat{background:url(/mat.jpg) 0 0/200px #f9f5ee}
 @keyframes draw{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0 0 0 0)}}
-@media (max-width:1060px){.scene{grid-template-columns:minmax(0,600px);justify-content:center;row-gap:28px}.asks{order:-1;align-items:flex-start!important}.ask:not([aria-pressed=true]){display:none}.say{text-align:center;justify-items:center!important}.say p{max-width:42ch!important}.ledge{margin-top:0!important}.label{margin-bottom:0!important}.navlink{display:none!important}}
+@media (max-width:1060px){.scene{grid-template-columns:minmax(0,600px);justify-content:center;row-gap:28px}.asks{order:-1;flex-flow:row wrap!important;justify-content:center;gap:10px!important}.ask{max-width:none!important;padding:11px 18px!important}.say{text-align:center;justify-items:center!important}.say p{max-width:42ch!important}.ledge{margin-top:0!important}.label{margin-bottom:0!important}.navlink{display:none!important}}
 @media (prefers-reduced-motion:reduce){.pic{animation:none!important}.ask{transition:none}}
 </style>
 </head>
@@ -69,7 +69,7 @@ a{color:inherit}a:hover{color:inherit;text-decoration-thickness:2px}
 </div>
 </div>
 </div>
-<figcaption class="label" style="position: relative; width: max-content; max-width: 100%; box-sizing: border-box; margin: 20px 0 -84px auto; padding: 9px 14px 10px; background: #ffffff; box-shadow: 0 1px 1px rgba(70,25,30,.3), -4px 7px 12px rgba(90,35,35,.25); font-size: 14px; line-height: 1.35"><strong style="font-weight: 600"><span id="artist">Vincent van Gogh</span></strong><br><span id="title">Wheat Field with Cypresses, 1889</span></figcaption>
+<figcaption class="label" aria-live="polite" style="position: relative; width: max-content; max-width: 100%; box-sizing: border-box; margin: 20px 0 -84px auto; padding: 9px 14px 10px; background: #ffffff; box-shadow: 0 1px 1px rgba(70,25,30,.3), -4px 7px 12px rgba(90,35,35,.25); font-size: 14px; line-height: 1.35"><strong style="font-weight: 600"><span id="artist">Vincent van Gogh</span></strong><br><span id="title">Wheat Field with Cypresses, 1889</span></figcaption>
 </figure>
 
 <div class="say" style="display: grid; gap: 20px; justify-items: start">
