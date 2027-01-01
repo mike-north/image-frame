@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     # Copies made with the deploy button have nothing to release.
-    if: github.repository == 'mike-north/image-frame-relay'
+    if: github.repository == 'mike-north/image-frame'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

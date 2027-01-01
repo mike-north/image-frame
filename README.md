@@ -27,7 +27,7 @@ You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and a 
 1. Press the button. Cloudflare makes the storage by itself and asks you for one thing: a passphrase.
    Make it up yourself, at least 16 characters long. It is how you sign in to your relay.
 
-   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/mike-north/image-frame-relay)
+   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/mike-north/image-frame)
 2. In your AI app, add `https://<your relay>/mcp` as a custom connector, and sign in with the
    passphrase.
 3. Ask the app to list your frames. It gives you a link that works once. Open it on your phone and
