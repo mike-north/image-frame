@@ -8,7 +8,7 @@ import {
 import { isIP } from "node:net";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { isPrivateAddress } from "../front.ts";
+import { isPrivateAddress } from "../private-address.ts";
 
 /** Far above the largest picture that a maker takes as base64. */
 const MAX_BODY_BYTES = 8 * 1024 * 1024;

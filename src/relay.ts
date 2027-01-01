@@ -499,7 +499,17 @@ export class Relay {
   async #openKeyPair(): Promise<KeyPair> {
     const { publicKey, privateKey } = await this.#keyPair();
     const { vault } = this.#host;
-    return { publicKey, privateKey: vault ? await vault.get(publicKey, privateKey) : privateKey };
+    if (!vault) return { publicKey, privateKey };
+    try {
+      return { publicKey, privateKey: await vault.get(publicKey, privateKey) };
+    } catch (cause) {
+      // Nothing was asked of the maker yet, and the owner may still unlock it.
+      throw new BackendError(
+        "retry",
+        "This computer didn't give the relay the key that opens the credentials. Its owner may have to unlock the keychain, or allow it there.",
+        { cause },
+      );
+    }
   }
 
   async #open(backend: string, sealed: string): Promise<Credentials> {

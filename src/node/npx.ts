@@ -1,0 +1,121 @@
+/**
+ * What `npx image-frame` runs: the relay for the AI apps on this computer, with MCP over standard input
+ * and output. An AI app starts it, and ends it by closing its input. Standard output is for MCP only, and
+ * nothing secret goes to standard error, because AI apps keep that in their logs.
+ */
+import { join } from "node:path";
+import { StdioServerTransport, serveStdio } from "@modelcontextprotocol/server/stdio";
+import { version } from "../../package.json";
+import { createFetch } from "../backends/index.ts";
+import { callTools, createServer } from "../mcp.ts";
+import type { Upgrade } from "../version.ts";
+import { dataFolder } from "./folder.ts";
+import { keychain, noKeychain } from "./keychain.ts";
+import { type OwnRelay, takePart } from "./member.ts";
+import { openRelay } from "./open.ts";
+import { createSetupPage } from "./setup-page.ts";
+import { readVersionCheck } from "./version-check.ts";
+
+const GUIDE = "https://github.com/mike-north/image-frame#on-your-own-computer";
+/** AI apps end a program that takes longer. */
+const MAX_CLOSE_MS = 6_000;
+
+const changeTo = (newest: string) =>
+  `In the settings of every AI app on this computer that uses it, change the version to image-frame@${newest}, and then restart those apps.`;
+const UPGRADE: Upgrade = {
+  url: GUIDE,
+  nextStep: (newest) =>
+    newest ? changeTo(newest) : `The owner can change to a newer version: ${GUIDE} .`,
+  advice: changeTo,
+};
+const ABOUT = `- This relay runs on the owner's own computer, and only while an AI app there keeps it running. A picture that still waits when the last one closes is sent the next time one starts it.
+- A setup link opens only in a browser on that same computer.`;
+const WHILE_WAITING =
+  "Keep this app open until then. If no AI app on this computer keeps the relay running, the picture is sent the next time one starts it.";
+
+const HELP = `image-frame ${version}
+Gets finished pictures onto digital picture frames, gently.
+
+An AI app starts this program and talks to it with MCP over standard input and
+output, so there is nothing to do here by hand. How to add it to an app:
+${GUIDE}
+
+  --help     Show this
+  --version  Show the version
+
+Settings, as environment variables:
+  IMAGE_FRAME_FOLDER  Where the relay keeps its data
+  DEMO_FRAMES=true    Use made-up frames, to try it out
+  VERSION_CHECK=off   Don't look up new versions. Then a version with a serious
+                      problem can't be stopped here
+`;
+
+function run(): void {
+  const demo = process.env.DEMO_FRAMES === "true";
+  const base = dataFolder(process.env);
+  // Apart, so that trying it out never touches the real frames' data.
+  const folder = demo ? join(base, "demo") : base;
+  const lookUpVersions = readVersionCheck(process.env);
+  const isMac = process.platform === "darwin";
+
+  const start = (): OwnRelay => {
+    const open = openRelay({
+      folder,
+      upgrade: UPGRADE,
+      runsAs: "npx",
+      lookUpVersions,
+      fetch: createFetch(demo),
+      vault: isMac ? keychain : noKeychain,
+      whileWaiting: WHILE_WAITING,
+    });
+    const page = createSetupPage(open.relay, {
+      again: "Ask your AI app for a new one.",
+      kept: isMac
+        ? "They stay on this computer, sealed. The key that opens them is in your Mac's keychain."
+        : `They stay on this computer, sealed. The key that opens them is beside them, in a folder that belongs to your user account: ${folder} . So don't share or sync that folder.`,
+    });
+    return {
+      call: callTools(open.relay, page.createLink),
+      close: () => {
+        page.close();
+        return open.close();
+      },
+    };
+  };
+
+  const member = takePart(folder, start);
+  const serving = serveStdio(() => createServer(member.call, ABOUT), {
+    transport: new StdioServerTransport(process.stdin, process.stdout),
+    onerror: (error) => console.error("A message could not be read.", error.message),
+  });
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    setTimeout(() => process.exit(0), MAX_CLOSE_MS).unref();
+    Promise.allSettled([serving.close(), member.close()]).then(() => process.exit(0));
+  };
+  process.stdin.on("end", stop).on("close", stop);
+  process.stdout.on("error", stop);
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, stop);
+}
+
+const [option] = process.argv.slice(2);
+if (option === "--version") process.stdout.write(`${version}\n`);
+else if (option === "--help") process.stdout.write(HELP);
+else if (option !== undefined) {
+  process.stderr.write(`There is no option ${option}.\n\n${HELP}`);
+  process.exitCode = 2;
+} else if (process.stdin.isTTY) process.stderr.write(HELP);
+else {
+  // Libraries may write to it, and only MCP belongs on standard output.
+  console.log = console.error;
+  console.info = console.error;
+  console.debug = console.error;
+  try {
+    run();
+  } catch (error) {
+    console.error(String(error));
+    process.exit(1);
+  }
+}

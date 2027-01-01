@@ -3,7 +3,8 @@
 import { readFileSync } from "node:fs";
 import { isBelow1 } from "./versions.mjs";
 
-for (const path of ["package.json", "npm/package.json"]) {
+// More files can be named, such as that of the package about to be published.
+for (const path of ["package.json", "npm/package.json", ...process.argv.slice(2)]) {
   const { version } = JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
   if (isBelow1(version)) {
     console.log(`${path}: ${version} is below 1.0`);

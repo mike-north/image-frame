@@ -30,6 +30,13 @@ One code base runs on Cloudflare and in Node. Everything in `src/` is shared, ex
 - `src/node/docker.ts` is what the container runs, on `src/node/serve.ts`: Node's own web server, and a
   table in the same database in place of Cloudflare's KV. `pnpm test:docker` builds the image and tries it
   from outside. It needs Docker, so `pnpm check` leaves it out, and CI runs it.
+- `src/node/npx.ts` is what `npx image-frame` runs: MCP over standard input and output, without REST or
+  sign-in. Each AI app starts a process of its own. `src/node/member.ts` lets the first one run the relay and
+  the others use it from there, over the socket of `src/node/share.ts`. `src/node/setup-page.ts` opens a port
+  on this computer only while a setup link is open. Standard output is for MCP only, and nothing secret may go
+  to standard error, because AI apps keep that in their logs.
+  `pnpm test:npm` installs the built package into an empty folder and uses it as an AI app does. `pnpm check`
+  leaves it out, and CI runs it on Linux, Mac and Windows.
 
 What they share:
 
@@ -130,9 +137,14 @@ more right before npm publishes. Don't loosen it to make a check pass.
 
 ### The npm package
 
-`npm/` is the npm package `image-frame`. It has its own version, apart from the relay's, and nothing to run
-yet. To publish it, raise the version in `npm/package.json`, merge, and start the workflow "Publish to npm"
-on `main`. Published versions can't be replaced.
+`npm/` is the npm package `image-frame`. `pnpm build:npm` adds the relay to it as one file, in `dist/npm`. It
+has no dependencies and no install scripts, and should stay that way. Its version is always the relay's, and
+the build stops if they differ, so after `pnpm changeset version`, put the new version in `npm/package.json`
+and in the README's commands too.
+
+Once the release is out, start the workflow "Publish to npm" on `main`. It builds the package from the tag of
+that release. Published versions can't be replaced. Then put the version in `NPX` in `installer/wrangler.jsonc`
+(see [The install page](#the-install-page)).
 
 There is no npm token. npm trusts that one workflow in this repo, and only from `main`. The maintainer sets
 this up once with `scripts/set-up-npm-publishing.sh`. npm forgets a new setup that hasn't published within

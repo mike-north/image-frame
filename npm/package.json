@@ -1,7 +1,14 @@
 {
   "name": "image-frame",
-  "version": "0.0.1",
-  "description": "Gets finished pictures onto digital picture frames, gently. Nothing to run here yet.",
+  "version": "0.3.2",
+  "description": "Gets finished pictures onto digital picture frames, gently. A relay for the AI apps on your computer, with MCP.",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "picture-frame",
+    "e-paper",
+    "switchbot"
+  ],
   "license": "UNLICENSED",
   "homepage": "https://github.com/mike-north/image-frame#readme",
   "repository": {
@@ -9,9 +16,16 @@
     "url": "git+https://github.com/mike-north/image-frame.git",
     "directory": "npm"
   },
-  "files": [],
-  "scripts": {
-    "prepublishOnly": "node ../scripts/below-1.0.mjs"
+  "type": "module",
+  "bin": {
+    "image-frame": "start.js"
+  },
+  "files": [
+    "start.js",
+    "relay.js"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
   },
   "publishConfig": {
     "access": "public",

@@ -8,6 +8,14 @@ interface Setup {
   setUp(secret: string, backend: string, sealed: string): Promise<SetupResult>;
 }
 
+/** What the page says differently where the relay runs. */
+export interface SetupWords {
+  /** How to get another link. */
+  again?: string;
+  /** Where the credentials are kept. */
+  kept?: string;
+}
+
 /** The page's script, at /seal.js. */
 export const sealScript = () =>
   new Response(SEAL_SCRIPT, {
@@ -19,24 +27,29 @@ export const sealScript = () =>
   });
 
 /** The page behind a setup link. */
-export async function setUp(request: Request, relay: Setup, secret: string): Promise<Response> {
+export async function setUp(
+  request: Request,
+  relay: Setup,
+  secret: string,
+  { again, kept }: SetupWords = {},
+): Promise<Response> {
   const forms = await relay.setupForms(secret);
   if (!forms) {
     return messagePage(
       "This link no longer works",
-      "It has been used or has expired. Ask your AI app for a new one, or make one on your relay's owner page.",
+      `It has been used or has expired. ${again ?? "Ask your AI app for a new one, or make one on your relay's owner page."}`,
       410,
     );
   }
   // Opening the page doesn't use up the link, because chat apps open links to preview them.
-  if (request.method !== "POST") return setupPage(forms);
+  if (request.method !== "POST") return setupPage(forms, { kept });
   const form = await request.formData();
   const result = await relay.setUp(
     secret,
     String(form.get("backend")),
     String(form.get("sealed") ?? ""),
   );
-  if (!result.ok) return setupPage(forms, result.message, 422);
+  if (!result.ok) return setupPage(forms, { message: result.message, status: 422, kept });
   return messagePage(
     result.frames === 0 ? "Connected, but no frames found" : "Your frames are connected",
     result.frames === 0

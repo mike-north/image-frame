@@ -153,7 +153,14 @@ export const keyPage = (key: string) =>
 <p>Copy it now. It isn't shown again.</p>`,
   );
 
-export const setupPage = (forms: SetupForm[], message?: string, status = 200) =>
+export const setupPage = (
+  forms: SetupForm[],
+  {
+    message,
+    status = 200,
+    kept = "",
+  }: { message?: string; status?: number; kept?: string | undefined } = {},
+) =>
   page(
     "Connect your frames",
     `${problem(message)}
@@ -176,7 +183,7 @@ ${forms
   )
   .join("\n")}
 <noscript><p class="problem">This page needs JavaScript, to seal the values before they are sent.</p></noscript>
-<p class="small">Your browser seals these so that only your own relay can open them. The relay does so only to list your frames, check them and send pictures.</p>
+<p class="small">Your browser seals these so that only your own relay can open them. The relay does so only to list your frames, check them and send pictures.${kept && ` ${escapeHtml(kept)}`}</p>
 <script src="/seal.js" defer></script>`,
     {
       status,
