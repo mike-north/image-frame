@@ -26,7 +26,10 @@ const INSTRUCTIONS = `This is the owner's personal relay to the picture frames a
 - Only the newest waiting picture for a frame is kept, so send the one that is meant to stay.
 - A link is opened only when the picture is sent, so it must work until then. Look at sends_at.
 - Use wait_for_task to follow a task. "probably_showing" means that the frames' maker reports the picture as current. A frame with an empty battery can still show the old one, so only a look at the wall proves it.
-- If the relay isn't set up, call create_setup_link and give the link to the owner. Never ask for a token or secret in the chat.`;
+- If the relay isn't set up, call create_setup_link and give the link to the owner. Never ask for a token or secret in the chat.
+- The relay keeps no earlier pictures, and the command previous may show one that never hung there. To bring a picture back, ask the owner for it and use send_picture.
+- Times are in UTC. Say so with every clock time you give, unless you know the owner's time zone and convert it.
+- Don't promise to check again later or to tell the owner when it's done, unless your app can really do that.`;
 
 const frameId = z.string().describe("From list_frames");
 const READ = { readOnlyHint: true, openWorldHint: false } as const;
