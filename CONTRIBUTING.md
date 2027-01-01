@@ -4,7 +4,7 @@ Needs Node 22.19 or later and pnpm 10.
 
 ```sh
 pnpm install
-pnpm check     # lint, typecheck, test, build: the same steps as CI
+pnpm check     # version, lint, typecheck, test, build: the same steps as CI
 pnpm format    # fix formatting
 ```
 

@@ -10,6 +10,9 @@
     "directory": "npm"
   },
   "files": [],
+  "scripts": {
+    "prepublishOnly": "node ../scripts/below-1.0.mjs"
+  },
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

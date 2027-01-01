@@ -43,7 +43,12 @@ owners=$(npm owner ls "$PACKAGE")
 grep -q "^$account " <<<"$owners" || stop "the npm account $account doesn't own $PACKAGE."
 
 say "GitHub: only main may use the environment \"$ENVIRONMENT\""
-if ! gh api "repos/$REPO/environments/$ENVIRONMENT" --silent 2>/dev/null; then
+# GitHub makes an environment without any limits when a workflow names one that doesn't exist.
+limited() {
+  [[ $(gh api "repos/$REPO/environments/$ENVIRONMENT" \
+    --jq .deployment_branch_policy.custom_branch_policies 2>/dev/null) == true ]]
+}
+if ! limited; then
   gh api -X PUT "repos/$REPO/environments/$ENVIRONMENT" --silent --input - <<'JSON'
 { "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true } }
 JSON
@@ -55,17 +60,21 @@ branches() {
 [[ -n $(branches) ]] ||
   gh api -X POST "repos/$REPO/environments/$ENVIRONMENT/deployment-branch-policies" \
     -f name=main -f type=branch --silent
-[[ $(branches) == branch:main ]] ||
+{ limited && [[ $(branches) == branch:main ]]; } ||
   stop "the environment allows something other than main. See https://github.com/$REPO/settings/environments"
 echo "Done."
+
+version=$(gh api "repos/$REPO/contents/npm/package.json?ref=main" \
+  -H "Accept: application/vnd.github.raw+json" | node -p 'JSON.parse(require("node:fs").readFileSync(0)).version')
+on_npm() { [[ -n $(npm view "$PACKAGE@$version" version --prefer-online 2>/dev/null) ]]; }
 
 say "npm: trust $WORKFLOW in $REPO"
 echo "If npm asks you to confirm in the browser, tick the box there that skips the question for 5 minutes."
 echo "npm trusts this today:"
 # First with the terminal attached, because npm can ask for two-factor only then.
-npm trust list "$PACKAGE"
+npm trust list "$PACKAGE" || stop "npm refused. Run: npm login, and then this again."
 npm trust list "$PACKAGE" --json > trusted.json ||
-  stop "npm wants two-factor every time. Run this again, and tick the box that skips it for 5 minutes."
+  stop "npm wants two-factor every time. Run this again, confirm in the browser, and tick the box for 5 minutes."
 # npm prints one JSON object for each trust, or nothing. Answers "none", the id of ours if it is
 # the only one, or "other" and all the ids.
 # shellcheck disable=SC2016
@@ -81,29 +90,28 @@ find_trust() {
   ' "$REPO" "$WORKFLOW" "$ENVIRONMENT"
 }
 trust=$(find_trust)
+remove=
 if [[ $trust == other* ]]; then
   ask "Remove what npm trusts today, listed above, and trust only $WORKFLOW?" ||
     stop "nothing was changed on npm."
-  for id in ${trust#other}; do
-    npm trust revoke "$PACKAGE" --id "$id"
-  done
-  trust=none
+  remove=${trust#other}
+elif [[ $trust != none ]] && ! on_npm &&
+  ask "Already there. Was it made over two days ago? Then npm has dropped it. Make a fresh one?"; then
+  remove=$trust
 fi
-if [[ $trust == none ]]; then
+for id in $remove; do
+  npm trust revoke "$PACKAGE" --id "$id"
+done
+if [[ $trust == none || -n $remove ]]; then
   npm trust github "$PACKAGE" --repository "$REPO" --file "$WORKFLOW" \
     --environment "$ENVIRONMENT" --allow-publish --yes
 else
-  echo "Already there. If it is over two days old and has never published, npm has dropped it. Then run"
-  echo "  npm trust revoke $PACKAGE --id $trust"
-  echo "and this script again."
+  echo "Already there."
 fi
 
 say "npm: refuse tokens, so that this workflow or you with two-factor are the only ways to publish"
 npm access set mfa=publish "$PACKAGE"
 
-version=$(gh api "repos/$REPO/contents/npm/package.json?ref=main" \
-  -H "Accept: application/vnd.github.raw+json" | node -p 'JSON.parse(require("node:fs").readFileSync(0)).version')
-on_npm() { [[ -n $(npm view "$PACKAGE@$version" version --prefer-online 2>/dev/null) ]]; }
 if on_npm; then
   say "Finished. $PACKAGE $version is already on npm."
   exit 0
