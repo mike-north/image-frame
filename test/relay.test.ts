@@ -651,6 +651,54 @@ describe("the setup link", () => {
     expect((await SELF.fetch(`${ORIGIN}${path}`)).status).toBe(410);
   });
 
+  it("S4, S5, S7: says what is wrong without asking the maker, and gives nothing away", async () => {
+    const check = async () =>
+      (await form("/owner", { passphrase: PASSPHRASE, action: "check" })).text();
+    const empty = await check();
+    expect(empty).toContain("<h1>2 things need you</h1>");
+    expect(empty).toContain("No frames are connected");
+    expect(empty).toContain(`${ORIGIN}/mcp`);
+
+    await connect();
+    const key = await apiKey("Photo <script>");
+    const ask = (path: string) =>
+      SELF.fetch(`${ORIGIN}/api/v1/${path}`, { headers: { Authorization: `Bearer ${key}` } });
+    expect(await check()).toContain("Photo &#60;script&#62;: no use noted yet.");
+    await ask("frames");
+    await signIn();
+    const calls = makerCalls.length;
+    const fine = await check();
+    expect(fine).toContain("<h1>Your relay looks fine</h1>");
+    expect(fine).toContain("SwitchBot is connected");
+    expect(fine).toContain("Photo &#60;script&#62;: last used a minute ago.");
+    expect(fine).toContain("Signed-in apps");
+    expect(fine).toContain("Test &#60;app&#62;");
+    expect(makerCalls).toHaveLength(calls);
+
+    const secret = fake.secret;
+    Object.assign(fake, { secret: "replaced" });
+    expect((await ask("frames/hall/current-picture")).status).toBe(502);
+    const refused = await check();
+    expect(refused).toContain("<h1>One thing needs you</h1>");
+    expect(refused).toContain("SwitchBot refuses the relay");
+    for (const html of [empty, fine, refused]) {
+      for (const hidden of ["SECRET-DEVICE", key, PASSPHRASE, fake.token, secret]) {
+        expect(html).not.toContain(hidden);
+      }
+    }
+
+    // Other credentials that don't work say nothing about those in use.
+    Object.assign(fake, { secret });
+    const path = await setupPath();
+    expect((await form(path, await credentials(path, "wrong-secret"))).status).toBe(422);
+    expect(await check()).toContain("SwitchBot refuses the relay");
+    expect((await ask("frames/hall/current-picture")).status).toBe(200);
+    expect(await check()).not.toContain("refuses the relay");
+    const closed = await form("/owner", { passphrase: "wrong", action: "check" });
+    expect(closed.status).toBe(403);
+    expect(await closed.text()).not.toContain("SwitchBot is connected");
+  });
+
   it("says a mistake first, and moves the focus to it", async () => {
     const owner = await (await form("/owner", { passphrase: "wrong", action: "setup" })).text();
     expect(owner).toContain('required aria-describedby="problem"');

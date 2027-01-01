@@ -73,8 +73,9 @@ export function whyStopped(latest: Latest | null, own = version): string | null 
   return `Version ${own} of this relay has a serious problem, so it was stopped. It sends nothing to the frames until it is upgraded. ${newKeys(latest, own)}`.trim();
 }
 
-const newKeys = (latest: Latest, own: string) =>
-  latest.leaked.includes(own)
+/** What to do about the credentials, if this version may have let them leak. Empty if it didn't. */
+export const newKeys = (latest: Latest | null, own = version): string =>
+  latest?.leaked.includes(own)
     ? "The credentials from the frames' maker may have leaked, so get new ones from the maker too."
     : "";
 

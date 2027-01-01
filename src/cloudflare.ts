@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { createBackends, createFetch } from "./backends/index.ts";
+import type { Checkup } from "./checkup.ts";
 import type { Env } from "./env.ts";
 import {
   type ApiKey,
@@ -44,6 +45,10 @@ export class RelayObject extends DurableObject<Env> {
 
   version(): VersionInfo {
     return this.#relay.version();
+  }
+
+  checkup(): Checkup {
+    return this.#relay.checkup();
   }
 
   makers(): string[] {

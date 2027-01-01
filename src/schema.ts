@@ -73,6 +73,16 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS tries (name TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
   CREATE INDEX IF NOT EXISTS tries_by_name ON tries (name, at);
   CREATE INDEX IF NOT EXISTS tries_by_time ON tries (at);
+  CREATE TABLE IF NOT EXISTS used (what TEXT PRIMARY KEY, at INTEGER NOT NULL) STRICT;
+  CREATE TABLE IF NOT EXISTS troubles (
+    backend TEXT NOT NULL,
+    -- Empty for the list of frames, which is about all of them.
+    device_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    since INTEGER NOT NULL,
+    last_at INTEGER NOT NULL,
+    PRIMARY KEY (backend, device_id)
+  ) STRICT;
 `;
 
 /** Columns that a relay set up with an older version doesn't have yet. Only ever add to this list. */
