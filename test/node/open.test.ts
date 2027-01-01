@@ -1,21 +1,31 @@
 import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { version } from "../../package.json";
 import { FakeSwitchBot } from "../../src/backends/switchbot/fake.ts";
 import { FolderInUseError, openDatabase } from "../../src/node/database.ts";
 import { type OpenOptions, openRelay } from "../../src/node/open.ts";
+import { readVersionCheck } from "../../src/node/version-check.ts";
 import { LATEST_URL } from "../../src/version.ts";
 import { sealFor } from "../seal.ts";
 import { tempFolder } from "./temp.ts";
 
 const MINUTE = 60_000;
-const upgrade = { url: "https://upgrade.example", nextStep: "Upgrade it.", advice: "Upgrade it." };
+const upgrade = {
+  url: "https://upgrade.example",
+  nextStep: (newest: string | null) => `Change to ${newest}.`,
+  advice: (newest: string) => `Change to ${newest}.`,
+};
 
 function setting() {
+  const news: { asked: number; answer: object | null } = { asked: 0, answer: null };
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    if (input === LATEST_URL) return new Response(null, { status: 503 });
+    if (input === LATEST_URL) {
+      news.asked++;
+      return news.answer ? Response.json(news.answer) : new Response(null, { status: 503 });
+    }
     throw new Error(`The relay must not open ${input}`);
   });
   onTestFinished(() => {
@@ -27,8 +37,8 @@ function setting() {
     { deviceId: "SECRET-DEVICE", name: "Hall", imageUrl: "https://images.example/old.jpg?sig=1" },
   ]);
   const open = (options: Partial<OpenOptions> = {}) =>
-    openRelay({ folder, upgrade, fetch: fake.fetch, ...options });
-  return { folder, fake, open };
+    openRelay({ folder, upgrade, runsAs: "npx", fetch: fake.fetch, ...options });
+  return { folder, fake, news, open };
 }
 
 async function connect({ relay }: ReturnType<typeof openRelay>, fake: FakeSwitchBot) {
@@ -219,16 +229,127 @@ it("S4: leaves the private key to a vault when there is one", async () => {
   await opened.close();
 });
 
-it("says how to upgrade in the host's own words", async () => {
-  const { open } = setting();
-  const opened = open();
-  opened.sql.exec(
-    "INSERT INTO latest (id, asked_at, answer) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET answer = excluded.answer",
-    Date.now(),
-    JSON.stringify({ version: "99.0.0", oldest_good: "99.0.0", stopped: [], leaked: [] }),
-  );
-  expect(opened.relay.version()).toMatchObject({ upgrade_url: upgrade.url });
-  await opened.close();
+describe("news about versions", () => {
+  const good = { version: "99.0.0", oldest_good: version, stopped: [], leaked: [] };
+  const list = async (opened: ReturnType<typeof openRelay>) => {
+    await opened.relay.mustBeReady();
+    return opened.relay.listFrames();
+  };
+
+  it("S18: hears of a stop before the first call after a start, and carries on after", async () => {
+    const { fake, news, open } = setting();
+    const first = open();
+    await connect(first, fake);
+    await pass(10_000);
+    const { task_id } = await first.relay.send(picture);
+    await first.close();
+    vi.setSystemTime(Date.now() + 24 * 60 * MINUTE);
+
+    // Only the part for this way of running it counts.
+    news.answer = { ...good, npx: { ...good, stopped: [version] } };
+    const before = fake.requestCount;
+    const second = open();
+    await expect(list(second)).rejects.toMatchObject({
+      code: "stopped",
+      nextStep: "Change to 99.0.0.",
+    });
+    await pass(10 * MINUTE);
+    expect(fake.requestCount).toBe(before);
+
+    news.answer = { ...good, npx: { ...good, stopped: [version, "99.0.0"] } };
+    await pass(61 * MINUTE);
+    await expect(list(second)).rejects.toMatchObject({
+      nextStep: expect.stringContaining("No fixed version"),
+    });
+    await second.close();
+
+    news.answer = { ...good, stopped: [version], npx: good };
+    vi.setSystemTime(Date.now() + 61 * MINUTE);
+    const third = open();
+    await pass(10 * MINUTE);
+    expect(third.relay.queue.task(task_id)).toMatchObject({ state: "probably_showing" });
+    await third.close();
+  });
+
+  it("S18: hears of a stop before the first call when the network comes back late", async () => {
+    const { fake, news, open } = setting();
+    let online = true;
+    const opened = open({
+      fetch: async (input, init) => {
+        if (!online) throw new TypeError("fetch failed");
+        return fake.fetch(input, init);
+      },
+    });
+    news.answer = good;
+    await connect(opened, fake);
+    await pass(10_000);
+    await opened.relay.send(picture);
+
+    online = false;
+    news.answer = null;
+    vi.setSystemTime(Date.now() + 24 * 60 * MINUTE);
+    await pass(31_000);
+    online = true;
+    news.answer = { ...good, stopped: [version] };
+    const before = fake.requestCount;
+    await pass(20 * MINUTE);
+    expect(fake.requestCount).toBe(before);
+    await opened.close();
+  });
+
+  it("S17: asks again 5 minutes after a failure, and never makes anyone wait long", async () => {
+    const { fake, news, open } = setting();
+    const opened = open();
+    await connect(opened, fake);
+    await pass(4 * MINUTE);
+    expect(news.asked).toBe(1);
+    await pass(2 * MINUTE);
+    expect(news.asked).toBe(2);
+    news.answer = good;
+    await pass(5 * MINUTE);
+    expect(opened.relay.version()).toMatchObject({ upgrade_url: upgrade.url });
+    expect(opened.relay.upgradeAdvice()).toBe("Change to 99.0.0.");
+    await pass(50 * MINUTE);
+    expect(news.asked).toBe(3);
+
+    vi.mocked(globalThis.fetch).mockImplementation(() => new Promise(() => {}));
+    vi.setSystemTime(Date.now() + 24 * 60 * MINUTE);
+    const answered = list(opened).then(() => "answered");
+    await pass(20_000);
+    expect(await Promise.race([answered, Promise.resolve("waiting")])).toBe("answered");
+    const closed = opened.close();
+    await pass(10_000);
+    await closed;
+  });
+
+  it("S17: never asks when the owner turned that off, and keeps a stop it knows of", async () => {
+    const { fake, news, open } = setting();
+    const quiet = open({ lookUpVersions: false });
+    await connect(quiet, fake);
+    await pass(3 * 60 * MINUTE);
+    await list(quiet);
+    expect(news.asked).toBe(0);
+    await quiet.close();
+
+    news.answer = { ...good, stopped: [version] };
+    const asking = open();
+    await expect(list(asking)).rejects.toMatchObject({ code: "stopped" });
+    await asking.close();
+    news.answer = good;
+    const again = open({ lookUpVersions: false });
+    await expect(list(again)).rejects.toMatchObject({ code: "stopped" });
+    await again.close();
+  });
+
+  it("turns off only with the exact word", () => {
+    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warnings.mockRestore());
+    expect(readVersionCheck({ VERSION_CHECK: "off" })).toBe(false);
+    expect(readVersionCheck({})).toBe(true);
+    expect(warnings).not.toHaveBeenCalled();
+    expect(readVersionCheck({ VERSION_CHECK: "of" })).toBe(true);
+    expect(warnings).toHaveBeenCalledOnce();
+  });
 });
 
 it("S7: lets only one process use a folder, until that process ends", async () => {
