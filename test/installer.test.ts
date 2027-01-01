@@ -255,12 +255,18 @@ describe("the install page", () => {
     for (const part of [cloudflare, vars.NPX, vars.DOCKER]) {
       if (part !== cloudflare && part.version === "") {
         // Whatever else it says would reach nobody.
-        expect(part).toEqual(nothing);
+        expect(part, "Fill in version and oldest_good, or nobody is told the rest").toEqual(
+          nothing,
+        );
         continue;
       }
       // Relays leave out a version that is written wrong, so it would not be stopped.
       expect(readLatest(part)).toEqual(part);
       expect(isOlder(part.version, part.oldest_good)).toBe(false);
+      // Only the message about a stopped or a bad version tells the owner about a leak.
+      const told = (leaked: string) =>
+        part.stopped.includes(leaked) || isOlder(leaked, part.oldest_good);
+      expect(part.leaked.filter((leaked) => !told(leaked))).toEqual([]);
     }
   });
 
