@@ -192,6 +192,37 @@ it("lists the frames of one maker while the other doesn't answer", async () => {
   hangUp();
 });
 
+it("sends to one maker's frame on time while the other doesn't answer", async () => {
+  const { open, tv, ways } = await home();
+  const { relay } = open();
+  await connect(relay, ...SWITCHBOT);
+  await connect(relay, ...SAMSUNG);
+  const { frames } = await relay.listFrames();
+  await vi.advanceTimersByTimeAsync(20 * MINUTE);
+  let hanging = 0;
+  let hangUp = () => {};
+  const gone = new Promise<never>((_, reject) => {
+    hangUp = () => reject(new TypeError("connection reset"));
+  });
+  ways.fetch = () => {
+    hanging++;
+    return gone;
+  };
+  await relay.send({ frame_id: of(frames, "switchbot").frame_id, image_base64 });
+  await until(() => hanging > 0);
+  const { task_id } = await relay.send({
+    frame_id: of(frames, "samsung").frame_id,
+    image_base64,
+  });
+  const from = Date.now();
+  await until(() => tv.pictures.size > 0);
+  expect(Date.now() - from).toBeLessThan(15_000);
+  await until(() => relay.queue.task(task_id).finished);
+  expect(relay.queue.task(task_id).state).toBe("probably_showing");
+  expect(hanging).toBe(1);
+  hangUp();
+});
+
 it("doesn't let an old list undo a new setup", async () => {
   const { open, ways, fake } = await home();
   const { relay } = open();

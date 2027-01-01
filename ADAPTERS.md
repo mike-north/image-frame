@@ -19,8 +19,8 @@ The numbers that start with S are in [SPEC.md](SPEC.md).
 - **A3.** Each action makes one call, and never tries again by itself. The relay counts actions to stay under
   the daily limit (S7), and the queue decides when to try again. If a maker needs more than one call, for
   example for a new token or to list frames that each have their own key, teach `src/calls.ts` first.
-- **A4.** Every call has a `signal` that ends it, after a minute at most. One that hangs would hold up the
-  other frames.
+- **A4.** Every call has a `signal` that ends it, after a minute at most. Until it
+  ends, its frame gets nothing else.
 
 ## What it answers
 
