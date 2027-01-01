@@ -88,17 +88,19 @@ same tools, REST API and limits.
 
 **AI apps on the web, such as Claude, need an https address that the internet can reach.** Put a tunnel or
 a proxy with a certificate in front of the relay. Set `PUBLIC_URL` to its address, and `BEHIND_PROXY` to
-`true`. The proxy must pass on the `Host` header unchanged. If it sets
-`X-Forwarded-Proto`, that must be `https`, also when there is a second proxy behind the first. Programs on the same
-computer can use `http://localhost:8787`. To let others at home use REST, publish the port as
-`"8787:8787"`. A key then crosses your network unencrypted. The owner page and sign-in only work over https
-or on the computer itself.
+`true`. The proxy must pass on the `Host` header unchanged. If it sets `X-Forwarded-Proto`, that must be `https`, also when there
+is a second proxy behind the first.
+
+Programs on the same computer can use `http://localhost:8787`. To let others at home use REST, publish the
+port as `"8787:8787"`. A key then crosses your network unencrypted. The owner page and sign-in only work
+over https or on the computer itself.
 
 | Setting | What it does |
 | --- | --- |
 | `OWNER_PASSPHRASE_FILE` | A file with the passphrase. `OWNER_PASSPHRASE` takes the passphrase itself |
 | `PUBLIC_URL` | The https address that people and apps use. Set it before you sign in apps, because they are signed in to that address |
 | `BEHIND_PROXY` | `true` if everything reaches the relay through your proxy or tunnel. Wrong passphrases are then counted for each visitor, by the last address in `X-Forwarded-For`. Without it, strangers who try wrong ones lock you out too. Leave it off when there is no proxy, because callers could then fake their address |
+| `VERSION_CHECK` | `off` turns off the look-up of newer versions, which is on by default. Then you aren't told about new versions, and a dangerous version can't be stopped on your relay. Turn it off where your network blocks the look-up too, because requests could otherwise wait for it for up to 3 seconds |
 | `DEMO_FRAMES` | `true` uses made-up frames. The token is `fake-token` and the secret `fake-secret` |
 
 **Everything the relay keeps is in `/data`**: the frames, signed-in apps, keys and waiting pictures. Stopping
@@ -110,12 +112,13 @@ there too. Treat a backup of it like a password.
 
 ### Upgrade with Docker
 
-The health check and the owner page say when a newer version is out. Change the number in `compose.yaml` to
-it, then run `docker compose up --detach --build`. Your frames, apps and waiting pictures stay.
+The health check says when a newer version is out, and the owner page says what to do. Change the
+version in `compose.yaml` to it, then run `docker compose up --detach --build`. Your frames, apps and waiting pictures stay.
 
 To know this, the relay reads the same small file as on Cloudflare, once an hour at most (see
 [Upgrading](#upgrading)). That shows the install page your home's internet address, and nothing about you,
-your frames or your version.
+your frames or your version. `VERSION_CHECK=off` turns it off. A version that was already stopped stays
+stopped until you upgrade.
 
 ## What an app can do
 
