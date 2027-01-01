@@ -19,9 +19,6 @@ const picture = (name: string) => ({
   extra: null,
 });
 
-/** Real time, in which calls to the made-up maker get through. */
-const moment = () => new Promise((resolve) => setTimeout(resolve, 20));
-
 type Context = Awaited<ReturnType<typeof create>>;
 
 async function create(
@@ -95,9 +92,8 @@ async function create(
         const at = context.queue.nextAt();
         if (at === null || at > end) break;
         clock.time = Math.max(clock.time, at);
-        // A call that hangs ends no round, so the others get a moment, and then the clock goes on.
-        const hangs = maker.whenHeld().then(moment);
-        await Promise.race([context.queue.tick(), hangs]);
+        // A call that hangs ends no round. Once the other calls have ended, the clock goes on.
+        await Promise.race([context.queue.tick(), maker.settled()]);
       }
       clock.time = end;
     },
@@ -834,7 +830,7 @@ export function queueCases(withSql: WithSql): void {
 
         t.maker().hang(() => false);
         t.maker().held[0]?.answer();
-        await moment();
+        await t.maker().settled();
         await t.pass(5 * MINUTE);
         expect(t.state(one)).toBe("probably_showing");
         expect(t.state(two)).toBe("probably_showing");
@@ -855,7 +851,7 @@ export function queueCases(withSql: WithSql): void {
 
       t.maker().hang(() => false);
       t.maker().held[0]?.loseAnswer(new BackendError("unknown", "The answer was lost."));
-      await moment();
+      await t.maker().settled();
       await t.pass(5 * MINUTE);
       expect(t.state(first)).toBe("probably_showing");
       // The frame rests before the next.
@@ -863,6 +859,18 @@ export function queueCases(withSql: WithSql): void {
       await t.pass(10 * MINUTE);
       expect(t.state(newest)).toBe("probably_showing");
       expect(t.sent()).toEqual(["A", "C"]);
+    });
+
+    test("isn't asked anything else for that frame, even when the next check is due", async (t) => {
+      t.maker().hang((_, id) => id === "device-one");
+      t.send("A");
+      await t.pass(SECOND);
+      t.maker().hang((name) => name === "send");
+      t.maker().held[0]?.answer();
+      await t.maker().settled();
+      t.maker().hang((_, id) => id === "device-one");
+      await t.pass(20 * MINUTE);
+      expect(t.maker().held.map(({ name }) => name)).toEqual(["send"]);
     });
 
     test("is followed as usual when a try was refused after the computer slept", async (t) => {
@@ -873,7 +881,7 @@ export function queueCases(withSql: WithSql): void {
       t.queue.resume();
       t.maker().hang(() => false);
       t.maker().held[0]?.fail(new BackendError("retry", "The frame is offline."));
-      await moment();
+      await t.maker().settled();
       await t.pass(10 * MINUTE);
       expect(t.sent()).toEqual(["A"]);
       expect(t.queue.task(id)).toMatchObject({
