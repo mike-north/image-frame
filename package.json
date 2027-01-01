@@ -1,6 +1,6 @@
 {
   "name": "image-frame-relay",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "license": "UNLICENSED",
   "description": "Gets pictures onto digital frames, gently. A personal relay with MCP and REST that runs on your own Cloudflare account.",
