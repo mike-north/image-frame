@@ -66,6 +66,7 @@ function createServer(relay: Relay, origin: string): McpServer {
         try {
           relay.mustNotBeStopped();
           const data = about.output.parse(await run(input as z.infer<Input>));
+          relay.mustBeStored();
           return {
             structuredContent: data as Record<string, unknown>,
             // Everything is in the text too, because some apps show the model nothing else.

@@ -1,0 +1,75 @@
+import { DurableObject } from "cloudflare:workers";
+import { createBackends, createFetch } from "./backends/index.ts";
+import type { Env } from "./env.ts";
+import { Relay, type SetupForm, type SetupLink, type SetupResult } from "./relay.ts";
+import { INSTALL_PAGE, type VersionInfo } from "./version.ts";
+
+/**
+ * The relay on Cloudflare: one object, so that every way in shares the credentials, the queue and the
+ * limits. Only the Worker in front of it can reach it, after checking who asks.
+ */
+export class RelayObject extends DurableObject<Env> {
+  readonly #relay: Relay;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.#relay = new Relay({
+      sql: ctx.storage.sql,
+      wakeAt: (time) => ctx.waitUntil(ctx.storage.setAlarm(time)),
+      background: (work) => ctx.waitUntil(work),
+      backends: createBackends(),
+      fetch: createFetch(env.DEMO_FRAMES === "true"),
+      upgrade: INSTALL_PAGE,
+    });
+  }
+
+  override alarm(): Promise<void> {
+    return this.#relay.alarm();
+  }
+
+  // ---- What the Worker may call
+
+  isHealthy(): boolean {
+    return this.#relay.isHealthy();
+  }
+
+  version(): VersionInfo {
+    return this.#relay.version();
+  }
+
+  makers(): string[] {
+    return this.#relay.makers();
+  }
+
+  handleMcp(request: Request): Promise<Response> {
+    return this.#relay.handleMcp(request);
+  }
+
+  handleApi(request: Request): Promise<Response | null> {
+    return this.#relay.handleApi(request);
+  }
+
+  createSetupLink(origin: string): Promise<SetupLink> {
+    return this.#relay.createSetupLink(origin);
+  }
+
+  setupForms(secret: string): Promise<SetupForm[] | null> {
+    return this.#relay.setupForms(secret);
+  }
+
+  setUp(secret: string, backend: string, sealed: string): Promise<SetupResult> {
+    return this.#relay.setUp(secret, backend, sealed);
+  }
+
+  createApiKey(name: string): Promise<string> {
+    return this.#relay.createApiKey(name);
+  }
+
+  deleteApiKeys(): number {
+    return this.#relay.deleteApiKeys();
+  }
+
+  allow(name: string, max: number, ms: number): boolean {
+    return this.#relay.allow(name, max, ms);
+  }
+}

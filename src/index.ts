@@ -6,19 +6,13 @@ import {
   OAuthProvider,
 } from "@cloudflare/workers-oauth-provider";
 import type { Env, EnvWithOAuth } from "./env.ts";
-import {
-  consentPage,
-  homePage,
-  keyPage,
-  messagePage,
-  ownerPage,
-  savePage,
-  setupPage,
-} from "./pages.ts";
+import { tooManyTries } from "./guesses.ts";
+import { consentPage, homePage, keyPage, messagePage, ownerPage, savePage } from "./pages.ts";
 import { sha256Hex } from "./picture.ts";
-import { SEAL_SCRIPT } from "./seal.ts";
+import { sealScript, setUp } from "./setup.ts";
 
-export { Relay } from "./relay.ts";
+// Cloudflare knows the object by this name, in every copy that was ever installed.
+export { RelayObject as Relay } from "./cloudflare.ts";
 
 const MINUTE = 60_000;
 const MIN_PASSPHRASE = 16;
@@ -127,17 +121,9 @@ async function handlePages(request: Request, env: EnvWithOAuth): Promise<Respons
   if (pathname === "/") return homePage(origin);
   if (pathname === "/authorize") return authorize(request, env);
   if (pathname === "/owner") return owner(request, env);
-  if (pathname === "/seal.js") {
-    return new Response(SEAL_SCRIPT, {
-      headers: {
-        "Content-Type": "text/javascript; charset=utf-8",
-        "Cache-Control": "no-cache",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
-  }
+  if (pathname === "/seal.js") return sealScript();
   const secret = /^\/setup\/([\w-]{43})$/.exec(pathname)?.[1];
-  if (secret) return setUp(request, env, secret);
+  if (secret) return setUp(request, relayOf(env), secret);
   return messagePage("Not found", "There is nothing at this address.", 404);
 }
 
@@ -145,13 +131,9 @@ async function handlePages(request: Request, env: EnvWithOAuth): Promise<Respons
 async function refusal(request: Request, env: Env, given: string): Promise<string | null> {
   const address = request.headers.get("CF-Connecting-IP") ?? "unknown";
   const relay = relayOf(env);
-  // Two limits, so that neither one guesser nor many together get far.
-  if (
-    !(await relay.allow(`passphrase:${address}`, 10, 15 * MINUTE)) ||
-    !(await relay.allow("passphrase", 200, 24 * 60 * MINUTE))
-  ) {
-    return "Too many tries. Wait 15 minutes and try again.";
-  }
+  const allow = (name: string, max: number, ms: number) => relay.allow(name, max, ms);
+  const tooMany = await tooManyTries(allow, address, env.OWNER_PASSPHRASE ?? "");
+  if (tooMany) return tooMany;
   // Comparing fingerprints takes the same time wherever the first difference is.
   const [a, b] = await Promise.all([sha256Hex(given), sha256Hex(env.OWNER_PASSPHRASE ?? "")]);
   const encoder = new TextEncoder();
@@ -248,31 +230,4 @@ async function owner(request: Request, env: EnvWithOAuth): Promise<Response> {
     default:
       return show("Choose one of the buttons.", 400);
   }
-}
-
-async function setUp(request: Request, env: Env, secret: string): Promise<Response> {
-  const relay = relayOf(env);
-  const forms = await relay.setupForms(secret);
-  if (!forms) {
-    return messagePage(
-      "This link no longer works",
-      "It has been used or has expired. Ask your AI app for a new one, or make one on your relay's owner page.",
-      410,
-    );
-  }
-  // Opening the page doesn't use up the link, because chat apps open links to preview them.
-  if (request.method !== "POST") return setupPage(forms);
-  const form = await request.formData();
-  const result = await relay.setUp(
-    secret,
-    String(form.get("backend")),
-    String(form.get("sealed") ?? ""),
-  );
-  if (!result.ok) return setupPage(forms, result.message, 422);
-  return messagePage(
-    result.frames === 0 ? "Connected, but no frames found" : "Your frames are connected",
-    result.frames === 0
-      ? "The account has no picture frames that its maker shares with other services. Check that Cloud Service is on for each frame in the maker's app."
-      : `Found ${result.frames === 1 ? "1 frame" : `${result.frames} frames`}. You can close this page and go back to your app.`,
-  );
 }
