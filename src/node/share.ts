@@ -64,23 +64,27 @@ export async function share(folder: string, call: CallTool): Promise<{ close(): 
     socket.on("error", () => socket.destroy());
     serveGuest(socket, secret, call).catch(() => socket.destroy());
   });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject).listen(address, resolve);
-  });
-  if (process.platform !== "win32") chmodSync(address, 0o600);
-  // In one step, so that nobody reads half of it.
-  const file = join(folder, FILE);
-  writeFileSync(`${file}.new`, JSON.stringify({ address, secret } satisfies Meeting), {
-    mode: 0o600,
-  });
-  renameSync(`${file}.new`, file);
-  return {
-    close: () => {
-      server.close();
-      for (const guest of guests) guest.destroy();
-      clean();
-    },
+  const close = () => {
+    server.close();
+    for (const guest of guests) guest.destroy();
+    clean();
   };
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject).listen(address, resolve);
+    });
+    if (process.platform !== "win32") chmodSync(address, 0o600);
+    // In one step, so that nobody reads half of it.
+    const file = join(folder, FILE);
+    writeFileSync(`${file}.new`, JSON.stringify({ address, secret } satisfies Meeting), {
+      mode: 0o600,
+    });
+    renameSync(`${file}.new`, file);
+  } catch (error) {
+    close();
+    throw error;
+  }
+  return { close };
 }
 
 /** The folder is ours alone, so a socket that is still there is from a process that crashed. */

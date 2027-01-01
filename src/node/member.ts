@@ -9,8 +9,11 @@ import { GoneError, joinRelay, type Shared, share } from "./share.ts";
 const LOOK_MS = 15_000;
 /** When to look again after that, in case nobody calls a tool. A picture may be waiting. */
 const AGAIN_MS = 30_000;
-/** How long to leave a relay alone that could not store its data. */
+/** How long to leave a relay alone that could not store its data. It doubles while that goes on. */
 const PAUSE_MS = 3_000;
+const MAX_PAUSE_MS = 30_000;
+/** Running this long means that storing worked again. */
+const WORKED_MS = 5 * 60_000;
 
 /** A relay that runs in this process, for everyone who uses the folder. */
 export interface OwnRelay {
@@ -35,6 +38,7 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
   let closing = false;
   let part: Promise<{ call: CallTool; close(): void | Promise<void> }>;
   let again: NodeJS.Timeout | undefined;
+  let pause = PAUSE_MS;
 
   const findPart = async () => {
     // A clock that stands still while the computer sleeps, on most of them.
@@ -59,6 +63,7 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
     }
   };
   const lead = async () => {
+    const startedAt = performance.now();
     const own = start();
     const sharing = await share(folder, own.call).catch((error: unknown) => {
       console.warn("Other AI apps can't use the relay while this one runs.", String(error));
@@ -71,7 +76,10 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
     void own.broken.then(async () => {
       if (closing) return;
       console.error("The relay starts again, because its data could not be stored.");
-      look(close().then(() => sleep(PAUSE_MS)));
+      if (performance.now() - startedAt > WORKED_MS) pause = PAUSE_MS;
+      const wait = pause;
+      pause = Math.min(pause * 2, MAX_PAUSE_MS);
+      look(close().then(() => sleep(wait)));
     });
     return { call: own.call, close };
   };

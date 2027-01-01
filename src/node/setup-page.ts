@@ -4,6 +4,7 @@ import { messagePage } from "../pages.ts";
 import type { Relay, SetupLink } from "../relay.ts";
 import { type SetupWords, sealScript, setUp } from "../setup.ts";
 import { createHttpServer } from "./http.ts";
+import { GoneError } from "./share.ts";
 
 const HOST = "127.0.0.1";
 
@@ -17,6 +18,7 @@ export function createSetupPage(relay: Relay, words: SetupWords): SetupPage {
   /** Kept before it is there, so that links made at the same moment share it. */
   let server: Promise<Server> | null = null;
   let end: NodeJS.Timeout | undefined;
+  let closed = false;
   /** The links that are still open, and when they expire. */
   const links = new Map<string, number>();
 
@@ -79,6 +81,7 @@ export function createSetupPage(relay: Relay, words: SetupWords): SetupPage {
   return {
     createLink: async () => {
       for (;;) {
+        if (closed) throw new GoneError();
         server ??= open();
         const mine = server;
         let port: number;
@@ -88,7 +91,10 @@ export function createSetupPage(relay: Relay, words: SetupWords): SetupPage {
           if (server === mine) server = null;
           throw error;
         }
-        const link = await relay.createSetupLink(`http://${HOST}:${port}`);
+        const link = await relay.createSetupLink(`http://${HOST}:${port}`).catch((error) => {
+          tidy();
+          throw error;
+        });
         // It may have closed in the meantime, when the last other link was used.
         if (server !== mine) continue;
         links.set(link.url.split("/").at(-1) ?? "", Date.parse(link.expires_at));
@@ -96,6 +102,9 @@ export function createSetupPage(relay: Relay, words: SetupWords): SetupPage {
         return link;
       }
     },
-    close: () => close(true),
+    close: () => {
+      closed = true;
+      close(true);
+    },
   };
 }
