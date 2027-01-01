@@ -1,0 +1,65 @@
+# Publishes the newest release as a container image, when the maintainer starts it.
+name: Publish the Docker image
+on:
+  workflow_dispatch:
+    inputs:
+      first:
+        description: Nothing was ever published at this address
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: publish-docker
+jobs:
+  publish:
+    if: github.repository == 'mike-north/image-frame' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/mike-north/image-frame
+    steps:
+      # Pinned to exact commits, because this job may publish.
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # What is on main may be more than what was released, so this takes the code of the release.
+      - id: release
+        run: |
+          version=$(jq -r .version package.json)
+          echo "$version" | grep -Eqx '0\.[0-9]+\.[0-9]+'
+          git checkout --quiet "refs/tags/v$version"
+          test "$(jq -r .version package.json)" = "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # Before signing in to the registry, so that no dependency gets near the token.
+      - run: corepack enable && pnpm install --frozen-lockfile && pnpm test:docker
+      - env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Never replace a published version
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          FIRST: ${{ inputs.first }}
+        run: |
+          if answer=$(docker manifest inspect "$IMAGE:$VERSION" 2>&1); then
+            echo "$IMAGE:$VERSION is already published."
+            exit 1
+          fi
+          echo "$answer"
+          # Any other answer may mean that the registry is down, and that the version is there.
+          test "$FIRST" = true || echo "$answer" | grep -qi "manifest unknown\|no such manifest"
+      - env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          docker buildx create --use
+          docker buildx build . --push --platform linux/amd64,linux/arm64 \
+            --tag "$IMAGE:$VERSION" --tag "$IMAGE:latest" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION"

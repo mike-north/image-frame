@@ -1,0 +1,7 @@
+# Only what the build needs, so that no local secret or data can end up in an image.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!scripts
+!src
