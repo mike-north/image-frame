@@ -160,17 +160,19 @@ async function mcpClient(mode: "auto" | "legacy" = "auto"): Promise<Client> {
   return client;
 }
 
-/** Makes the frame rested, so that the next alarm sends. */
-const rest = () =>
-  runInDurableObject(relay(), (_, { storage }) => {
-    storage.sql.exec("UPDATE frames SET rested_from = 1, image_key = 'images.example/old.jpg'");
-  });
-
 /**
  * Does what is due, and waits for it. An alarm that is due also goes off by itself, and then
  * `runDurableObjectAlarm` finds none and returns before the work is done.
  */
 const alarm = () => runInDurableObject(relay(), (instance) => instance.alarm());
+
+/** Makes the frame rested, so that the next alarm sends. */
+const rest = () =>
+  runInDurableObject(relay(), async (instance, { storage }) => {
+    // A look that is still under way would start the rest again.
+    await instance.alarm();
+    storage.sql.exec("UPDATE frames SET rested_from = 1, image_key = 'images.example/old.jpg'");
+  });
 
 describe("an AI app", () => {
   it.each(["auto", "legacy"] as const)(
