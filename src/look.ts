@@ -1,86 +1,113 @@
-/** How every page looks: a lit picture on a painted wall, with the words beside it, or below on a phone. */
+import {
+  INSTRUMENT_SANS,
+  INSTRUMENT_SANS_BOLD,
+  OAK_ACROSS,
+  OAK_DOWN,
+  PAINTING,
+  YOUNG_SERIF,
+} from "./art.ts";
+
+/** What a page's Content-Security-Policy must allow for its look: only what is in the page itself. */
+export const LOOK_POLICY = "img-src data:; font-src data:; style-src 'unsafe-inline'";
+
+/**
+ * How every page looks, the same as the home page: a painting in an oak frame on a plaster-pink wall,
+ * with the words beside it, or below on a phone. It looks the same by day and by night.
+ */
 export const STYLE = `
-  :root { color-scheme: light dark; --paper: light-dark(#fff, #1c1220); --ink: light-dark(#26142b, #f6edf5);
-    --soft: light-dark(#6a5870, #bda9c1); --line: light-dark(#e0d5e2, #46334b); --field: light-dark(#f7f2f8, #2a1c2f);
-    --wall: light-dark(#55284f, #381a36); --go: light-dark(#c8361b, #ff8a6b); --on-go: light-dark(#fff, #26100a);
-    font: 17px/1.55 system-ui, sans-serif; }
+  @font-face { font-family: "Young Serif"; src: url(${YOUNG_SERIF}) format("woff2"); }
+  @font-face { font-family: "Instrument Sans"; src: url(${INSTRUMENT_SANS}) format("woff2"); font-weight: 400; }
+  @font-face { font-family: "Instrument Sans"; src: url(${INSTRUMENT_SANS_BOLD}) format("woff2"); font-weight: 600; }
+  :root { color-scheme: light; --paper: #fff; --ink: #2c1530; --soft: #6a5870; --line: #d9c7d3; --tint: #fbf1ea;
+    --wall: #dfa994; --go: #55284f; --alert: #9a3f1e; --serif: "Young Serif", Georgia, serif;
+    font: 17px/1.55 "Instrument Sans", system-ui, sans-serif; }
   * { box-sizing: border-box; min-width: 0; }
   body { margin: 0; background: var(--paper); color: var(--ink); }
-  .wall { display: grid; place-items: center; padding: 1.5rem; background: var(--wall); }
-  .wall svg { display: block; width: auto; height: 11rem; max-width: 100%; overflow: visible; }
-  .large .wall svg { height: 17rem; }
-  main { max-width: 36rem; margin: auto; padding: 1.75rem 1.25rem 3rem; }
-  .name { margin: 0 0 1.25rem; color: var(--soft); font-size: .95rem; }
-  h1, h2 { font-family: ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 600;
-    text-wrap: balance; overflow-wrap: break-word; }
-  h1 { margin: 0 0 1rem; font-size: clamp(2rem, 1.5rem + 2vw, 2.9rem); line-height: 1.08; }
-  h2 { margin: 2.25rem 0 .5rem; font-size: 1.35rem; line-height: 1.2; }
+  strong { font-weight: 600; }
+  main { max-width: 36rem; margin: auto; padding: 1.75rem 1.5rem 3rem; }
+  .name { margin: 0 0 1.25rem; font: 1.2rem/1.3 var(--serif); }
+  h1, h2 { font-family: var(--serif); font-weight: 400; text-wrap: balance; overflow-wrap: break-word; }
+  h1 { margin: 0 0 1rem; font-size: clamp(2rem, 1.5rem + 2vw, 3rem); line-height: 1.08; letter-spacing: -.01em; }
+  h2 { margin: 2.25rem 0 .5rem; font-size: 1.5rem; line-height: 1.2; }
   p, form { margin: 0 0 1rem; }
-  a { color: var(--go); text-underline-offset: .2em; }
-  ol { margin: 1.5rem 0; padding: 0; list-style: none; counter-reset: step; }
+  a { color: inherit; text-underline-offset: .2em; }
+  a:hover { text-decoration-thickness: 2px; }
+  ol { margin: 1.5rem 0; padding: 0; border-bottom: 1px solid var(--line); list-style: none; counter-reset: step; }
   li { position: relative; padding: .8rem 0 .8rem 3rem; border-top: 1px solid var(--line); counter-increment: step; }
-  li::before { content: counter(step); position: absolute; left: .2rem; top: .45rem; color: var(--go);
-    font: 600 1.6rem/1.3 ui-serif, Palatino, Georgia, serif; }
+  li::before { content: counter(step); position: absolute; left: .2rem; top: .5rem; color: var(--alert);
+    font: 1.5rem/1.3 var(--serif); }
   label { display: block; margin: 1.25rem 0; font-weight: 600; }
   input { display: block; width: 100%; min-height: 3rem; margin-top: .4rem; padding: .6rem .8rem; border: 1px solid var(--soft);
-    border-radius: 6px; background: var(--field); color: inherit; font: inherit; font-weight: 400; }
-  button, .button { display: inline-block; min-height: 3rem; margin: .25rem .5rem .5rem 0; padding: .7rem 1.4rem;
-    border: 1px solid var(--go); border-radius: 6px; background: var(--go); color: var(--on-go); font: inherit;
+    border-radius: 8px; background: var(--paper); color: inherit; font: inherit; font-weight: 400; }
+  input:read-only { background: var(--tint); }
+  button, .button { display: inline-block; min-height: 3rem; margin: .25rem .5rem .5rem 0; padding: .7rem 1.5rem;
+    border: 1px solid var(--go); border-radius: 8px; background: var(--go); color: #fff; font: inherit;
     font-weight: 600; line-height: 1.5; text-decoration: none; cursor: pointer; }
-  button:hover, .button:hover { filter: brightness(1.1); }
+  button:hover, .button:hover { background: var(--ink); }
   button:disabled { opacity: .5; cursor: default; }
   button.quiet { border-color: var(--soft); background: none; color: inherit; }
-  :focus-visible { outline: 3px solid var(--go); outline-offset: 3px; }
+  button.quiet:hover { background: var(--tint); }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
   code { overflow-wrap: anywhere; user-select: all; font: .95em/1.5 ui-monospace, Menlo, Consolas, monospace; }
-  .copy { padding: .9rem 1rem; border-radius: 6px; background: var(--field); }
+  .copy { padding: .9rem 1rem; border-radius: 8px; background: var(--tint); }
   .small { color: var(--soft); font-size: .92rem; }
-  .problem { padding: .8rem 1rem; border: 1px solid var(--go); border-radius: 6px; }
+  .problem { padding: .8rem 1rem; border: 1px solid var(--alert); border-radius: 8px; background: var(--tint); }
   [role="alert"]:empty, [hidden] { display: none; }
   .progress { display: flex; gap: .8rem; }
   .progress::before { content: ""; flex: none; width: 1.1rem; height: 1.1rem; margin-top: .25rem; border: 3px solid var(--line);
     border-top-color: var(--go); border-radius: 50%; animation: turn 1s linear infinite; }
   .progress:has(~ .progress) { color: var(--soft); }
   .progress:has(~ .progress)::before { animation: none; border-color: var(--go); background: var(--go); }
-  .blank { display: none; transform-origin: 0 100%; transform-box: fill-box; }
+
+  .wall { --w: 11rem; display: flex; flex-direction: column; align-items: center; overflow: hidden; padding-top: 1.75rem;
+    background: radial-gradient(ellipse 36rem 26rem at 78% 70%, #f6d2b4, #f6d2b400 70%) var(--wall); }
+  .large .wall { --w: min(19rem, 74vw); }
+  .ledge { flex: none; display: block; width: 100%; height: 5.5rem; margin-top: 1rem; }
+  .large .ledge { height: 7.5rem; }
+  .frame { --rail: calc(var(--w) * .05); position: relative; flex: none; width: var(--w); padding: var(--rail); background: #5a3317;
+    box-shadow: -3px 5px 6px #46191e59, -14px 24px 38px #5a23236b; }
+  .rail { position: absolute; }
+  .rail:nth-child(-n+2) { left: 0; right: 0; height: var(--rail); background-size: 100% 100%, 550px 100%; }
+  .rail:nth-child(n+3) { top: 0; bottom: 0; width: var(--rail); background-size: 100% 100%, 100% 550px; }
+  .rail:nth-child(1) { top: 0; clip-path: polygon(0 0, 100% 0, calc(100% - var(--rail)) 100%, var(--rail) 100%);
+    background-image: linear-gradient(#ffeccd9e, #ffeccd38 7%, #32160805 30%, #3216080d 72%, #ffe8c48f 79%, #3216083b 88%, #1e0c05b8), url(${OAK_ACROSS}); }
+  .rail:nth-child(2) { bottom: 0; clip-path: polygon(var(--rail) 0, calc(100% - var(--rail)) 0, 100% 100%, 0 100%);
+    background-image: linear-gradient(0deg, #ffeccd24, #ffeccd0d 7%, #3216081f 30%, #32160857 72%, #ffe8c421 79%, #32160885 88%, #1e0c05b8), url(${OAK_ACROSS}); }
+  .rail:nth-child(3) { right: 0; clip-path: polygon(100% 0, 100% 100%, 0 calc(100% - var(--rail)), 0 var(--rail));
+    background-image: linear-gradient(270deg, #ffeccd80, #ffeccd2b 7%, #32160808 30%, #3216081a 72%, #ffe8c473 79%, #32160847 88%, #1e0c05b8), url(${OAK_DOWN}); }
+  .rail:nth-child(4) { left: 0; clip-path: polygon(0 0, 100% var(--rail), 100% calc(100% - var(--rail)), 0 100%);
+    background-image: linear-gradient(90deg, #ffeccd3d, #ffeccd14 7%, #32160817 30%, #32160840 72%, #ffe8c438 79%, #3216086e 88%, #1e0c05b8), url(${OAK_DOWN}); }
+  .mat { padding: calc(var(--w) * .07); background: #f9f5ee;
+    box-shadow: inset -6px 8px 12px -4px #3a1e166b, inset -2px 3px 3px #28120c61, inset 1px -1px 2px #28120c40; }
+  .painting { position: relative; overflow: hidden; aspect-ratio: 4 / 3; border: 3px solid;
+    border-color: #c9c0b4 #d8d0c5 #fff #f3eee6; background: #e6e2da; }
+  .painting::before { content: ""; position: absolute; inset: 0; background: url(${PAINTING}) center / cover; }
+  .painting::after { content: ""; position: absolute; inset: 0; box-shadow: inset -3px 4px 6px -1px #1e0f0f6b, inset 0 0 1px #1e0f0f80; }
+  .large .painting::before { animation: appear 2.4s steps(36) .5s backwards; }
+  .blank { display: none; position: absolute; inset: 0; background: #e6e2da; transform-origin: 0 100%; }
   .drawing .blank { display: block; animation: draw 40s steps(50) forwards; }
-  .fallen .wall svg { transform: rotate(-7deg) scale(.92); }
+  .fallen .frame { transform: rotate(-7deg) scale(.92); }
   @keyframes turn { to { transform: rotate(1turn); } }
   @keyframes draw { to { transform: scaleY(.12); } }
-  @media (prefers-reduced-motion: reduce) { .progress::before, .drawing .blank { animation: none; } }
+  @keyframes appear { from { clip-path: inset(0 0 100%); } to { clip-path: inset(0); } }
+  @media (prefers-reduced-motion: reduce) { .progress::before, .drawing .blank, .large .painting::before { animation: none; } }
   @media (min-width: 52rem) {
     body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); min-height: 100vh; }
-    .wall svg, .large .wall svg { position: sticky; top: 12vh; height: min(76vh, 46vw); }
-    .wall { align-items: start; padding-top: 12vh; }
+    .wall, .large .wall { --w: min(34vw, 32rem, 78vh); position: sticky; top: 0; height: 100vh; padding: 0; }
+    .frame { margin: auto; }
+    .ledge, .large .ledge { height: 24vh; margin: 0; }
     main { width: 100%; padding: 12vh 3rem 4rem; margin: 0 auto; }
   }
 `;
 
-/** Drawn here, so that a page has nothing to load. `blank` covers the part that isn't drawn yet. */
-export const PICTURE = `<svg viewBox="0 0 360 460" aria-hidden="true">
-<defs>
-<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#f7b7a3"/><stop offset="1" stop-color="#ffe3bd"/></linearGradient>
-<linearGradient id="sea" x2="0" y2="1"><stop stop-color="#f3b9a0"/><stop offset=".35" stop-color="#6fa6b3"/><stop offset="1" stop-color="#28617c"/></linearGradient>
-<linearGradient id="wood" x2="1" y2="1"><stop stop-color="#efd3a6"/><stop offset="1" stop-color="#b98a55"/></linearGradient>
-<clipPath id="canvas"><path d="M44 44h272v372H44z"/></clipPath>
-</defs>
-<path d="M14 18h352v460H14z" fill="#000" opacity=".28"/>
-<path d="M0 0h360v460H0z" fill="url(#wood)"/>
-<path d="M0 0h360l-18 18H18z" fill="#f9e6c4"/><path d="M360 0v460l-18-18V18z" fill="#a87a48"/><path d="M0 460h360l-18-18H18z" fill="#8f6439"/>
-<path d="M18 18h324v424H18z" fill="#fffaf2"/><path d="M18 18h324l-6 6H24v412l-6 6z" fill="#000" opacity=".16"/>
-<g clip-path="url(#canvas)">
-<path d="M44 44h272v210H44z" fill="url(#sky)"/>
-<circle cx="214" cy="168" r="33" fill="#fff4dc"/>
-<path d="M44 118c40-16 66 2 98-6s40-18 74-10 60-6 100-14v14c-44 10-62 20-98 14s-46 10-80 14-60-8-94 4z" fill="#fff" opacity=".45"/>
-<path d="M44 214c30-34 52-46 78-26 22-30 48-52 76-20 24-14 60 4 118 44v44H44z" fill="#c78b9d"/>
-<path d="M122 188c22-30 48-52 76-20-18 4-24 20-40 24s-20 30-36 62H92c20-24 22-44 30-66z" fill="#a96c88"/>
-<path d="M44 236c46-22 80-8 112 4s90 10 160-10v26H44z" fill="#7b4a6e"/>
-<path d="M44 252h272v164H44z" fill="url(#sea)"/>
-<g fill="#fff4dc"><path d="M184 258h62v4h-62zM194 270h44v4h-44zM178 284h58v4h-58zM200 300h36v4h-36zM188 318h46v5h-46zM206 338h24v5h-24z" opacity=".8"/></g>
-<path d="M112 232v66l-34-4c16-18 28-38 34-62z" fill="#fff"/><path d="M117 222c20 22 30 46 32 74l-32 3z" fill="#e2502f"/><path d="M117 222c6 26 6 52 4 77l-4 0z" fill="#a9341b"/>
-<path d="M68 302c28 6 58 6 92-2-6 16-14 22-26 22H88c-10 0-16-8-20-20z" fill="#4a2440"/>
-<path d="M76 328h72v4H76zM90 338h48v4H90z" fill="#4a2440" opacity=".45"/>
-<path d="M44 366c46-20 78-8 116 8s92 12 156-22v64H44z" fill="#3b1d3a"/>
-<path d="M44 392c60-18 120 14 272-14v38H44z" fill="#2a1229"/>
-<path d="M284 372c-14-40-12-92 4-136 16 44 18 96 6 136z" fill="#2a1229"/><path d="M262 378c-9-26-8-56 3-84 10 28 11 58 4 84z" fill="#3b1d3a"/><path d="M288 236c16 44 18 96 6 136h-5c5-40 5-90-1-136z" fill="#6b3552"/>
-<path class="blank" d="M44 44h272v372H44z" fill="#e9e1da"/>
-</g></svg>`;
+/** The wall. `blank` covers the part of the painting that isn't drawn yet. */
+export const PICTURE = `<div class="frame" aria-hidden="true">
+<div class="rail"></div><div class="rail"></div><div class="rail"></div><div class="rail"></div>
+<div class="mat"><div class="painting"><div class="blank"></div></div></div>
+</div>
+<svg class="ledge" aria-hidden="true" viewBox="0 0 640 200" preserveAspectRatio="xMidYMax slice">
+<path d="M-900 140h2440v60H-900z" fill="#7a4a2b"/><path d="M-900 126h2440v18H-900z" fill="#a66c40"/><path d="M-900 126h2440v4H-900z" fill="#d39a66"/><path d="M-900 144h2440v10H-900z" fill="#57321c"/>
+<path d="M318.5 154h3v46h-3z" fill="#57321c"/><g fill="#d39a66"><circle cx="290" cy="180" r="6"/><circle cx="350" cy="180" r="6"/></g>
+<path d="M112 110h150v16H112z" fill="#2f5d6b"/><path d="M124 95h128v15H124z" fill="#f2e7da"/><path d="M124 95h12v15h-12z" fill="#c8502f"/><path d="M118 81h138v14H118z" fill="#55284f"/>
+<g transform="translate(-250 -50)"><path d="M650 142c0 24 20 34 52 34s52-10 52-34z" fill="#f4f1ec"/><path d="M716 176c24-2 38-13 38-34h-16c0 20-8 30-22 34z" fill="#d8cdc4"/><circle cx="680" cy="130" r="17" fill="#e98a2e"/><circle cx="724" cy="130" r="17" fill="#d9731f"/><circle cx="702" cy="122" r="18" fill="#f29c3d"/><path d="M702 105c4-9 13-11 20-8-4 8-11 11-20 8z" fill="#4c7247"/><path d="M650 142h104v5H650z" fill="#fff"/></g>
+</svg>`;

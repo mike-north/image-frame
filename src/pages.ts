@@ -1,5 +1,5 @@
 import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
-import { PICTURE, STYLE } from "./look.ts";
+import { LOOK_POLICY, PICTURE, STYLE } from "./look.ts";
 import type { SetupForm } from "./relay.ts";
 import type { VersionInfo } from "./version.ts";
 
@@ -26,7 +26,7 @@ export function page(
   if (!headers.has("Content-Security-Policy")) {
     headers.set(
       "Content-Security-Policy",
-      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      `default-src 'none'; ${LOOK_POLICY}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
     );
   }
   return new Response(
@@ -181,8 +181,7 @@ ${forms
     {
       status,
       headers: {
-        "Content-Security-Policy":
-          "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "Content-Security-Policy": `default-src 'none'; script-src 'self'; ${LOOK_POLICY}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
       },
     },
   );

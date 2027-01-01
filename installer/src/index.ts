@@ -1,3 +1,4 @@
+import { LOOK_POLICY } from "../../src/look.ts";
 import { escapeHtml, messagePage, page } from "../../src/pages.ts";
 import { sha256Hex } from "../../src/picture.ts";
 import type { Latest } from "../../src/version.ts";
@@ -223,15 +224,14 @@ const progressPage = () =>
       headers: {
         "Set-Cookie": cookie("", 0),
         // The page is sent before the relay's address is known.
-        "Content-Security-Policy":
-          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://*.workers.dev; base-uri 'none'; frame-ancestors 'none'",
+        "Content-Security-Policy": `default-src 'none'; ${LOOK_POLICY}; form-action 'self' https://*.workers.dev; base-uri 'none'; frame-ancestors 'none'`,
       },
     },
     "drawing",
   );
 
 const problem = (message: string) =>
-  `${FINISHED}<style>.wall svg { transform: rotate(-7deg) scale(.92); }</style>
+  `${FINISHED}<style>.frame { transform: rotate(-7deg) scale(.92); }</style>
 <h1 class="result">That didn't work</h1><p>${escapeHtml(message)}</p><p><a class="button" href="/">Start again</a></p>`;
 
 const problemPage = (message: string, status: number) =>

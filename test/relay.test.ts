@@ -400,6 +400,17 @@ describe("saving the passphrase", () => {
   });
 });
 
+describe("the pages", () => {
+  it("load nothing: the painting and the fonts are in the page itself", async () => {
+    const page = await SELF.fetch(`${ORIGIN}/owner`);
+    const policy = page.headers.get("Content-Security-Policy");
+    expect(policy).toContain("default-src 'none'; img-src data:; font-src data:;");
+    const html = await page.text();
+    expect(html.match(/url\((?!data:)/g)).toBeNull();
+    expect(html).not.toMatch(/<(img|link|script)\b/);
+  });
+});
+
 describe("guessing the passphrase", () => {
   it("stops after ten tries, even with the right one", async () => {
     const headers = { "CF-Connecting-IP": "198.51.100.9" };
