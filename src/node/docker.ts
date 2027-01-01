@@ -11,8 +11,9 @@ const FOLDER = "/data";
 const GUIDE = "https://github.com/mike-north/image-frame#upgrade-with-docker";
 const UPGRADE: Upgrade = {
   url: GUIDE,
-  nextStep: `The owner can replace the container with a newer one: ${GUIDE} .`,
-  advice: `Replacing the container with a newer one takes a few minutes, as ${GUIDE} says, and the apps stay connected.`,
+  nextStep: () => `The owner can replace the container with a newer one: ${GUIDE} .`,
+  advice: () =>
+    `Replacing the container with a newer one takes a few minutes, as ${GUIDE} says, and the apps stay connected.`,
 };
 
 class SettingError extends Error {}
@@ -113,6 +114,7 @@ async function start(): Promise<void> {
     folder: FOLDER,
     passphraseIsIn: "where you start the container",
     upgrade: UPGRADE,
+    runsAs: "docker",
   });
   if (origin && !settings.behindProxy) {
     console.warn(

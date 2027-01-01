@@ -19,7 +19,8 @@ async function start(options: Partial<ServeOptions> = {}) {
     origin: null,
     behindProxy: false,
     demo: true,
-    upgrade: { url: "https://upgrade.example", nextStep: "", advice: "" },
+    upgrade: { url: "https://upgrade.example", nextStep: () => "", advice: () => "" },
+    runsAs: "docker",
     ...options,
   });
   onTestFinished(() => serving.stop());
