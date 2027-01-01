@@ -31,7 +31,8 @@ The numbers that start with S are in [SPEC.md](SPEC.md).
 - **A6.** `status` says `online: true` if a picture that is sent now would be taken, and only then. A TV that
   someone is watching is not online. A frame that sleeps is, if its maker keeps the picture until it wakes.
 - **A7.** Device ids and credentials are in nothing that it answers, and in no error message (S4, S5).
-  `extraFields` takes ids out of an answer, and `withoutSecrets` takes both out of a maker's message.
+  `extraFields` takes ids out of an answer. Don't repeat a maker's own words, or only after `withoutSecrets`,
+  which can't know the ids of other devices. The one exception is `image_url`, the maker's own link.
 - **A8.** Whatever else the maker reports is in `extra`, also fields that nobody knows yet (S14).
 
 ## How it says that a picture is showing
@@ -81,11 +82,20 @@ short one in `restMs`. On Cloudflare, keep `maxFileBytes` under 1.4 MB, because 
 Apps mostly send links. Where `takes` has no `"url"`, the relay itself has to download the picture and give the
 adapter the file. That isn't part of an adapter. Until the relay does it, such an adapter refuses links.
 
-The download may open only https links to public addresses. In Node, the relay checks the address that it
-connected to. On Cloudflare it can't see that address, so there the check is Cloudflare's:
+Each place where the relay runs supplies its own download, and none is a default, so that a relay at home never
+uses the one for Cloudflare. Both open only https links without a name or password, follow a few redirects by
+hand with each one checked, take only JPEG and PNG, limit the size and the time, and send no cookies or keys.
+
+Only public addresses are allowed. In Node, the relay checks the address that it connected to. On Cloudflare it can't see that address, so there the check is Cloudflare's:
 [its documentation](https://developers.cloudflare.com/workers/runtime-apis/fetch/#outbound-fetch-ip-protections)
 says that `fetch` refuses private, loopback and link-local addresses. Nobody has tried that for this relay, so
-test it on a deployed one before adding a maker there that takes files alone.
+test it on a deployed one, and have that download reviewed, before adding a maker there that takes files alone.
+
+## When each frame has a key of its own
+
+The relay can't do this well yet. It counts one call for a list that takes several, and its setup page replaces
+all keys at once. If one key stops working, the whole list fails. And where a fingerprint of the key is the id,
+a new key makes a new frame. Solve these in the relay before writing such an adapter.
 
 ## Testing one
 

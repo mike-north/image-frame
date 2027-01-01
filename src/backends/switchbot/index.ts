@@ -188,7 +188,7 @@ function messageFor(error: SwitchBotError): string {
     case "too_large":
       return "SwitchBot refused the picture because the file is too large.";
     case "bad_picture": {
-      const status = /status (\d{3})/.exec(error.message.split("failed").pop() ?? "")?.[1];
+      const status = error.linkStatus;
       return `SwitchBot couldn't open the picture${status ? ` (HTTP ${status})` : ""}. A link must still work when the picture is sent.`;
     }
     case "upload_limit":

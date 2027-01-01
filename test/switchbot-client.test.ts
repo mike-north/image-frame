@@ -123,6 +123,8 @@ describe("failures", () => {
         .catch((error: unknown) => String(error));
     expect(await says("wrong parameter")).toContain("status 190: wrong parameter.");
     expect(await says("device ab12CD is busy")).toMatch(/status 190\.$/);
+    expect(await says("no route /devices/AB%3A12-cd")).toMatch(/status 190\.$/);
+    expect(await says("hub 0A1B2C3D4E5F is busy")).toMatch(/status 190\.$/);
   });
 
   it("does not treat an unreadable answer or a redirect as success", async () => {

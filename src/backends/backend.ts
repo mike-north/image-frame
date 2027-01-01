@@ -157,11 +157,18 @@ export class BackendError extends Error {
   }
 }
 
-const plain = (text: string) => text.replace(/[^a-z0-9]/gi, "").toLowerCase();
+/** Only letters and digits, also where they were encoded as in a link. */
+const plain = (text: string) =>
+  text
+    .replace(/%([0-9a-f]{2})/gi, (_, code: string) =>
+      String.fromCharCode(Number.parseInt(code, 16)),
+    )
+    .replace(/[^a-z0-9]/gi, "")
+    .toLowerCase();
 
 /**
  * A maker's own words, for a message to people. Left out altogether if they hold one of the secrets, a
- * credential or a device id, however it is written.
+ * credential or a device id, however it is written. It can't know the ids of other devices.
  */
 export function withoutSecrets(text: string, secrets: readonly string[]): string {
   const said = plain(text);

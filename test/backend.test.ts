@@ -9,8 +9,8 @@ import { FakeTvs, pretendTv } from "./pretend-tv.ts";
 function pretendSwitchBot(): PretendMaker {
   let time = 1_800_000_000_000;
   const now = () => time;
-  const frames = ["ART-0A1B2C", "ART-0D4E5F"] as const;
-  const lock = { deviceId: "LOCK-77F0", deviceName: "Front door", deviceType: "Smart Lock" };
+  const frames = ["0A1B2C3D4E5F", "0A1B2C6A7B8C"] as const;
+  const lock = { deviceId: "0A1B2C9D0E1F", deviceName: "Front door", deviceType: "Smart Lock" };
   const fake = new FakeSwitchBot(
     frames.map((deviceId, index) => ({
       deviceId,

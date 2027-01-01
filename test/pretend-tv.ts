@@ -6,7 +6,6 @@ import {
   type Credentials,
   extraFields,
   type MakerFields,
-  withoutSecrets,
 } from "../src/backends/backend.ts";
 
 /*
@@ -55,12 +54,7 @@ export const pretendTv: Backend = {
   refusal: (command) =>
     ART_COMMANDS.includes(command) ? null : "The relay passes on only what has to do with art.",
   connect: (open, fetch) => {
-    async function ask(
-      method: "GET" | "POST",
-      path: string,
-      id = "",
-      body?: MakerFields,
-    ): Promise<Json> {
+    async function ask(method: "GET" | "POST", path: string, body?: MakerFields): Promise<Json> {
       const { pin = "" } = await open();
       let response: Response;
       let text: string;
@@ -85,8 +79,8 @@ export const pretendTv: Backend = {
       }
       if (response.status === 401) throw failed("not_authorized", "The TV refused the PIN.");
       if (response.status === 409) throw failed("offline", "The TV is off.");
-      const said = withoutSecrets(isObject(answer) ? String(answer.message) : "", [pin, id]);
-      throw failed("refused", `The TV refused it${said && `: ${said}`}.`);
+      // Not in the TV's own words, because they may name any device.
+      throw failed("refused", `The TV refused it with HTTP ${response.status}.`);
     }
     const at = (id: string, what: string) => `/tvs/${encodeURIComponent(id)}/${what}`;
     return {
@@ -104,7 +98,7 @@ export const pretendTv: Backend = {
           }));
       },
       status: async (id) => {
-        const answer = await ask("GET", at(id, "art"), id);
+        const answer = await ask("GET", at(id, "art"));
         if (typeof answer.on !== "boolean") {
           throw failed("no_answer", "The TV's answer had no status in it.");
         }
@@ -119,11 +113,11 @@ export const pretendTv: Backend = {
       },
       send: async (id, { kind, value }, extra) => {
         if (kind === "url") throw failed("bad_picture", "This TV can't open links.");
-        const { accepted } = await ask("POST", at(id, "art"), id, { ...extra, file: value });
+        const { accepted } = await ask("POST", at(id, "art"), { ...extra, file: value });
         if (accepted !== true) throw failed("no_answer", "The TV's answer could not be read.");
       },
       command: async (id, command, parameter) =>
-        extraFields(await ask("POST", at(id, "do"), id, { command, parameter }), [], id),
+        extraFields(await ask("POST", at(id, "do"), { command, parameter }), [], id),
     };
   },
 };
