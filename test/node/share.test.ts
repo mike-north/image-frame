@@ -158,6 +158,7 @@ it("waits only for what is left of the time after a hand-over", async () => {
         waits.push((input as { max_seconds: number }).max_seconds);
         return answers ? {} : new Promise(() => {});
       },
+      checkup: nothing,
       broken: new Promise(() => {}),
       close: async () => {
         taken = false;
