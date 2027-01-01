@@ -39,6 +39,8 @@ export interface Backend {
 export interface CredentialField {
   name: string;
   label: string;
+  /** True if anyone may see it, such as an address. The setup page then shows what is typed. */
+  isVisible?: boolean;
 }
 
 export type Credentials = Readonly<Record<string, string>>;

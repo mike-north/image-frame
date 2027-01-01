@@ -314,8 +314,8 @@ ${
   <input type="hidden" name="sealed">
   ${fields
     .map(
-      ({ name, label }) => `<label>${escapeHtml(label)}
-  <input type="password" data-field="${escapeHtml(name)}" autocomplete="off" required></label>`,
+      ({ name, label, isVisible }) => `<label>${escapeHtml(label)}
+  <input type="${isVisible ? "text" : "password"}" data-field="${escapeHtml(name)}" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>`,
     )
     .join("\n  ")}
   <button disabled aria-label="Connect ${escapeHtml(title)}">Connect</button>
