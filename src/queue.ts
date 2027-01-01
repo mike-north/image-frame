@@ -1382,23 +1382,32 @@ export class FrameQueue {
   /** What to say of a picture that waits for an offline frame. The relay next tries `at`. */
   #whileOffline(row: TaskRow, frame: FrameRow, at: number, limit: string | null): string {
     const now = this.#clock.now();
-    // The hour of tries starts with the first one.
-    const since = row.failing_since === null ? at : this.#clock.since(row.failing_since);
-    const until = Math.min(since + GIVE_UP_MS, row.send_before ?? Number.POSITIVE_INFINITY);
-    const seen =
-      frame.online !== 0
-        ? "The frame was offline at the last try."
-        : frame.offline_since === null
-          ? "The frame was offline when the relay last looked."
-          : `The frame was offline when the relay last looked, and has been since ${iso(frame.offline_since)} or earlier.`;
     const next = limit
       ? `${limit} It tries as soon as there are calls again`
       : at > now
         ? `The relay tries in about ${inMinutes(at - now)}`
         : "The relay tries now";
+    // A look since the last try found it back.
+    if (frame.online === 1) return `The frame was offline, and is back online. ${next}.`;
+
+    const { offline_since } = frame;
+    const seen =
+      frame.online === null
+        ? "The frame was offline at the last try."
+        : offline_since === null || offline_since > now
+          ? "The frame was offline when the relay last looked."
+          : `The frame was offline when the relay last looked, and has been since ${iso(offline_since)} or earlier.`;
+    // The hour of tries starts with the first one. A try that has to wait for longer is the last.
+    const since = row.failing_since === null ? at : this.#clock.since(row.failing_since);
+    const over = since + GIVE_UP_MS;
+    const until = Math.min(over, row.send_before ?? over);
+    const end =
+      at >= over
+        ? "for the last time. If the frame is still offline then, the picture isn't sent."
+        : `and if the frame is still offline, again and again until about ${iso(until)}. If it isn't back by then, the picture isn't sent.`;
     const advice = this.#options.traits(frame.backend).offlineIsNormal
       ? "This is normal for a frame that is switched off or in use. Switch it on and let it show art."
       : "Charge the frame, or check its Wi-Fi.";
-    return `${seen} ${next}, and if the frame is still offline, again and again until about ${iso(until)}. If it isn't back by then, the picture isn't sent. ${advice}`;
+    return `${seen} ${next}, ${end} ${advice}`;
   }
 }

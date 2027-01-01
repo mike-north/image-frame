@@ -808,6 +808,45 @@ export function queueCases(withSql: WithSql): void {
       );
 
       test(
+        "names no time that is over when the next try comes after the hour",
+        async (t) => {
+          await goOffline(t);
+          for (let count = 0; count < 5; count++) {
+            t.send("earlier");
+            await t.pass(MINUTE);
+          }
+          const id = t.send("A");
+          await t.pass(59 * MINUTE);
+          const { state, message } = t.queue.task(id);
+          expect(state).toBe("waiting");
+          expect(message).toMatch(
+            /there are calls again, for the last time\. If the frame is still/,
+          );
+          expect(message).not.toMatch(/until/);
+        },
+        { callsPerDay: 20 },
+      );
+
+      test("says it when a look finds the frame back before the next try", async (t) => {
+        await goOffline(t);
+        const id = t.send("A");
+        await t.pass(41 * MINUTE);
+        t.fake.setOnline("device-one", true);
+        await t.queue.currentPicture("one");
+        expect(t.queue.task(id).message).toMatch(
+          /^The frame was offline, and is back online\. The relay tries in about \d+ minutes\.$/,
+        );
+      });
+
+      test("names no time to come when the clock was set back", async (t) => {
+        await goOffline(t);
+        t.clock.time -= 5 * HOUR;
+        expect(t.queue.task(t.send("A")).message).toMatch(
+          /^The frame was offline when .* looked\. /,
+        );
+      });
+
+      test(
         "doesn't ask the owner of a TV to charge it",
         async (t) => {
           await goOffline(t);
