@@ -1,6 +1,7 @@
 import { env as workerEnv } from "cloudflare:workers";
 import type { Env } from "./env.ts";
-import { answer, isPrivateAddress, type Providers, type RelayCalls } from "./front.ts";
+import { answer, type Providers, type RelayCalls } from "./front.ts";
+import { isPrivateAddress } from "./private-address.ts";
 
 // Cloudflare knows the object by this name, in every copy that was ever installed.
 export { RelayObject as Relay } from "./cloudflare.ts";

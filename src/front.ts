@@ -27,11 +27,6 @@ const NEVER_EXPIRE = { refreshTokenTTL: undefined, clientRegistrationTTL: undefi
 /** Everyone who signs in is the same person: the owner of this copy. */
 const OWNER = "owner";
 const SCOPE = "frames";
-const LOOPBACK = /^(localhost|127(\.\d+){3}|\[::1\])$/;
-
-/** Whether what is sent to this address stays on the same computer, or is encrypted. */
-export const isPrivateAddress = ({ protocol, hostname }: URL): boolean =>
-  protocol === "https:" || LOOPBACK.test(hostname);
 
 /** What the front asks of the relay. On Cloudflare each of these is a call to another object. */
 type Asked =

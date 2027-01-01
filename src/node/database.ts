@@ -12,6 +12,8 @@ export interface Database {
   sql: Sql;
   /** Makes sure that everything written so far is stored. Throws if it can't be. */
   store(): void;
+  /** Resolves when something could not be stored. From then on it refuses everything but closing. */
+  broken: Promise<void>;
   close(): void;
 }
 
@@ -50,6 +52,7 @@ export function openDatabase(folder: string): Database {
   return {
     sql: toSql(database, writes),
     store: () => writes.store(),
+    broken: writes.broken,
     close: () => {
       try {
         writes.store();
@@ -71,6 +74,10 @@ class Writes {
   readonly #database: DatabaseSync;
   #open = false;
   #failure: unknown;
+  #break: () => void = () => {};
+  readonly broken = new Promise<void>((resolve) => {
+    this.#break = resolve;
+  });
 
   constructor(database: DatabaseSync) {
     this.#database = database;
@@ -82,7 +89,7 @@ class Writes {
       return write();
     } catch (error) {
       // A full disk also undoes what was written just before.
-      if (!this.#database.isTransaction) this.#failure = error;
+      if (!this.#database.isTransaction) this.#fail(error);
       throw error;
     }
   }
@@ -109,10 +116,15 @@ class Writes {
       this.#database.exec("COMMIT");
     } catch (error) {
       // The relay already went on as if it were stored, so from here on it must not do anything.
-      this.#failure = error;
+      this.#fail(error);
       if (this.#database.isTransaction) this.#database.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  #fail(error: unknown): void {
+    this.#failure = error;
+    this.#break();
   }
 
   mustWork(): void {
