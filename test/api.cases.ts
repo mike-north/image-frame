@@ -264,7 +264,7 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
       await wake();
       expect(fake.uploads).toHaveLength(2);
       expect(await (await call("GET", `/tasks/${task_id}`)).json()).toMatchObject({
-        state: "failed",
+        state: "unconfirmed",
         sends_at: null,
       });
     });

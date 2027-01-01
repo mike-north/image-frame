@@ -1,5 +1,6 @@
 import {
   BackendError,
+  type BackendFailure,
   type Device,
   type DeviceStatus,
   type FrameTraits,
@@ -164,7 +165,7 @@ type TaskRow = {
   message: string;
   created_at: number;
   not_before: number;
-  /** When the current run of failed tries began. */
+  /** When the current run of refused tries began. Null again once one may have arrived. */
   failing_since: number | null;
   sent_at: number | null;
   ended_at: number | null;
@@ -203,6 +204,10 @@ const textOf = (error: unknown): string =>
   error instanceof BackendError || error instanceof CallLimitError
     ? error.message
     : "The frame's maker gave an answer that could not be used.";
+
+/** Whether a picture was sent once, and then refused when it was sent again. */
+const wasRefused = ({ state, attempts, failing_since }: TaskRow): boolean =>
+  state === "sent" && attempts === 1 && failing_since !== null;
 
 /** The whole chain, for the owner's own logs. */
 function causesOf(error: unknown): string {
@@ -559,7 +564,9 @@ export class FrameQueue {
     const active = this.#active(frame.frame_id);
     if (active) {
       const at = next(active.sent_at ?? now, checkTimes(traits)) ?? frame.polled_at + STUCK_MS;
-      return { what: "follow", at };
+      // A picture whose second try was refused gives way to a newer one.
+      const givesWay = wasRefused(active) && this.#waiting(frame.frame_id);
+      return { what: "follow", at: givesWay ? Math.min(at, frame.polled_at + MINUTE) : at };
     }
     if (!frame.present) return null;
 
@@ -692,7 +699,9 @@ export class FrameQueue {
     await this.#deliver(frame, task.task_id);
   }
 
-  async #deliver(frame: FrameRow, taskId: string, note = ""): Promise<void> {
+  /** `first` is the task as it was after the first try, if this is the second. */
+  async #deliver(frame: FrameRow, taskId: string, first?: TaskRow): Promise<void> {
+    const note = first ? " This is the second try, because the first changed nothing." : "";
     this.#lastLook.delete(frame.frame_id);
     const { extra, ...image } = this.#sql
       .exec<{ kind: Image["kind"]; value: string; extra: string | null }>(
@@ -705,6 +714,7 @@ export class FrameQueue {
       await this.#connection(frame).send(frame.device_id, image, JSON.parse(extra ?? "{}"));
       this.#setTask(taskId, {
         state: "sent",
+        failing_since: null,
         message: `It was accepted. Drawing takes about ${inMinutes(drawMs)}.${note}`,
       });
     } catch (error) {
@@ -719,8 +729,11 @@ export class FrameQueue {
         console.warn("A send wasn't confirmed.", frame.frame_id, causesOf(error));
         this.#setTask(taskId, {
           state: "sent",
+          failing_since: null,
           message: `${textOf(error)} ${UNSURE}${note}`,
         });
+      } else if (first) {
+        this.#refusedAgain(first, failure, textOf(error));
       } else if (failure === "retry") {
         this.#retryLater(this.#task(taskId), textOf(error));
       } else {
@@ -731,6 +744,29 @@ export class FrameQueue {
         );
       }
     }
+  }
+
+  /**
+   * The second try didn't reach the frame, but the first may have. So the picture is still followed, and
+   * tried again at the next check if that can help. It is never said that nothing was changed.
+   */
+  #refusedAgain(first: TaskRow, failure: BackendFailure, problem: string): void {
+    const refused = `The first try changed nothing, and the second was refused. ${problem}`;
+    const mayTryAgain =
+      failure === "retry" &&
+      this.#known(first.frame_id).present === 1 &&
+      !this.#waiting(first.frame_id);
+    if (!mayTryAgain) {
+      this.#giveUp({ ...first, message: "" }, refused);
+      return;
+    }
+    this.#setTask(first.task_id, {
+      state: "sent",
+      sent_at: first.sent_at,
+      attempts: first.attempts,
+      failing_since: first.failing_since ?? this.#options.clock.now(),
+      message: `${refused} It will be tried again.`,
+    });
   }
 
   /** Watches a picture that was sent until the status changes, sending it once more if it doesn't. */
@@ -796,6 +832,15 @@ export class FrameQueue {
         "It was sent twice, but the frame never reported that it is showing.",
       );
     }
+    if (wasRefused(active)) {
+      const late = now - sentAt >= LATE_CHANGE_MS;
+      if (late || !frame.present || this.#waiting(frame.frame_id)) {
+        return this.#giveUp(
+          active,
+          "The first try changed nothing, and the second was refused each time.",
+        );
+      }
+    }
     if (calls.freeAt("follow") !== null) {
       return this.#giveUp(
         active,
@@ -803,11 +848,7 @@ export class FrameQueue {
       );
     }
     this.#setTask(active.task_id, { state: "sending", sent_at: now, attempts: 2 });
-    await this.#deliver(
-      frame,
-      active.task_id,
-      " This is the second try, because the first changed nothing.",
-    );
+    await this.#deliver(frame, active.task_id, active);
   }
 
   #giveUp(task: TaskRow, reason: string): void {

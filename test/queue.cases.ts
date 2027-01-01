@@ -247,6 +247,54 @@ export function queueCases(withSql: WithSql): void {
       expect(t.queue.task(id).message).toMatch(/upload limit/);
     });
 
+    /** Those that may have reached the frame. */
+    const taken = (t: Context) =>
+      t.fake.uploads.filter(({ behavior }) => /ignored|normal|network_error/.test(behavior));
+
+    test("S11: counts a try from before a refused one, and sends at most twice", async (t) => {
+      t.behave("ignored", "rate_limited", "ignored", "ignored");
+      const id = t.send("A");
+      await t.pass(4 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({ state: "sent" });
+      expect(t.queue.task(id).message).toMatch(/second was refused.*tried again/);
+      await t.pass(2 * HOUR);
+      expect(t.state(id)).toBe("unconfirmed");
+      expect(t.fake.uploads).toHaveLength(3);
+      expect(taken(t)).toHaveLength(2);
+    });
+
+    test("S11: sends the second try once the maker takes it again", async (t) => {
+      t.behave("ignored", "rate_limited", "offline");
+      const id = t.send("A");
+      await t.pass(25 * MINUTE);
+      expect(t.state(id)).toBe("probably_showing");
+      expect(taken(t)).toHaveLength(2);
+    });
+
+    test("never says that nothing was changed once a try was accepted", async (t) => {
+      for (const last of ["upload_limit", "rate_limited"] as const) {
+        t.behave("ignored", ...Array<typeof last>(20).fill(last));
+        const id = t.send("A");
+        await t.pass(50 * MINUTE);
+        expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed" });
+        expect(t.queue.task(id).message).toMatch(/second was refused/);
+        expect(t.queue.task(id).message).not.toMatch(/not changed|not sent/);
+        t.fake.nextUploads.length = 0;
+      }
+    });
+
+    test("lets a newer picture go first when the second try is refused", async (t) => {
+      t.behave("ignored", "rate_limited");
+      const old = t.send("A");
+      await t.pass(4 * MINUTE);
+      const id = t.send("B");
+      await t.pass(2 * MINUTE);
+      expect(t.state(old)).toBe("unconfirmed");
+      await t.pass(9 * MINUTE);
+      expect(t.state(id)).toBe("probably_showing");
+      expect(t.sent()).toEqual(["A", "A", "B"]);
+    });
+
     test("tries again after a rate limit", async (t) => {
       t.behave("rate_limited");
       const id = t.send("A");
