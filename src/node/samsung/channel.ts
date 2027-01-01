@@ -3,7 +3,7 @@ import { once } from "node:events";
 import net from "node:net";
 import tls from "node:tls";
 import { WebSocket } from "ws";
-import type { BackendFailure } from "../../backends/backend.ts";
+import type { BackendReason } from "../../backends/backend.ts";
 import { NotAllowedError, TvError, UnreachableError } from "./errors.ts";
 
 /** How long each step with a TV may take. */
@@ -205,7 +205,7 @@ export async function askToAllow(place: TvPlace): Promise<TvAccess> {
     return { token: token ?? "", certificate: channel.certificate };
   } catch (cause) {
     throw new TvError(
-      "permanent",
+      "not_authorized",
       "Nobody chose Allow on the TV. Turn it on, try again, and choose Allow with its remote. If it doesn't ask, look for Image Frame Relay in the TV's list of devices that may connect.",
       { cause },
     );
@@ -214,12 +214,12 @@ export async function askToAllow(place: TvPlace): Promise<TvAccess> {
   }
 }
 
-const MESSAGES: Record<number, [BackendFailure, string]> = {
-  [-2]: ["permanent", "The TV wants its owner to accept the terms for Art Mode first."],
-  [-10]: ["retry", "The TV's Art Mode is busy."],
-  [-11]: ["permanent", "The TV has no room for more pictures. Delete some under My Photos."],
-  [-12]: ["retry", "The TV's Art Mode is busy."],
-  [-14]: ["permanent", "The TV has no room for more pictures. Delete some under My Photos."],
+const MESSAGES: Record<number, [BackendReason, string]> = {
+  [-2]: ["refused", "The TV wants its owner to accept the terms for Art Mode first."],
+  [-10]: ["offline", "The TV's Art Mode is busy."],
+  [-11]: ["frame_full", "The TV has no room for more pictures. Delete some under My Photos."],
+  [-12]: ["offline", "The TV's Art Mode is busy."],
+  [-14]: ["frame_full", "The TV has no room for more pictures. Delete some under My Photos."],
 };
 
 /** The TV's art channel, which is undocumented. What is known comes from others' work on it. */
@@ -266,11 +266,11 @@ export class ArtChannel {
     );
     if (reply?.event === "error") {
       const code = Number(reply.error_code);
-      const [failure, message] = MESSAGES[code] ?? [
-        "permanent",
+      const [reason, message] = MESSAGES[code] ?? [
+        "refused",
         `The TV refused, with its error ${code}.`,
       ];
-      throw new TvError(failure, message, { code });
+      throw new TvError(reason, message, { code });
     }
     return reply;
   }
@@ -344,7 +344,7 @@ export class ArtChannel {
       if (added?.event === "image_added" && typeof added.content_id === "string") {
         return added.content_id;
       }
-      throw new TvError("unknown", "The TV didn't say whether it stored the picture.");
+      throw new TvError("no_answer", "The TV didn't say whether it stored the picture.");
     } finally {
       socket.destroy();
     }
@@ -357,7 +357,7 @@ export class ArtChannel {
 
 const silent = () =>
   new TvError(
-    "retry",
+    "offline",
     "The TV's Art Mode doesn't answer. If this goes on, unplug the TV for a minute.",
   );
 

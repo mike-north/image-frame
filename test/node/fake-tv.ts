@@ -44,6 +44,8 @@ export class FakeTv {
   readonly requests: Json[] = [];
   /** Everything that arrived on the channel that also takes the keys of a remote control. */
   readonly remoteMessages: string[] = [];
+  /** Fields that nobody knows yet, in what it says about the current picture. */
+  reported: Json = {};
   readonly pictures = new Map<string, Buffer>();
   selected = "SAM-F0001";
   certificate = createCertificate();
@@ -165,6 +167,7 @@ export class FakeTv {
           content_id: this.selected,
           matte_id: "none",
           target_client_id: "client",
+          ...this.reported,
         });
       case "select_image": {
         const id = String(request.content_id);

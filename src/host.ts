@@ -1,4 +1,5 @@
 import type { Backend } from "./backends/backend.ts";
+import type { OpenLink } from "./download.ts";
 import type { Upgrade } from "./version.ts";
 
 export type SqlValue = string | number | null | ArrayBuffer;
@@ -38,6 +39,8 @@ export interface Host {
   backends: Map<string, Backend>;
   /** The way to the makers, or to made-up frames. */
   fetch: typeof fetch;
+  /** Its guarded way to open a picture's link, for makers that take files alone. Null if it has none. */
+  openLink: OpenLink | null;
   upgrade: Upgrade;
   /** Without one, the private key is in the database. */
   vault?: Vault;

@@ -1,8 +1,9 @@
 import type { Reach } from "../../fence.ts";
 import {
+  BACKEND_REASONS,
   type Backend,
   BackendError,
-  type BackendFailure,
+  type BackendReason,
   type Connection,
   extraFields,
   type FrameTraits,
@@ -31,21 +32,27 @@ export const SAMSUNG_TRAITS: FrameTraits = {
   restMs: MINUTE,
   confirmMs: MINUTE,
   suspiciouslyFastMs: 0,
-  // It gives out no links.
-  imageUrlMs: 0,
+  // It gives out no links, so this is never used.
+  imageUrlMs: MINUTE,
 };
 
-/** What this side asks for, and all that the other side can do: list TVs, look at one, show a picture. */
+/** Longer than the relay's side waits for a TV in the usual case. Nothing may hold up other frames. */
+const CALL_MS = MINUTE;
+/** The owner has to find the remote. This holds nothing up. */
+const PAIR_MS = 2 * MINUTE;
+
+/** All that the home side can do: let TVs ask their owner, list them, look at one, show a picture. */
 export const SAMSUNG_REACH: Reach = {
   origin: SAMSUNG_ORIGIN,
   calls: [
+    { method: "POST", path: /\/tvs/ },
     { method: "GET", path: /\/tvs/ },
     { method: "GET", path: /\/tvs\/(?<device>[^/]+)\/status/ },
     {
       method: "POST",
       path: /\/tvs\/(?<device>[^/]+)\/picture/,
-      body: ({ image_url, image_base64, extra, ...rest }) =>
-        (typeof image_url === "string") !== (typeof image_base64 === "string") &&
+      body: ({ image_base64, extra, ...rest }) =>
+        typeof image_base64 === "string" &&
         typeof extra === "object" &&
         extra !== null &&
         Object.keys(rest).length === 0,
@@ -80,7 +87,7 @@ export interface TvStatusAnswer {
 }
 
 export interface TvProblem {
-  failure: BackendFailure;
+  reason: BackendReason;
   message: string;
 }
 
@@ -96,6 +103,8 @@ export function samsung(): Backend {
       "Enter it here and choose Connect. For several TVs, put commas between the addresses.",
       "The TV asks whether to allow Image Frame Relay. Choose Allow with its remote.",
     ],
+    // A TV can't open a link.
+    takes: ["base64"],
     traits: SAMSUNG_TRAITS,
     reach: SAMSUNG_REACH,
     pictureFields: PICTURE_FIELDS,
@@ -105,24 +114,62 @@ export function samsung(): Backend {
   };
 }
 
+const isObject = (value: unknown): value is MakerFields =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isTv = (value: unknown): value is TvAnswer =>
+  isObject(value) && typeof value.device_id === "string" && isObject(value.device);
+
+const isStatus = (value: unknown): value is MakerFields & TvStatusAnswer =>
+  isObject(value) &&
+  typeof value.online === "boolean" &&
+  typeof value.content_id === "string" &&
+  isObject(value.extra);
+
+const noAnswer = (cause?: unknown) =>
+  new BackendError("unknown", "The TV gave no answer that can be read.", {
+    reason: "no_answer",
+    cause,
+  });
+
 function connect(open: OpenCredentials, fetch: typeof globalThis.fetch): Connection {
-  const call = async <T>(method: "GET" | "POST", path: string, body?: object): Promise<T> => {
+  const call = async (
+    method: "GET" | "POST",
+    path: string,
+    { body, ms = CALL_MS }: { body?: object; ms?: number } = {},
+  ): Promise<unknown> => {
     const { address = "" } = await open();
-    const response = await fetch(`${SAMSUNG_ORIGIN}${path}`, {
-      method,
-      headers: { [ADDRESSES_HEADER]: encodeURIComponent(address) },
-      ...(body && { body: JSON.stringify(body) }),
-    });
-    const answer: unknown = await response.json();
-    if (response.ok) return answer as T;
-    const { failure, message } = answer as TvProblem;
-    throw new BackendError(failure, message);
+    let ok: boolean;
+    let answer: unknown;
+    try {
+      const response = await fetch(`${SAMSUNG_ORIGIN}${path}`, {
+        method,
+        headers: { [ADDRESSES_HEADER]: encodeURIComponent(address) },
+        signal: AbortSignal.timeout(ms),
+        ...(body && { body: JSON.stringify(body) }),
+      });
+      ok = response.ok;
+      answer = await response.json();
+    } catch (cause) {
+      throw noAnswer(cause);
+    }
+    if (ok) return answer;
+    const { reason, message } = isObject(answer) ? answer : {};
+    if (typeof reason !== "string" || !Object.hasOwn(BACKEND_REASONS, reason)) throw noAnswer();
+    // The home side writes its messages itself, and puts nothing private in them.
+    const known = reason as BackendReason;
+    throw new BackendError(BACKEND_REASONS[known], String(message), { reason: known });
   };
   const path = (deviceId: string, what: string) => `/tvs/${encodeURIComponent(deviceId)}/${what}`;
 
   return {
+    async pair() {
+      await call("POST", "/tvs", { ms: PAIR_MS });
+    },
     async listFrames() {
-      const tvs = await call<TvAnswer[]>("GET", "/tvs");
+      const tvs = await call("GET", "/tvs");
+      // There is at least one, or it couldn't have been set up.
+      if (!Array.isArray(tvs) || tvs.length === 0 || !tvs.every(isTv)) throw noAnswer();
       return tvs.map(({ device_id, device }) => ({
         device_id,
         name: textOf(device.name) ?? "Samsung The Frame",
@@ -131,10 +178,9 @@ function connect(open: OpenCredentials, fetch: typeof globalThis.fetch): Connect
       }));
     },
     async status(deviceId) {
-      const { online, content_id, extra } = await call<TvStatusAnswer>(
-        "GET",
-        path(deviceId, "status"),
-      );
+      const answer = await call("GET", path(deviceId, "status"));
+      if (!isStatus(answer)) throw noAnswer();
+      const { online, content_id, extra } = answer;
       return {
         online,
         battery: null,
@@ -146,12 +192,19 @@ function connect(open: OpenCredentials, fetch: typeof globalThis.fetch): Connect
       };
     },
     async send(deviceId, { kind, value }, extra) {
-      // A TV can't open a link, so the home side downloads what is behind it.
-      const picture = kind === "url" ? { image_url: value } : { image_base64: value };
-      await call("POST", path(deviceId, "picture"), { ...picture, extra });
+      if (kind !== "base64") {
+        throw new BackendError("permanent", "A TV can't open links. Send the file itself.", {
+          reason: "refused",
+        });
+      }
+      const body = { image_base64: value, extra };
+      const answer = await call("POST", path(deviceId, "picture"), { body });
+      if (!isObject(answer)) throw noAnswer();
     },
     async command() {
-      throw new BackendError("permanent", "The relay sends a TV nothing but pictures.");
+      throw new BackendError("permanent", "The relay sends a TV nothing but pictures.", {
+        reason: "refused",
+      });
     },
   };
 }

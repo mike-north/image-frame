@@ -7,6 +7,7 @@ import {
   type MakerFields,
 } from "./backends/backend.ts";
 import { CallLimit, CallLimitError, LimitedConnection } from "./calls.ts";
+import { download } from "./download.ts";
 import { RelayError } from "./errors.ts";
 import { fenced } from "./fence.ts";
 import type { Host, Sql } from "./host.ts";
@@ -331,6 +332,7 @@ export class Relay {
     const connection = this.#connect(backend, sealed);
     let devices: Awaited<ReturnType<Connection["listFrames"]>>;
     try {
+      await connection.pair();
       devices = await connection.listFrames();
     } catch (error) {
       const known = error instanceof BackendError || error instanceof CallLimitError;
@@ -468,7 +470,23 @@ export class Relay {
       limit: traits.callsPerDay,
       frames: () => this.queue.countFrames(id),
     });
-    return new LimitedConnection(connection, traits, calls);
+    return new LimitedConnection(this.#withLinks(backend, connection), traits, calls);
+  }
+
+  /** For a maker that takes files alone, downloads what is behind a link when it is sent. */
+  #withLinks({ takes, traits }: Backend, connection: Connection): Connection {
+    const { openLink } = this.#host;
+    if (takes.includes("url") || !openLink) return connection;
+    return {
+      ...connection,
+      send: async (deviceId, image, extra) => {
+        const file =
+          image.kind === "url"
+            ? await download(image.value, openLink, { maxBytes: traits.maxFileBytes })
+            : image;
+        await connection.send(deviceId, file, extra);
+      },
+    };
   }
 
   async #readList(backend: string, connection: LimitedConnection): Promise<void> {

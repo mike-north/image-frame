@@ -1,19 +1,27 @@
-import type { BackendFailure } from "../../backends/backend.ts";
+import {
+  BACKEND_REASONS,
+  type BackendFailure,
+  type BackendReason,
+} from "../../backends/backend.ts";
 
 /** Its message is for people, so it holds no address and no token. */
 export class TvError extends Error {
   override readonly name = "TvError";
-  readonly failure: BackendFailure;
+  readonly reason: BackendReason;
   /** The TV's own number for the problem, if it gave one. */
   readonly tvCode: number | null;
   constructor(
-    failure: BackendFailure,
+    reason: BackendReason,
     message: string,
     details: { code?: number; cause?: unknown } = {},
   ) {
     super(message, { cause: details.cause });
-    this.failure = failure;
+    this.reason = reason;
     this.tvCode = details.code ?? null;
+  }
+
+  get failure(): BackendFailure {
+    return BACKEND_REASONS[this.reason];
   }
 }
 
@@ -21,7 +29,7 @@ export class TvError extends Error {
 export class NotAllowedError extends TvError {
   constructor() {
     super(
-      "retry",
+      "not_authorized",
       "The TV doesn't let the relay in. Connect it again with a new setup link, and choose Allow on the TV.",
     );
   }
@@ -30,7 +38,7 @@ export class NotAllowedError extends TvError {
 export class UnreachableError extends TvError {
   constructor(cause?: unknown) {
     super(
-      "retry",
+      "offline",
       "The TV can't be reached. It may be off, or it may have a new address at home.",
       { cause },
     );

@@ -27,11 +27,11 @@ One code base runs on Cloudflare and in Node. Everything in `src/` is shared, ex
   a Worker on Cloudflare's free plan gets only 10 ms of processor time a request.
 - `src/node/` is for Node: a SQLite file that one process at a time can use, and a timer.
   `openRelay` in `src/node/open.ts` puts them together.
-
 - `src/node/samsung/` talks to Samsung TVs at home. The adapter in `src/backends/samsung/` is like any
   other, but calls an address that exists nowhere, and `home.ts` answers it. `channel.ts` holds the only
-  list of what a TV is ever asked. `download.ts` is the only code that opens a sender's link, so a change
-  to it needs a review of its own.
+  list of what a TV is ever asked.
+- `src/download.ts` with `src/node/links.ts` is the only code that opens a sender's link, so a change to
+  either needs a review of its own.
 
 What they share:
 

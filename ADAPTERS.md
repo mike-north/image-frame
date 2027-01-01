@@ -78,14 +78,22 @@ short one in `restMs`. On Cloudflare, keep `maxFileBytes` under 1.4 MB, because 
 
 ## When a maker takes files alone
 
-Apps mostly send links. Where `takes` has no `"url"`, the relay itself has to download the picture and give the
-adapter the file. That isn't part of an adapter. Until the relay does it, such an adapter refuses links.
+Apps mostly send links. Where `takes` has no `"url"`, the relay downloads the picture itself when it is sent,
+and gives the adapter the file. That isn't part of an adapter, which still refuses links.
 
-The download may open only https links to public addresses. In Node, the relay checks the address that it
-connected to. On Cloudflare it can't see that address, so there the check is Cloudflare's:
+`src/download.ts` has the rules that are the same everywhere. How a link is opened belongs to the host, as
+`openLink`, because each has to keep it away from private addresses in its own way. In Node,
+`src/node/links.ts` checks the address that it connected to. On Cloudflare there is none yet, and links are
+refused there. A Worker can't see that address, so the check would be Cloudflare's:
 [its documentation](https://developers.cloudflare.com/workers/runtime-apis/fetch/#outbound-fetch-ip-protections)
 says that `fetch` refuses private, loopback and link-local addresses. Nobody has tried that for this relay, so
 test it on a deployed one before adding a maker there that takes files alone.
+
+## Frames that ask their owner
+
+Some frames ask whether to let the relay in. An adapter for those has `pair`, which the relay calls only while
+the owner fills in the setup page. Nothing else may make a frame ask, because another device could then take
+its place.
 
 ## Testing one
 

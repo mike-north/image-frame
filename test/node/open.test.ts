@@ -65,7 +65,8 @@ const picture = { frame_id: "hall", image_url: "https://art.example/a.png" };
 
 it("sends a picture once the frame has rested, without being asked again", async () => {
   const { fake, open } = setting();
-  const opened = open({ whileWaiting: "Keep the app open." });
+  const mayConnect = vi.fn(() => false);
+  const opened = open({ whileWaiting: "Keep the app open.", links: { mayConnect } });
   await connect(opened, fake);
   await pass(10_000);
   const task = await opened.relay.send(picture);
@@ -74,6 +75,8 @@ it("sends a picture once the frame has rested, without being asked again", async
   await pass(9 * MINUTE);
   expect(opened.relay.queue.task(task.task_id)).toMatchObject({ state: "probably_showing" });
   expect(fake.uploads.map(({ image }) => image)).toEqual([picture.image_url]);
+  // S8: this maker opens links itself.
+  expect(mayConnect).not.toHaveBeenCalled();
   await opened.close();
 });
 

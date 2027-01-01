@@ -41,6 +41,11 @@ export type Credentials = Readonly<Record<string, string>>;
 export type OpenCredentials = () => Promise<Credentials>;
 
 export interface Connection {
+  /**
+   * Only for frames that ask their owner whether to let the relay in. Called before `listFrames` while the
+   * owner fills in the setup page, and at no other time. Rejects with a BackendError.
+   */
+  pair?(): Promise<void>;
   /** Only picture frames, whatever else the account holds. Rejects with a BackendError. */
   listFrames(): Promise<Device[]>;
   /** Rejects with a BackendError. */

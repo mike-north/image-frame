@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
+import { get } from "node:http";
 import { BlockList, isIPv4 } from "node:net";
 import type { MakerFields } from "../../backends/backend.ts";
 import {
   ADDRESSES_HEADER,
   SAMSUNG_ORIGIN,
-  SAMSUNG_TRAITS,
   type TvAnswer,
   type TvProblem,
   type TvStatusAnswer,
@@ -18,7 +18,6 @@ import {
   type TvPlace,
   type TvTimes,
 } from "./channel.ts";
-import { type DownloadOptions, download } from "./download.ts";
 import { NotAllowedError, TvError, UnreachableError } from "./errors.ts";
 
 /** Keeps what a TV gives out when the owner chooses Allow. It is a credential, so it is kept sealed. */
@@ -33,7 +32,6 @@ export interface SamsungOptions {
   /** Only for tests, whose made-up TVs are on this computer. */
   ports?: { info: number; channel: number };
   isAtHome?: (address: string) => boolean;
-  links?: Omit<DownloadOptions, "maxBytes">;
 }
 
 /** From this model year on, a TV says it is on standby while it shows art. */
@@ -63,12 +61,11 @@ export class SamsungHome {
   readonly #times: TvTimes;
   readonly #ports: { info: number; channel: number };
   readonly #isAtHome: (address: string) => boolean;
-  readonly #links: DownloadOptions;
   /** Where each TV was found last. */
   readonly #addresses = new Map<string, string>();
   /** What was selected when a TV last answered, for while it is off. */
   readonly #selected = new Map<string, string>();
-  /** The last file each TV stored, so that a second try doesn't store it twice. */
+  /** A file that a TV stored and hasn't shown yet, so that a second try doesn't store it twice. */
   readonly #stored = new Map<string, { file: string; contentId: string }>();
   /** One conversation with a TV at a time. */
   readonly #turns = new Map<string, Promise<unknown>>();
@@ -78,7 +75,6 @@ export class SamsungHome {
     this.#times = { ...TV_TIMES, ...options.times };
     this.#ports = options.ports ?? { info: 8001, channel: 8002 };
     this.#isAtHome = options.isAtHome ?? isPrivate;
-    this.#links = { ...options.links, maxBytes: SAMSUNG_TRAITS.maxFileBytes };
   }
 
   /** A `fetch` that answers for the TVs, and leaves everything else to `next`. */
@@ -90,26 +86,34 @@ export class SamsungHome {
   }
 
   async #answer(request: Request): Promise<Response> {
+    const { signal } = request;
+    const gone = new Promise<never>((_, reject) => {
+      signal.addEventListener("abort", () => reject(tookTooLong()), { once: true });
+    });
     try {
-      const [, , id = "", what = ""] = new URL(request.url).pathname.split("/");
-      const addresses = this.#addressesIn(request);
-      if (id === "") return Response.json(await this.#list(addresses));
-      const device = decodeURIComponent(id);
-      const answer = await this.#inTurn(device, async () => {
-        if (what === "status") return this.#status(device, addresses);
-        const { extra, ...picture } = parseObject(await request.text());
-        await this.#show(device, addresses, picture, parseObject(extra));
-        return {};
-      });
-      return Response.json(answer);
+      return Response.json(await Promise.race([this.#do(request), gone]));
     } catch (error) {
-      const problem: TvProblem =
-        error instanceof TvError
-          ? { failure: error.failure, message: error.message }
-          : { failure: "unknown", message: "Something went wrong while talking to the TV." };
       if (!(error instanceof TvError)) console.warn("A TV could not be used.", String(error));
-      return Response.json(problem, { status: 502 });
+      const { reason, message } =
+        error instanceof TvError
+          ? error
+          : new TvError("no_answer", "Something went wrong while talking to the TV.");
+      return Response.json({ reason, message } satisfies TvProblem, { status: 502 });
     }
+  }
+
+  async #do(request: Request): Promise<unknown> {
+    const [, , id = "", what = ""] = new URL(request.url).pathname.split("/");
+    const addresses = this.#addressesIn(request);
+    if (id === "") return request.method === "POST" ? this.#pair(addresses) : this.#list(addresses);
+    const device = decodeURIComponent(id);
+    return this.#inTurn(device, async () => {
+      if (what === "status") return this.#status(device, addresses);
+      const { image_base64, extra } = parseObject(await request.text());
+      const file = Buffer.from(String(image_base64).replace(/^data:[^,]*,/, ""), "base64");
+      await this.#show(device, addresses, file, parseObject(extra), request.signal);
+      return {};
+    });
   }
 
   #addressesIn(request: Request): string[] {
@@ -118,11 +122,26 @@ export class SamsungHome {
       .filter((address) => address !== "");
     if (addresses.length === 0 || !addresses.every((address) => this.#isAtHome(address))) {
       throw new TvError(
-        "permanent",
+        "refused",
         "That isn't an address on a home network. A TV's address looks like 192.168.1.20.",
       );
     }
     return [...new Set(addresses)];
+  }
+
+  /**
+   * Lets the TVs ask the owner, who is filling in the setup page. Nothing else may make a TV ask: another
+   * device at its address could take its place, and the question would come up while someone watches.
+   */
+  async #pair(addresses: string[]): Promise<object> {
+    const done = await Promise.allSettled(
+      addresses.map(async (address) => {
+        const tv = await this.#describe(address);
+        await this.#inTurn(tv.id, () => this.#makeSureOfAccess(tv));
+      }),
+    );
+    for (const each of done) if (each.status === "rejected") throw each.reason;
+    return {};
   }
 
   /**
@@ -132,9 +151,9 @@ export class SamsungHome {
   async #list(addresses: string[]): Promise<TvAnswer[]> {
     const tvs: TvAnswer[] = [];
     for (const address of addresses) {
-      const tv = await this.#describe(address);
-      await this.#inTurn(tv.id, () => this.#makeSureOfAccess(tv));
-      tvs.push({ device_id: tv.id, device: tv.device });
+      const { id, device } = await this.#describe(address);
+      if (!(await this.#access(id))) throw new NotAllowedError();
+      tvs.push({ device_id: id, device });
     }
     return tvs;
   }
@@ -143,19 +162,15 @@ export class SamsungHome {
   async #describe(address: string): Promise<Tv> {
     let device: MakerFields;
     try {
-      const response = await fetch(`http://${address}:${this.#ports.info}/api/v2/`, {
-        redirect: "error",
-        // A connection kept from before would fail after the TV was off.
-        headers: { Connection: "close" },
-        signal: AbortSignal.timeout(this.#times.connectMs),
-      });
-      device = parseObject(parseObject(await response.text()).device);
+      device = parseObject(
+        parseObject(await read(address, this.#ports.info, this.#times.connectMs)).device,
+      );
     } catch (cause) {
       throw new UnreachableError(cause);
     }
     const id = device.duid;
     if (String(device.FrameTVSupport) !== "true" || typeof id !== "string" || id === "") {
-      throw new TvError("permanent", "What answers at that address isn't a Samsung Frame TV.");
+      throw new TvError("frame_unknown", "What answers at that address isn't a Samsung Frame TV.");
     }
     this.#addresses.set(id, address);
     return {
@@ -236,7 +251,11 @@ export class SamsungHome {
         await art.need("get_current_artwork");
       const content_id = String(current.content_id ?? "");
       this.#selected.set(tv.id, content_id);
-      return { online: !isAsleep(tv, mode), content_id, extra: { ...current, art_mode: mode } };
+      return {
+        online: mode === "on" && !isAsleep(tv, mode),
+        content_id,
+        extra: { ...current, art_mode: mode },
+      };
     } finally {
       art.close();
     }
@@ -245,36 +264,42 @@ export class SamsungHome {
   async #show(
     id: string,
     addresses: string[],
-    picture: PictureGiven,
+    bytes: Buffer,
     extra: MakerFields,
+    signal: AbortSignal,
   ): Promise<void> {
+    // A try that was given up must not change the TV later.
+    const mustNotBeLate = () => {
+      if (signal.aborted) throw tookTooLong();
+    };
+    const type = typeOf(bytes);
     const tv = await this.#find(id, addresses);
     const art = await this.#openArt(tv);
     try {
       await mustShowArt(tv, art);
-      const bytes = await this.#bytesOf(picture);
-      const type = typeOf(bytes);
       const file = createHash("sha256").update(JSON.stringify(extra)).update(bytes).digest("hex");
       const stored = this.#stored.get(id);
-      if (stored?.file === file && (await select(art, stored.contentId))) return;
+      mustNotBeLate();
+      if (stored?.file === file) {
+        const found = await select(art, stored.contentId);
+        // Used once: the same picture sent again later is a new one, and the TV has to say so.
+        this.#stored.delete(id);
+        if (found) return;
+      }
 
       const contentId = await art.upload(bytes, type, extra);
       this.#stored.set(id, { file, contentId });
       // Storing takes a while, and someone may have begun to watch.
       await mustShowArt(tv, art);
-      if (!(await select(art, contentId))) {
-        throw new TvError("unknown", "The TV stored the picture, and then didn't find it.");
+      mustNotBeLate();
+      const found = await select(art, contentId);
+      this.#stored.delete(id);
+      if (!found) {
+        throw new TvError("no_answer", "The TV stored the picture, and then didn't find it.");
       }
     } finally {
       art.close();
     }
-  }
-
-  /** The file exactly as it was given, or exactly as it is behind the link. */
-  async #bytesOf({ image_url, image_base64 }: PictureGiven): Promise<Buffer> {
-    return typeof image_url === "string"
-      ? download(image_url, this.#links)
-      : Buffer.from(String(image_base64).replace(/^data:[^,]*,/, ""), "base64");
   }
 
   #place({ address }: Tv): TvPlace {
@@ -288,18 +313,40 @@ export class SamsungHome {
   }
 }
 
-/** One of the two. */
-interface PictureGiven {
-  image_url?: unknown;
-  image_base64?: unknown;
+const MAX_DESCRIPTION_BYTES = 100_000;
+
+/** Straight to the TV, past any proxy, and no more than a TV would say. */
+async function read(address: string, port: number, ms: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const asked = get(
+      // A connection kept from before would fail after the TV was off.
+      { host: address, port, path: "/api/v2/", agent: false, signal: AbortSignal.timeout(ms) },
+      (response) => {
+        let text = "";
+        response.setEncoding("utf8");
+        response.on("data", (part: string) => {
+          text += part;
+          if (text.length > MAX_DESCRIPTION_BYTES) {
+            response.destroy(new Error("The answer is too long."));
+          }
+        });
+        response.on("error", reject);
+        response.on("end", () => resolve(text));
+      },
+    );
+    asked.on("error", reject);
+  });
 }
+
+const tookTooLong = () =>
+  new TvError("no_answer", "The TV took too long, so it isn't known what it did.");
 
 const PNG_START = Buffer.from("89504e470d0a1a0a", "hex");
 
 function typeOf(file: Buffer): "jpg" | "png" {
   if (file.subarray(0, 3).equals(Buffer.from("ffd8ff", "hex"))) return "jpg";
   if (file.subarray(0, 8).equals(PNG_START)) return "png";
-  throw new TvError("permanent", "That isn't a JPEG or PNG file. The relay never converts one.");
+  throw new TvError("bad_picture", "That isn't a JPEG or PNG file. The relay never converts one.");
 }
 
 const secretName = (id: string) => `samsung ${id}`;
@@ -313,8 +360,8 @@ const isAsleep = ({ standby, year }: Tv, mode: "on" | "off") =>
 /** Never wakes a TV, and never takes the screen from someone who is watching. */
 async function mustShowArt(tv: Tv, art: ArtChannel): Promise<void> {
   const mode = await artMode(art);
-  if (isAsleep(tv, mode)) throw new TvError("retry", "The TV is off.");
-  if (mode === "off") throw new TvError("retry", "The TV isn't in Art Mode.");
+  if (isAsleep(tv, mode)) throw new TvError("offline", "The TV is off.");
+  if (mode === "off") throw new TvError("offline", "The TV isn't in Art Mode.");
 }
 
 /** False if the TV no longer has the picture. Some TVs don't answer, and then the status tells. */
@@ -338,7 +385,7 @@ async function checkVersion(art: ArtChannel): Promise<void> {
     })) ?? (await art.need("get_api_version"));
   if (Number.parseInt(String(answer.version), 10) >= 2) return;
   throw new TvError(
-    "permanent",
+    "refused",
     "This TV is too old for the relay. It works with Frame TVs from 2021 or later.",
   );
 }

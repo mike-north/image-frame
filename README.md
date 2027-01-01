@@ -110,8 +110,8 @@ router, so that it stays the same.
 - **Pictures stay on the TV,** under My Photos, because the relay never deletes. Delete old ones there now
   and then.
 - **A link is opened by the relay,** because a TV can't. It downloads the picture when it is sent, and
-  passes the file on unchanged. The link must lead to a public https address with IPv4. Redirects are
-  followed at most three times, and a file may have up to 20 MB.
+  passes the file on unchanged. The link must start with https, name no port, and lead to a public
+  IPv4 address on the internet. Redirects are followed at most three times, and a file may have up to 20 MB.
 - **No mat is put around a picture.** To ask for one, put the TV's own name for it in `maker_fields`, such
   as `{ "matte_id": "shadowbox_polar" }`.
 - **A slideshow on the TV** replaces the picture when its time comes. Turn it off to keep a picture.

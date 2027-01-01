@@ -5,6 +5,7 @@ import type { Sql, Vault } from "../host.ts";
 import { Relay } from "../relay.ts";
 import type { Upgrade } from "../version.ts";
 import { openDatabase } from "./database.ts";
+import { type LinkOptions, openLinks } from "./links.ts";
 import { SamsungHome, type SamsungOptions } from "./samsung/home.ts";
 
 /** The clock is read at least this often, because a timer stands still while a computer sleeps. */
@@ -27,8 +28,9 @@ export interface OpenOptions {
   fetch?: typeof fetch;
   vault?: Vault;
   whileWaiting?: string;
-  /** Only for tests, whose made-up TVs are on this computer. */
+  /** Only for tests, whose made-up TVs and servers are on this computer. */
   samsungTvs?: Omit<SamsungOptions, "secrets">;
+  links?: LinkOptions;
 }
 
 export interface OpenRelay {
@@ -54,6 +56,7 @@ export function openRelay({
   vault,
   whileWaiting,
   samsungTvs,
+  links,
 }: OpenOptions): OpenRelay {
   const { sql, store, close } = openDatabase(folder);
   const working = new Set<Promise<unknown>>();
@@ -115,6 +118,7 @@ export function openRelay({
       set: (name, value) => relay.secrets.set(name, value),
     },
   });
+  const toMakers = home.over(fetch);
   const open = (): Relay =>
     new Relay({
       sql,
@@ -129,6 +133,7 @@ export function openRelay({
         store();
         return toMakers(input, init);
       },
+      openLink: openLinks(links),
       upgrade,
       ...(vault && { vault }),
       ...(whileWaiting && { whileWaiting }),
