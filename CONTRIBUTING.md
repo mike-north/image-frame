@@ -69,7 +69,7 @@ It can't stop a relay whose code someone has changed, and it says nothing about 
 - To release, run `pnpm changeset version` and merge the result. The Release workflow then makes the
   tag and the GitHub release, with the `relay.js` that `pnpm build` makes. That file ends with the licenses
   of the packages in it, and the build stops if one of them has no license. Some
-  packages bring the code of others along: the licenses of those are in `scripts/licenses`.
+  packages bring the code of others along: the licenses of those, and of the fonts, are in `scripts/licenses`.
 
 ### No 1.0
 
