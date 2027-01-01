@@ -92,7 +92,7 @@ export function compare(
   };
 }
 
-const NO_FIX = "No fixed version is out yet, so try again later.";
+export const NO_FIX = "No fixed version is out yet, so try again later.";
 /** Whether a newer version is out that wasn't stopped itself. */
 const canUpgrade = (latest: Latest, own: string) =>
   !latest.stopped.includes(latest.version) && isOlder(own, latest.version);

@@ -389,6 +389,9 @@ describe("the health check", () => {
     await lookAgain();
     await runDurableObjectAlarm(relay());
     expect(await call("list_frames")).toContain("No fixed version is out yet");
+    const ownerPage = await (await SELF.fetch(`${ORIGIN}/owner`)).text();
+    expect(ownerPage).toContain("No fixed version is out yet");
+    expect(ownerPage).not.toContain(UPGRADE_URL);
 
     // When the look-up fails, what was heard last still counts.
     latest = null;
