@@ -422,6 +422,17 @@ describe("the health check", () => {
     expect(about("0.4.0", ["0.5.0"])).toBeNull();
     expect(about("0.4.0", ["0.5.0"], "0.4.5")).toContain("No fixed version");
     expect(about("0.5.0", ["0.5.0"])).toContain("No fixed version");
+
+    // The health check agrees, so that no app sends the owner to a version that was stopped.
+    const health = (stopped: string[]) =>
+      compare(
+        { version: "0.5.0", oldest_good: "0.1.0", stopped, leaked: [] },
+        INSTALL_PAGE,
+        "0.4.0",
+      );
+    expect(health([])).toMatchObject({ latest_version: "0.5.0", upgrade_url: UPGRADE_URL });
+    expect(health(["0.4.0"])).toMatchObject({ upgrade_url: UPGRADE_URL });
+    expect(health(["0.5.0"])).toEqual({ version: "0.4.0", latest_version: "0.5.0" });
   });
 
   it("answers 503 without a passphrase", async () => {
