@@ -466,11 +466,13 @@ export class FrameQueue {
       if (online === false) throw new BackendError("retry", "The frame is offline.");
       // From here to the call nothing else can run, so two commands can't both find it rested.
       this.#mustBeRested(frameId);
-      const { rested_from = null } =
-        this.#rows<Pick<FrameRow, "rested_from">>(
+      // As it is stored, because it is put back or compared below.
+      const restedFrom = () =>
+        this.#rows<{ rested_from: number | null }>(
           "SELECT rested_from FROM frames WHERE frame_id = ?",
           frameId,
-        )[0] ?? {};
+        )[0]?.rested_from ?? null;
+      const rested_from = restedFrom();
       const sentAt = this.#clock.now();
       this.#setFrame(frameId, { rested_from: sentAt });
       this.#lastLook.delete(frameId);
@@ -479,7 +481,7 @@ export class FrameQueue {
       } catch (error) {
         const nothingDone = !(error instanceof BackendError) || error.failure !== "unknown";
         // A look in the meantime may have shown a change, and then the frame rests from that.
-        if (nothingDone && this.#known(frameId).rested_from === sentAt) {
+        if (nothingDone && restedFrom() === sentAt) {
           this.#setFrame(frameId, { rested_from });
           // A picture given in the meantime doesn't have to wait for that rest.
           this.#options.wake();

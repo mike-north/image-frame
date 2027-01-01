@@ -1009,6 +1009,17 @@ export function queueCases(withSql: WithSql): void {
       expect(t.state(retried)).toBe("probably_showing");
     });
 
+    test("doesn't make a picture wait after a refused command", async (t) => {
+      await t.pass(10 * MINUTE);
+      // The clock goes back while each call is under way.
+      t.behaveSlowly(-2 * MINUTE);
+      await expect(t.queue.command("one", "nonsense", "default")).rejects.toThrow(/not supported/);
+      t.behaveSlowly(0);
+      const id = t.send("A");
+      await t.pass(5 * SECOND);
+      expect(t.state(id)).toBe("sent");
+    });
+
     test("S6, S11: is nothing to go by once it is put right again", async (t) => {
       const jump = async (ms: number) => {
         t.clock.time -= ms;
