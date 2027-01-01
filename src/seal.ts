@@ -40,8 +40,10 @@ export async function open(keys: KeyPair, backend: string, sealed: string): Prom
       "deriveBits",
     ]),
   ]);
-  // The types call the field "$public", but the runtime follows the standard.
-  const algorithm = { name: "ECDH", public: theirs } as unknown as SubtleCryptoDeriveKeyAlgorithm;
+  // Cloudflare's types call the field "$public", but every runtime follows the standard.
+  const algorithm = { name: "ECDH", public: theirs } as unknown as Parameters<
+    typeof crypto.subtle.deriveBits
+  >[0];
   const shared = await crypto.subtle.importKey(
     "raw",
     await crypto.subtle.deriveBits(algorithm, ours, 256),

@@ -1,3 +1,5 @@
+import type { Sql } from "./host.ts";
+
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS key_pair (
     id INTEGER PRIMARY KEY CHECK (id = 1), public_key TEXT NOT NULL, private_key TEXT NOT NULL
@@ -62,6 +64,8 @@ const SCHEMA = `
     id INTEGER PRIMARY KEY CHECK (id = 1), asked_at INTEGER NOT NULL, answer TEXT
   ) STRICT;
   CREATE TABLE IF NOT EXISTS tries (name TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
+  CREATE INDEX IF NOT EXISTS tries_by_name ON tries (name, at);
+  CREATE INDEX IF NOT EXISTS tries_by_time ON tries (at);
 `;
 
 /** Columns that a relay set up with an older version doesn't have yet. Only ever add to this list. */
@@ -73,7 +77,7 @@ const ADDED = [
 ] as const;
 
 /** Makes the tables, or brings those of an older version up to date without touching what they hold. */
-export function setUpTables(sql: SqlStorage): void {
+export function setUpTables(sql: Sql): void {
   sql.exec(SCHEMA);
   for (const [table, column] of ADDED) {
     const names = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray();
