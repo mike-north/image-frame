@@ -44,10 +44,21 @@ async function connect({ relay }: ReturnType<typeof openRelay>, fake: FakeSwitch
 async function pass(ms: number, until = () => false) {
   for (let left = ms; left > 0 && !until(); left -= 5000) {
     await vi.advanceTimersByTimeAsync(Math.min(left, 5000));
-    await new Promise((resolve) => setImmediate(resolve));
-    await crypto.subtle.digest("SHA-256", new Uint8Array(1));
-    await new Promise((resolve) => setImmediate(resolve));
+    for (let count = 0; count < 5; count++) {
+      await crypto.subtle.digest("SHA-256", new Uint8Array(1));
+      await new Promise((resolve) => setImmediate(resolve));
+    }
   }
+}
+
+/** Opens the folder in a process of its own, runs the script, and ends without closing anything. */
+function crash(folder: string, script: string) {
+  const path = JSON.stringify(new URL("../../src/node/database.ts", import.meta.url).href);
+  const code = `import { openDatabase } from ${path};
+    const { sql } = openDatabase(process.argv[1]); ${script}; process.kill(process.pid, "SIGKILL");`;
+  return spawnSync(process.execPath, ["--input-type=module", "-e", code, folder], {
+    encoding: "utf8",
+  });
 }
 
 const picture = { frame_id: "hall", image_url: "https://art.example/a.png" };
@@ -83,30 +94,86 @@ it("S15: keeps the connection and a waiting picture while it doesn't run", async
 });
 
 it.each([
-  ["changed", "normal", /has changed since, probably to this picture/],
-  ["didn't change", "ignored", /hasn't changed since/],
+  ["changed", "a stop", "normal", /has changed since, probably to this picture/],
+  ["didn't change", "a stop", "ignored", /hasn't changed since/],
+  ["changed", "sleep", "normal", /has changed since, probably to this picture/],
+  ["didn't change", "sleep", "ignored", /hasn't changed since/],
 ] as const)(
-  "S12: claims nothing, and sends nothing again, when the frame %s long ago",
-  async (_, behavior, message) => {
+  "S12: claims nothing, and sends nothing again, when the frame %s during %s",
+  async (_, pause, behavior, message) => {
     const { fake, open } = setting();
     fake.nextUploads.push(behavior);
-    const first = open();
-    await connect(first, fake);
+    let opened = open();
+    await connect(opened, fake);
     await pass(10_000);
-    const { task_id } = await first.relay.send(picture);
-    await pass(10 * MINUTE, () => first.relay.queue.task(task_id).state === "sent");
-    await first.close();
+    const { task_id } = await opened.relay.send(picture);
+    await pass(10 * MINUTE, () => opened.relay.queue.task(task_id).state === "sent");
+    if (pause === "a stop") await opened.close();
     vi.setSystemTime(Date.now() + 24 * 60 * MINUTE);
-
-    const second = open();
+    if (pause === "a stop") opened = open();
     await pass(30 * MINUTE);
-    const task = second.relay.queue.task(task_id);
+    const task = opened.relay.queue.task(task_id);
     expect(task).toMatchObject({ state: "unconfirmed", message: expect.stringMatching(message) });
-    expect(second.relay.queue.frame("hall").last_changed_by).toBeNull();
+    expect(opened.relay.queue.frame("hall").last_changed_by).toBeNull();
     expect(fake.uploads).toHaveLength(1);
-    await second.close();
+    await opened.close();
   },
 );
+
+it("tries a picture for a whole hour again after a stop", async () => {
+  const { fake, open } = setting();
+  let online = true;
+  const flaky: typeof fetch = async (input, init) => {
+    if (!online) throw new TypeError("fetch failed");
+    return fake.fetch(input, init);
+  };
+  const first = open({ fetch: flaky });
+  await connect(first, fake);
+  await pass(10_000);
+  const { task_id } = await first.relay.send(picture);
+  online = false;
+  await pass(10 * MINUTE);
+  expect(first.relay.queue.task(task_id).message).toContain("could not be reached");
+  await first.close();
+  vi.setSystemTime(Date.now() + 10 * 60 * MINUTE);
+
+  const second = open({ fetch: flaky });
+  await pass(5 * MINUTE);
+  expect(second.relay.queue.task(task_id)).toMatchObject({ state: "waiting" });
+  online = true;
+  await pass(10 * MINUTE);
+  expect(second.relay.queue.task(task_id)).toMatchObject({ state: "probably_showing" });
+  await second.close();
+});
+
+it("S11: sends nothing once its data can't be stored, and doesn't spin", async () => {
+  const { fake, open } = setting();
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const opened = open();
+  await connect(opened, fake);
+  await pass(10_000);
+  await opened.relay.send(picture);
+  await pass(5000);
+  // From here on, every write fails, as on a full disk.
+  expect(() => opened.sql.exec("PRAGMA query_only = 1")).toThrow();
+  const before = fake.requestCount;
+  await pass(60 * MINUTE);
+  expect(fake.uploads).toEqual([]);
+  expect(fake.requestCount).toBe(before);
+  expect(errors.mock.calls.length + warnings.mock.calls.length).toBeLessThan(100);
+  await opened.close();
+});
+
+it("S10: stores what belongs together at once, so a crash leaves no half of it", async () => {
+  const folder = tempFolder();
+  const write = (name: string) =>
+    `sql.exec("CREATE TABLE IF NOT EXISTS notes (name TEXT)"); sql.exec("INSERT INTO notes VALUES ('${name}')");`;
+  crash(folder, `${write("stored")} await null; ${write("half")}`);
+  const { sql, close } = openDatabase(folder);
+  expect(sql.exec("SELECT name FROM notes").toArray()).toMatchObject([{ name: "stored" }]);
+  close();
+});
 
 it("S4: leaves the private key to a vault when there is one", async () => {
   const { fake, open } = setting();
@@ -143,12 +210,10 @@ it("S7: lets only one process use a folder, until that process ends", async () =
   const folder = tempFolder();
   const first = openDatabase(folder);
   expect(() => openDatabase(folder)).toThrow(FolderInUseError);
+  // The refused try must not have freed it for another process.
+  expect(crash(folder, "").stderr).toContain("FolderInUseError");
   first.close();
-  // Ended without closing, as in a crash.
-  const script = `import { openDatabase } from ${JSON.stringify(new URL("../../src/node/database.ts", import.meta.url).href)};
-    openDatabase(process.argv[1]); process.kill(process.pid, "SIGKILL");`;
-  const { signal } = spawnSync(process.execPath, ["--input-type=module", "-e", script, folder]);
-  expect(signal).toBe("SIGKILL");
+  expect(crash(folder, "").signal).toBe("SIGKILL");
   openDatabase(folder).close();
 });
 

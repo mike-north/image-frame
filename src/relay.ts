@@ -309,6 +309,15 @@ export class Relay {
     }
     let credentials: Credentials;
     try {
+      await this.#openKeyPair();
+    } catch (error) {
+      console.error("The relay's own key could not be read.", String(error));
+      return {
+        ok: false,
+        message: "The relay can't get at its own key, so it can't open this. Try again.",
+      };
+    }
+    try {
       credentials = await this.#open(backendId, sealed);
     } catch {
       return {
@@ -403,24 +412,28 @@ export class Relay {
           "SELECT public_key AS publicKey, private_key AS privateKey FROM key_pair",
         )
         .toArray()[0];
+    const known = read();
+    if (known) return known;
+    const { publicKey, privateKey } = await createKeyPair();
+    const stored = (await this.#host.vault?.put(publicKey, privateKey)) ?? privateKey;
+    // Another request may have made one in the meantime. The first one stays.
+    this.#sql.exec(
+      "INSERT OR IGNORE INTO key_pair (id, public_key, private_key) VALUES (1, ?, ?)",
+      publicKey,
+      stored,
+    );
+    return read() ?? { publicKey, privateKey: stored };
+  }
+
+  /** With the private key itself, wherever it is kept. */
+  async #openKeyPair(): Promise<KeyPair> {
+    const { publicKey, privateKey } = await this.#keyPair();
     const { vault } = this.#host;
-    let known = read();
-    if (!known) {
-      const { publicKey, privateKey } = await createKeyPair();
-      // Another request may have made one in the meantime. The first one stays.
-      this.#sql.exec(
-        "INSERT OR IGNORE INTO key_pair (id, public_key, private_key) VALUES (1, ?, ?)",
-        publicKey,
-        vault ? await vault.put(publicKey, privateKey) : privateKey,
-      );
-      known = read() as KeyPair;
-    }
-    if (!vault) return known;
-    return { ...known, privateKey: await vault.get(known.publicKey, known.privateKey) };
+    return { publicKey, privateKey: vault ? await vault.get(publicKey, privateKey) : privateKey };
   }
 
   async #open(backend: string, sealed: string): Promise<Credentials> {
-    return JSON.parse(await open(await this.#keyPair(), backend, sealed)) as Credentials;
+    return JSON.parse(await open(await this.#openKeyPair(), backend, sealed)) as Credentials;
   }
 
   /** The credentials stay sealed here, and are opened for each call. */

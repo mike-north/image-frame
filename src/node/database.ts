@@ -10,18 +10,27 @@ export class FolderInUseError extends Error {
 
 export interface Database {
   sql: Sql;
+  /** Makes sure that everything written so far is stored. Throws if it can't be. */
+  store(): void;
   close(): void;
 }
 
 /**
  * Opens the relay's database in a folder that only its owner can read. It stays locked until it is
  * closed or the process ends in any way, because two relays at once would break the frames' limits.
+ *
+ * Nothing else in this process may open the file, not even to read it: on macOS and Linux, closing it
+ * again would give up the lock.
  */
 export function openDatabase(folder: string): Database {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const path = join(folder, "relay.db");
   // Made here, because SQLite would let others read it. Its journal gets the same permissions.
-  closeSync(openSync(path, "a", 0o600));
+  try {
+    closeSync(openSync(path, "wx", 0o600));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
   chmodSync(path, 0o600);
   const database = new DatabaseSync(path);
   try {
@@ -32,23 +41,86 @@ export function openDatabase(folder: string): Database {
     if ((error as { errcode?: number }).errcode !== SQLITE_BUSY) throw error;
     throw new FolderInUseError(`Another relay is already using ${folder} .`);
   }
-  return { sql: toSql(database), close: () => database.close() };
+  const writes = new Writes(database);
+  return {
+    sql: toSql(database, writes),
+    store: () => writes.store(),
+    close: () => {
+      try {
+        writes.store();
+      } catch (error) {
+        console.error("The last of the relay's data could not be stored.", error);
+      }
+      database.close();
+    },
+  };
 }
 
 const SQLITE_BUSY = 5;
 
+/**
+ * Stores everything that is written without waiting in between together, or none of it, as Cloudflare
+ * does. The relay counts on that: a crash can't leave half of a change behind.
+ */
+class Writes {
+  readonly #database: DatabaseSync;
+  #open = false;
+  #failure: unknown;
+
+  constructor(database: DatabaseSync) {
+    this.#database = database;
+  }
+
+  /** Call it before each write. */
+  begin(): void {
+    this.mustWork();
+    if (this.#open) return;
+    this.#database.exec("BEGIN IMMEDIATE");
+    this.#open = true;
+    queueMicrotask(() => {
+      try {
+        this.store();
+      } catch (error) {
+        console.error("The relay's data could not be stored. Start the relay again.", error);
+      }
+    });
+  }
+
+  store(): void {
+    this.mustWork();
+    if (!this.#open) return;
+    this.#open = false;
+    try {
+      this.#database.exec("COMMIT");
+    } catch (error) {
+      // The relay already went on as if it were stored, so from here on it must not do anything.
+      this.#failure = error;
+      if (this.#database.isTransaction) this.#database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  mustWork(): void {
+    if (this.#failure)
+      throw new Error("The relay's data could not be stored.", { cause: this.#failure });
+  }
+}
+
 /** Makes Node's database look like the one on Cloudflare. */
-function toSql(database: DatabaseSync): Sql {
+function toSql(database: DatabaseSync, writes: Writes): Sql {
   return {
     exec<Row extends SqlRow>(query: string, ...values: unknown[]): SqlRows<Row> {
       // Node runs only the first of several statements when it prepares them.
       if (values.length === 0 && /;\s*\S/.test(query)) {
+        writes.begin();
         database.exec(query);
         return toRows<Row>([], 0);
       }
+      writes.mustWork();
       const statement = database.prepare(query);
       const given = values as SQLInputValue[];
       if (statement.columns().length > 0) return toRows(statement.all(...given) as Row[], 0);
+      writes.begin();
       return toRows<Row>([], Number(statement.run(...given).changes));
     },
   };

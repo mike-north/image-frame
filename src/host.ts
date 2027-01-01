@@ -4,7 +4,10 @@ import type { Upgrade } from "./version.ts";
 export type SqlValue = string | number | null | ArrayBuffer;
 export type SqlRow = Record<string, SqlValue>;
 
-/** A SQLite database: the part of Cloudflare's `SqlStorage` that the relay uses. */
+/**
+ * A SQLite database: the part of Cloudflare's `SqlStorage` that the relay uses. Everything written
+ * without waiting in between is stored together, or none of it.
+ */
 export interface Sql {
   exec<Row extends SqlRow = SqlRow>(query: string, ...values: unknown[]): SqlRows<Row>;
 }
@@ -18,7 +21,7 @@ export interface SqlRows<Row> {
 
 /** Keeps the private key that opens the credentials, where the database isn't safe enough for it. */
 export interface Vault {
-  /** Puts it away, and gives what to store in the database instead. */
+  /** Puts it away under its public key, and gives what to store in the database instead. */
   put(publicKey: string, privateKey: string): Promise<string>;
   /** Takes what `put` gave. */
   get(publicKey: string, stored: string): Promise<string>;
