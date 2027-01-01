@@ -238,6 +238,13 @@ describe("an AI app", () => {
     expect(tools).toEqual(frozenTools);
   });
 
+  it("tells an app what models got wrong: earlier pictures, times and promises", async () => {
+    const told = (await mcpClient()).getInstructions() ?? "";
+    expect(told).toContain("The relay keeps no earlier pictures");
+    expect(told).toContain("Times are in UTC.");
+    expect(told).toContain("Don't promise to check again later");
+  });
+
   it("S12: is never told that a picture is showing", () => {
     expect(TASK_STATES).toContain("probably_showing");
     expect(TASK_STATES).not.toContain("showing");
