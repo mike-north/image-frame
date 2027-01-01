@@ -7,6 +7,7 @@ import {
   type MakerFields,
 } from "./backends/backend.ts";
 import { CallLimit, CallLimitError, LimitedConnection } from "./calls.ts";
+import { type Checkup, MAKER_TROUBLES, type MakerTrouble } from "./checkup.ts";
 import { download } from "./download.ts";
 import { RelayError } from "./errors.ts";
 import { fenced } from "./fence.ts";
@@ -42,6 +43,11 @@ const LATEST_RETRY_MS = 5 * MINUTE;
 const LATEST_RETRY_AT_HOME_MS = 30_000;
 /** How long a request waits for it, where the relay doesn't run all the time. */
 const LATEST_WAIT_MS = 3000;
+/** How exactly it is noted when an app last used the relay, so that not every request writes. */
+const USED_STEP_MS = MINUTE;
+/** In the table of uses. An API key has its id after "key ". */
+const MCP_USE = "mcp";
+const keyUse = (id: string) => `key ${id}`;
 
 export type SendInput = TaskInput & {
   /** One of these two. */
@@ -195,6 +201,46 @@ export class Relay {
     return [...this.#backends.values()].map(({ title }) => title);
   }
 
+  /** What the relay knows about itself, for its owner. It asks no maker anything. */
+  checkup(): Checkup {
+    const now = this.#clock.now();
+    const latest = this.#latest();
+    return {
+      now,
+      version: this.version(),
+      advice: this.upgradeAdvice(),
+      has_problem: notice(latest, this.#host.upgrade) !== null,
+      makers: [...this.#connections].map(([id, { calls }]) => ({
+        id,
+        title: calls.maker,
+        frames: this.queue.countFrames(id),
+        trouble: this.#trouble(id),
+        calls_per_day: calls.limit,
+        calls_free_at: calls.freeAt("start"),
+      })),
+      frames: this.queue.frames().map((frame) => ({
+        name: frame.name,
+        maker: frame.maker,
+        online: frame.online,
+        offline_since: frame.offline_since,
+        offline_is_normal: frame.offline_is_normal,
+        checks_failing_since: frame.checks_failing_since,
+        checked_at: frame.checked_at,
+        battery: frame.battery,
+        needs_update: frame.needs_update,
+        next_send_at: frame.next_send_at,
+        last_changed_at: frame.last_changed_at,
+        task: frame.task && {
+          state: frame.task.state,
+          message: frame.task.message,
+          finished_at: frame.task.finished_at,
+        },
+      })),
+      mcp_used_at: this.#usedAt(MCP_USE),
+      keys: this.apiKeys().map(({ id, name }) => ({ name, used_at: this.#usedAt(keyUse(id)) })),
+    };
+  }
+
   /** How to get the newer version that is out. Null if there is none. */
   upgradeAdvice(): string | null {
     return advice(this.#latest(), this.#host.upgrade);
@@ -282,6 +328,7 @@ export class Relay {
 
   /** MCP requests from an app that the owner signed in. */
   handleMcp(request: Request): Promise<Response> {
+    this.#noteUse(MCP_USE);
     return this.#mcp.fetch(request);
   }
 
@@ -292,7 +339,9 @@ export class Relay {
     const known = this.#sql
       .exec<KeyRow>("SELECT * FROM api_keys WHERE hash = ?", await sha256Hex(key))
       .toArray()[0];
-    return known ? handleApi(this, request, rightsOf(known)) : null;
+    if (!known) return null;
+    this.#noteUse(keyUse(idOf(known)));
+    return handleApi(this, request, rightsOf(known));
   }
 
   // ---- What both MCP and REST offer
@@ -449,6 +498,7 @@ export class Relay {
       sealed,
       this.#clock.now(),
     );
+    this.#sql.exec("DELETE FROM troubles WHERE backend = ?", backendId);
     this.#connections.set(backendId, connection);
     this.queue.sync(backendId, devices);
     this.mustBeStored();
@@ -504,6 +554,7 @@ export class Relay {
       .find((each) => idOf(each) === id);
     if (!row) return null;
     this.#sql.exec("DELETE FROM api_keys WHERE hash = ?", row.hash);
+    this.#sql.exec("DELETE FROM used WHERE what = ?", keyUse(id));
     // It may have made a link, and whoever opens that can replace the maker's credentials.
     if (rightsOf(row) === "everything") this.#sql.exec("DELETE FROM setup_links");
     this.mustBeStored();
@@ -512,6 +563,7 @@ export class Relay {
 
   deleteApiKeys(): number {
     const { rowsWritten } = this.#sql.exec("DELETE FROM api_keys");
+    this.#sql.exec("DELETE FROM used WHERE what <> ?", MCP_USE);
     this.#sql.exec("DELETE FROM setup_links");
     this.mustBeStored();
     return rowsWritten;
@@ -531,6 +583,53 @@ export class Relay {
     if (count >= max) return false;
     this.#sql.exec("INSERT INTO tries (name, at) VALUES (?, ?)", name, now);
     return true;
+  }
+
+  // ---- What the owner's check-up shows
+
+  #usedAt(what: string): number | null {
+    return (
+      this.#sql.exec<{ at: number }>("SELECT at FROM used WHERE what = ?", what).toArray()[0]?.at ??
+      null
+    );
+  }
+
+  #noteUse(what: string): void {
+    const now = this.#clock.now();
+    if (Math.abs(now - (this.#usedAt(what) ?? 0)) < USED_STEP_MS) return;
+    this.#sql.exec("INSERT OR REPLACE INTO used (what, at) VALUES (?, ?)", what, now);
+  }
+
+  #trouble(backend: string): { reason: MakerTrouble; since: number } | null {
+    return (
+      this.#sql
+        .exec<{ reason: MakerTrouble; since: number }>(
+          "SELECT reason, since FROM troubles WHERE backend = ?",
+          backend,
+        )
+        .toArray()[0] ?? null
+    );
+  }
+
+  /** Any answer that isn't a problem with the maker as a whole ends the trouble. */
+  #noteAnswer(backend: string, error?: unknown): void {
+    const reason = error instanceof BackendError ? error.reason : null;
+    const trouble = MAKER_TROUBLES.find((each) => each === reason);
+    const before = this.#trouble(backend);
+    if (trouble === before?.reason) return;
+    if (!trouble) {
+      // Without a reason, it isn't known whether the maker was reached at all.
+      if (error === undefined || reason) {
+        this.#sql.exec("DELETE FROM troubles WHERE backend = ?", backend);
+      }
+      return;
+    }
+    this.#sql.exec(
+      "INSERT OR REPLACE INTO troubles (backend, reason, since) VALUES (?, ?, ?)",
+      backend,
+      trouble,
+      this.#clock.now(),
+    );
   }
 
   // ---- Inside
@@ -608,7 +707,41 @@ export class Relay {
       limit: traits.callsPerDay,
       frames: () => this.queue.countFrames(id),
     });
-    return new LimitedConnection(this.#withLinks(backend, connection), traits, calls);
+    const limited: LimitedConnection = new LimitedConnection(
+      this.#withLinks(
+        backend,
+        // While the owner tries new credentials, those say nothing about the ones in use.
+        this.#withNotes(connection, (error) => {
+          if (this.#connections.get(id) === limited) this.#noteAnswer(id, error);
+        }),
+      ),
+      traits,
+      calls,
+    );
+    return limited;
+  }
+
+  /** Tells `note` how each call to the maker ended. */
+  #withNotes(connection: Connection, note: (error?: unknown) => void): Connection {
+    const noted = <T>(call: Promise<T>): Promise<T> =>
+      call.then(
+        (answer) => {
+          note();
+          return answer;
+        },
+        (error: unknown) => {
+          note(error);
+          throw error;
+        },
+      );
+    return {
+      ...connection,
+      listFrames: () => noted(connection.listFrames()),
+      status: (deviceId) => noted(connection.status(deviceId)),
+      send: (deviceId, image, extra) => noted(connection.send(deviceId, image, extra)),
+      command: (deviceId, command, parameter) =>
+        noted(connection.command(deviceId, command, parameter)),
+    };
   }
 
   /** For a maker that takes files alone, downloads what is behind a link when it is sent. */

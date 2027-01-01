@@ -39,6 +39,9 @@ You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and a 
 
 You can also make that link yourself, at `https://<your relay>/owner`.
 
+**Something doesn't work?** Open that same page and choose "Check my relay". It says what is wrong and what to
+do about it. It asks your frames nothing, and shows no keys.
+
 <details>
 <summary>Deploying from the command line instead</summary>
 

@@ -57,6 +57,7 @@ What they share:
 - `src/calls.ts` counts every call to a maker. Nothing else may hold a connection.
 - `src/front.ts` is all that the relay answers over the web: pages, sign-in, MCP and REST.
 - `src/setup.ts` is the page behind a setup link.
+- `src/checkup.ts` has the words of "Check my relay". It gets what the relay knows, and says what needs the owner.
 - `src/mcp.ts` and `src/api.ts` are two ways to the same actions.
 - `src/look.ts` is the look of every page, the install page's too. Pages load nothing, so the picture is
   drawn there and the fonts are the device's own.

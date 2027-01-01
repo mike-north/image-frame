@@ -1,4 +1,5 @@
 import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
+import type { Finding } from "./checkup.ts";
 import { PICTURE, STYLE } from "./look.ts";
 import type { ApiKey, KeyRights, SetupForm } from "./relay.ts";
 import type { VersionInfo } from "./version.ts";
@@ -135,9 +136,11 @@ ${problem(message)}
 <form method="post">
   ${passphrase(message)}
   <button name="action" value="setup">Connect my frames</button>
+  <button name="action" value="check" class="quiet" aria-describedby="about-check">Check my relay</button>
   <button name="action" value="keys" class="quiet" aria-describedby="about-access">API keys</button>
   <button name="action" value="reset" class="quiet" aria-describedby="about-access">Sign everything out</button>
 </form>
+<p class="small" id="about-check">Something doesn't work? Checking your relay tells you what is wrong and what to do.</p>
 <p class="small" id="about-access">An API key is for your own programs, and each can have one of its own. Signing everything out cancels every API key and every app's access. Your frames stay connected.</p>
 <h2>Version ${escapeHtml(version)}</h2>
 <p>It works with frames from ${escapeHtml(makers.join(", "))}.</p>
@@ -155,6 +158,41 @@ ${
 }`,
     { status, ...problemTitle("Your relay", message) },
   );
+
+const PARTS = [
+  ["todo", "What to do"],
+  ["note", "Good to know"],
+  ["works", "What works"],
+] as const;
+
+/** What works, what doesn't and what to do about it. The title alone says whether all is well. */
+export function checkupPage(found: Finding[]): Response {
+  const todo = found.filter(({ kind }) => kind === "todo").length;
+  return page(
+    todo === 0
+      ? "Your relay looks fine"
+      : todo === 1
+        ? "One thing needs you"
+        : `${todo} things need you`,
+    `${PARTS.map(([kind, heading]) => {
+      const items = found.filter((each) => each.kind === kind);
+      return items.length === 0
+        ? ""
+        : `<h2>${heading}</h2>
+${items
+  .map(
+    ({ title, text, link }) => `<div${kind === "todo" ? ' class="problem"' : ""}>
+<h3>${escapeHtml(title)}</h3>
+<p>${escapeHtml(text)}</p>
+${link ? `<p class="links"><a href="${escapeHtml(link.url)}">${escapeHtml(link.text)}</a></p>` : ""}
+</div>`,
+  )
+  .join("\n")}`;
+    }).join("\n")}
+<p class="small">This is what the relay knew when you opened this page. It didn't ask your frames anything for it. To have it look again, ask your AI app to list your frames, and then check once more.</p>
+<p class="links"><a href="/owner">Back to your relay</a></p>`,
+  );
+}
 
 /**
  * Shown once, right after an install. It is a plain sign-in form on the relay's own address, so

@@ -5,9 +5,11 @@ import {
   type OAuthHelpers,
   OAuthProvider,
 } from "@cloudflare/workers-oauth-provider";
+import { findings } from "./checkup.ts";
 import { RelayError } from "./errors.ts";
 import { tooManyTries } from "./guesses.ts";
 import {
+  checkupPage,
   consentPage,
   homePage,
   keyPage,
@@ -32,6 +34,7 @@ const SCOPE = "frames";
 type Asked =
   | "allow"
   | "apiKeys"
+  | "checkup"
   | "createApiKey"
   | "createSetupLink"
   | "deleteApiKey"
@@ -334,6 +337,17 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
     case "setup": {
       const { url } = await relay.createSetupLink(new URL(request.url).origin);
       return Response.redirect(url, 303);
+    }
+    case "check": {
+      const apps = await orNull(() => front.OAUTH_PROVIDER.listUserGrants(OWNER));
+      const names = apps?.items.map(({ metadata }) => String(metadata?.clientName || "An app"));
+      return checkupPage(
+        findings(await relay.checkup(), {
+          connect: 'Go back to your relay, and choose "Connect my frames".',
+          addApp: `In your AI app, add ${new URL(request.url).origin}/mcp as a custom connector, and sign in with your passphrase. For your own programs, go back to your relay and make an API key.`,
+          apps: names ? [...new Set(names)] : null,
+        }),
+      );
     }
     case "keys":
       return showKeys();
