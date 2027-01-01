@@ -6,10 +6,11 @@ import type {
   Image,
   MakerFields,
 } from "./backends/backend.ts";
-import type { Clock } from "./clock.ts";
+import { type Clock, WatchedClock } from "./clock.ts";
 import type { Sql } from "./host.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MADE_AT = WatchedClock.SINCE("at");
 /** One picture that has to be sent twice takes about this many calls after the look before it. */
 const RESERVE_PER_FRAME = 15;
 
@@ -30,7 +31,7 @@ export class CallLimit {
   readonly maker: string;
   readonly #sql: Sql;
   readonly #backend: string;
-  readonly #clock: Clock;
+  readonly #clock: WatchedClock;
   readonly #frames: () => number;
 
   constructor(options: {
@@ -46,7 +47,7 @@ export class CallLimit {
     this.maker = options.maker;
     this.#sql = options.sql;
     this.#backend = options.backend;
-    this.#clock = options.clock;
+    this.#clock = new WatchedClock(options.clock);
     this.#frames = options.frames;
   }
 
@@ -55,8 +56,9 @@ export class CallLimit {
     return Number(
       this.#sql
         .exec(
-          "SELECT count(*) AS used FROM calls WHERE backend = ? AND at > ?",
+          `SELECT count(*) AS used FROM calls WHERE backend = ? AND ${MADE_AT} > ?`,
           this.#backend,
+          ...this.#clock.sqlValues(),
           this.#clock.now() - DAY_MS,
         )
         .one().used,
@@ -83,13 +85,14 @@ export class CallLimit {
     if (over < 0) return null;
     const row = this.#sql
       .exec(
-        "SELECT at FROM calls WHERE backend = ? AND at > ? ORDER BY at LIMIT 1 OFFSET ?",
+        `SELECT ${MADE_AT} AS made_at FROM calls WHERE backend = ? AND made_at > ? ORDER BY made_at LIMIT 1 OFFSET ?`,
+        ...this.#clock.sqlValues(),
         this.#backend,
         this.#clock.now() - DAY_MS,
         over,
       )
       .one();
-    return Number(row.at) + DAY_MS;
+    return Number(row.made_at) + DAY_MS;
   }
 
   #allowed(purpose: CallPurpose): number {

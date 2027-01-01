@@ -97,4 +97,8 @@ export class RelayObject extends DurableObject<Env> {
   allow(name: string, max: number, ms: number): boolean {
     return this.#relay.allow(name, max, ms);
   }
+
+  takeBackTries(names: string[]): void {
+    this.#relay.takeBackTries(names);
+  }
 }

@@ -99,6 +99,10 @@ export function openRelay({
       slept = true;
       wakeAt = Date.now();
     }
+    // The clock was set back. The relay has to plan again, or it would wait for the old time.
+    if (expectedBy < Number.POSITIVE_INFINITY && Date.now() < expectedBy - MAX_SLEEP_MS - LATE_MS) {
+      wakeAt = Date.now();
+    }
     expectedBy = Number.POSITIVE_INFINITY;
   };
   const ring = async () => {

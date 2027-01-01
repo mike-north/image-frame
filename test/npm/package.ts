@@ -194,6 +194,8 @@ test("the setup page answers only its own computer's name and its own form", asy
   assert.equal(origin, `http://127.0.0.1:${port}`);
   assert.equal(await statusOf(url, "GET", {}), 200);
   assert.equal(await statusOf(url, "GET", { Host: `localhost:${port}` }), 200);
+  // Broken over two lines by a terminal, and copied from there.
+  assert.equal(await statusOf(`${url.slice(0, 60)}\n  ${url.slice(60)}`, "GET", {}), 200);
   assert.equal(await statusOf(url, "GET", { Host: `elsewhere.example:${port}` }), 421);
   assert.equal(await statusOf(url, "GET", { Host: "127.0.0.1:1" }), 421);
   assert.equal(await statusOf(url, "POST", { "Sec-Fetch-Site": "cross-site" }), 403);

@@ -375,7 +375,8 @@ export class Relay {
       const { listed_at } = this.#sql
         .exec<{ listed_at: number }>("SELECT listed_at FROM connections WHERE backend = ?", id)
         .one();
-      return this.#clock.now() - listed_at >= LIST_AGE_MS;
+      // A list from hours ahead is one from before the clock was set back.
+      return Math.abs(this.#clock.now() - listed_at) >= LIST_AGE_MS;
     });
     if (old.length > 0) {
       // All at once, so that no maker holds up the others. The list we have still serves when one
@@ -623,6 +624,16 @@ export class Relay {
     if (count >= max) return false;
     this.#sql.exec("INSERT INTO tries (name, at) VALUES (?, ?)", name, now);
     return true;
+  }
+
+  /** Takes back the newest try of each name, for a try that turned out to be fine. */
+  takeBackTries(names: string[]): void {
+    for (const name of names) {
+      this.#sql.exec(
+        "DELETE FROM tries WHERE rowid = (SELECT rowid FROM tries WHERE name = ? ORDER BY at DESC LIMIT 1)",
+        name,
+      );
+    }
   }
 
   // ---- What the owner's check-up shows

@@ -21,7 +21,7 @@ import {
 } from "./pages.ts";
 import { sha256Hex } from "./picture.ts";
 import type { Relay } from "./relay.ts";
-import { sealScript, setUp } from "./setup.ts";
+import { sealScript, setUp, setupSecret } from "./setup.ts";
 
 const MINUTE = 60_000;
 /** The library takes an explicit `undefined` as "never", which its types don't say. */
@@ -45,6 +45,7 @@ type Asked =
   | "makers"
   | "setUp"
   | "setupForms"
+  | "takeBackTries"
   | "version";
 export type RelayCalls = {
   [Name in Asked]: (
@@ -236,7 +237,7 @@ async function handlePages(request: Request, front: FrontWithOAuth): Promise<Res
   if (pathname === "/authorize") return authorize(request, front);
   if (pathname === "/owner") return owner(request, front);
   if (pathname === "/seal.js") return sealScript();
-  const secret = /^\/setup\/([\w-]{43})$/.exec(pathname)?.[1];
+  const secret = setupSecret(pathname);
   if (secret) return setUp(request, front.relay, secret);
   return messagePage("Not found", "There is nothing at this address.", 404);
 }
@@ -244,12 +245,26 @@ async function handlePages(request: Request, front: FrontWithOAuth): Promise<Res
 /** Null if the passphrase is right, or else what to tell the person. */
 async function refusal(request: Request, front: Front, given: string): Promise<string | null> {
   const passphrase = front.OWNER_PASSPHRASE ?? "";
-  const allow = (name: string, max: number, ms: number) => front.relay.allow(name, max, ms);
+  // Counted before the passphrase is compared, so that many tries at once don't get past the limit.
+  const counted: string[] = [];
+  const allow = async (name: string, max: number, ms: number) => {
+    const allowed = await front.relay.allow(name, max, ms);
+    if (allowed) counted.push(name);
+    return allowed;
+  };
   const tooMany = await tooManyTries(allow, front.caller(request), passphrase);
   if (tooMany) return tooMany;
   const [a, b] = await Promise.all([sha256Hex(given), sha256Hex(passphrase)]);
   const right = sameText(a, b);
-  return right && isReady(front) ? null : "That isn't the passphrase.";
+  if (!right || !isReady(front)) return "That isn't the passphrase.";
+  // The owner may do as much as they like, so only wrong tries stay counted.
+  // If that fails, the passphrase is still right. It can fail for a moment during an upgrade.
+  try {
+    await front.relay.takeBackTries(counted);
+  } catch (error) {
+    console.error("A right try of the passphrase stays counted.", String(error));
+  }
+  return null;
 }
 
 /** For two texts of the same length. It takes the same time wherever the first difference is. */
