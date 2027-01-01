@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import openapi from "../openapi.json";
 import { version } from "../package.json";
+import { MAX_WAIT_SECONDS } from "../src/api.ts";
 import type { FakeSwitchBot } from "../src/backends/switchbot/fake.ts";
+import { HTTP_STATUS } from "../src/errors.ts";
 import * as shapes from "../src/shapes.ts";
 import { Contract, inlined } from "./contract.ts";
 
@@ -18,6 +20,7 @@ export interface ApiSetting {
   wake(): Promise<void>;
 }
 
+const DAY = 24 * 60 * 60 * 1000;
 const LINK = "https://art.example/a.png?key=1&utm=2";
 /** Starts the way every PNG does. */
 const PNG = `iVBORw0KGgo${"A".repeat(89)}`;
@@ -149,9 +152,34 @@ export function describeApi(open: (options: { connected: boolean }) => Promise<A
       expect(await refused("POST", "/frames/none/pictures", picture)).toBe("404 frame_not_found");
 
       // Kept for 30 days. Every send forgets older ones.
-      await sql("UPDATE tasks SET ended_at = 1 WHERE task_id = ?", first);
+      const age = (days: number) =>
+        sql("UPDATE tasks SET ended_at = ? WHERE task_id = ?", Date.now() - days * DAY, first);
+      await age(29);
+      await taskOf(picture);
+      expect((await call("GET", `/tasks/${first}`)).status).toBe(200);
+      await age(31);
       await taskOf(picture);
       expect(await refused("GET", `/tasks/${first}`)).toBe("404 task_not_found");
+    });
+
+    it("up to the lengths it names", async () => {
+      const { call, refused, rest } = await api();
+      await call("GET", "/frames");
+      const link = (length: number) => ({ image_url: LINK.padEnd(length, "x") });
+      const matte = (length: number) => ({
+        image_url: LINK,
+        maker_fields: { matte: "x".repeat(length - '{"matte":""}'.length) },
+      });
+      for (const body of [link(4000), matte(100_000)]) {
+        expect((await call("POST", PICTURES, body)).status).toBe(202);
+      }
+      for (const body of [link(4001), matte(100_001)]) {
+        expect(await refused("POST", PICTURES, body)).toBe("400 invalid_input");
+      }
+      await rest();
+      const next = (length: number) => ({ command: "next", parameter: "x".repeat(length - 2) });
+      expect(await refused("POST", COMMANDS, next(100_001))).toBe("400 invalid_input");
+      expect((await call("POST", COMMANDS, next(100_000))).status).toBe(200);
     });
 
     it("for other commands", async () => {
@@ -188,7 +216,12 @@ export function describeApi(open: (options: { connected: boolean }) => Promise<A
       expect(await refused("POST", PICTURES, { image_url: LINK })).toBe("409 not_set_up");
       expect(await refused("POST", COMMANDS, { command: "next" })).toBe("409 not_set_up");
       expect(await refused("GET", "/frames/hall")).toBe("404 frame_not_found");
-      expect((await call("POST", "/setup-links")).status).toBe(201);
+      const link = await call("POST", "/setup-links");
+      expect(link.status).toBe(201);
+      const { expires_at } = await link.json<{ expires_at: string }>();
+      const minutes = (Date.parse(expires_at) - Date.now()) / 60_000;
+      expect(minutes).toBeGreaterThan(14);
+      expect(minutes).toBeLessThanOrEqual(15);
     });
 
     it("without a key, at other addresses, and when nothing works", async () => {
@@ -197,7 +230,14 @@ export function describeApi(open: (options: { connected: boolean }) => Promise<A
       const wrong = { Authorization: "Bearer ifr_wrong" };
       expect(await refused("GET", "/nothing", undefined, wrong)).toBe("401 unauthorized");
       expect(await refused("GET", "/nothing")).toBe("404 not_found");
-      expect(await refused("PUT", "/frames/hall", {})).toBe("404 not_found");
+      for (const [path, item] of [...Object.entries(openapi.paths), ["/tasks", {}] as const]) {
+        for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+          if (method.toLowerCase() in item) continue;
+          const real = path.replace("{frame_id}", "hall").replace("{task_id}", "any");
+          const body = method === "GET" ? undefined : {};
+          expect(await refused(method, real, body)).toBe("404 not_found");
+        }
+      }
 
       await sql(
         "INSERT OR REPLACE INTO latest (id, asked_at, answer) VALUES (1, ?, ?)",
@@ -213,6 +253,17 @@ export function describeApi(open: (options: { connected: boolean }) => Promise<A
     it("and every answer it promises was seen above", () => {
       expect(contract.unseen()).toEqual([]);
     });
+  });
+
+  it("openapi.json has the relay's own error codes, statuses and longest wait", () => {
+    const { code } = openapi.components.schemas.Error.properties.error.properties;
+    const known = { ...HTTP_STATUS, unauthorized: 401, not_found: 404 };
+    expect([...code.enum].sort()).toEqual(Object.keys(known).sort());
+    for (const [name, status] of contract.promisedCodes()) {
+      expect([name, status]).toEqual([name, known[name as keyof typeof known]]);
+    }
+    const [wait] = openapi.paths["/tasks/{task_id}"].get.parameters;
+    expect(wait?.schema.maximum).toBe(MAX_WAIT_SECONDS);
   });
 
   it.each([

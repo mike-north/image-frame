@@ -91,20 +91,30 @@ export class Contract {
 
   /** What the description promises and nothing has shown yet. */
   unseen(): string[] {
-    const promised = Object.entries<Json>(openapi.paths).flatMap(([path, item]) =>
+    const promised = this.#answers().flatMap(({ place, status, codes }) => {
+      if (status < 400) return [place];
+      // An error without a code in its description would never be checked.
+      return codes.length > 0 ? codes.map((code) => `${place} ${code}`) : [`${place} (no code)`];
+    });
+    const codes = at("#/components/schemas/Error").properties.error.properties.code.enum;
+    return [...new Set([...promised, ...codes])].filter((one) => !this.#seen.has(one));
+  }
+
+  /** Each error code that the description names, with the status it comes with. */
+  promisedCodes(): [code: string, status: number][] {
+    return this.#answers().flatMap(({ status, codes }) =>
+      codes.map((code): [string, number] => [code, status]),
+    );
+  }
+
+  #answers(): { place: string; status: number; codes: string[] }[] {
+    return Object.entries<Json>(openapi.paths).flatMap(([path, item]) =>
       METHODS.filter((method) => item[method]).flatMap((method) =>
         Object.entries<Json>(item[method].responses).flatMap(([status, response]) => {
           const [answer, place] = follow(response, `${method} ${path} ${status}`);
-          if (Number(status) < 400) return [place];
-          // An error without a code in its description would never be checked.
-          const codes = codesIn(answer);
-          return codes.length > 0
-            ? codes.map((code) => `${place} ${code}`)
-            : [`${place} (no code)`];
+          return { place, status: Number(status), codes: codesIn(answer) };
         }),
       ),
     );
-    const codes = at("#/components/schemas/Error").properties.error.properties.code.enum;
-    return [...new Set([...promised, ...codes])].filter((one) => !this.#seen.has(one));
   }
 }

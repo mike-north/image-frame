@@ -3,7 +3,7 @@ import { asRelayError, RelayError } from "./errors.ts";
 import type { Relay } from "./relay.ts";
 import { command, frameDetails, picture, sending } from "./shapes.ts";
 
-const MAX_WAIT_SECONDS = 50;
+export const MAX_WAIT_SECONDS = 50;
 
 const sendJson = z.object({ ...picture, ...sending });
 

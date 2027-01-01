@@ -4,7 +4,7 @@
     "title": "Image Frame Relay",
     "version": "v1",
     "summary": "Gets finished pictures onto digital picture frames, gently.",
-    "description": "The REST API of a relay that its owner runs. It passes finished pictures on to the maker of the frames, and never resizes, crops or recolours one.\n\n**Sending.** `POST /frames/{frame_id}/pictures` answers at once with a task. The relay sends the picture when the frame has rested, and nothing can skip that rest. Only the newest waiting picture for a frame is kept. Follow the task with `GET /tasks/{task_id}?wait=50`.\n\n**Errors.** Every error is JSON with a `code` for programs, and a `message` and a `next_step` for people. An address or method that isn't described here answers 404 with the code `not_found`. Anything in front of the relay, such as Cloudflare or a proxy, can answer with an error of its own that isn't JSON. So does a relay whose owner hasn't set a passphrase yet: it answers every request with 503 and a web page.\n\n**What may be added.** Ignore fields and codes you don't know. The relay ignores fields it doesn't know in a request.\n\n**Times** are ISO 8601 in UTC."
+    "description": "The REST API of a relay that its owner runs. It passes finished pictures on to the maker of the frames, and never resizes, crops or recolours one.\n\n**Sending.** `POST /frames/{frame_id}/pictures` answers at once with a task. The relay sends the picture when the frame has rested, and nothing can skip that rest. Only the newest waiting picture for a frame is kept. Follow the task with `GET /tasks/{task_id}?wait=50`.\n\n**Errors.** Every error is JSON with a `code` for programs, and a `message` and a `next_step` for people. An address or method that isn't described here answers 404 with the code `not_found`, if the key is right. Where the relay runs has limits of its own, such as on the size of a request, and so has a proxy in front of it. Their errors may not be JSON. Neither is the answer of a relay whose owner hasn't set a passphrase yet: it answers every request with 503 and a web page.\n\n**What may be added.** Ignore fields and codes you don't know. The relay ignores fields it doesn't know in a request.\n\n**Times** are ISO 8601 in UTC."
   },
   "servers": [
     {
@@ -40,7 +40,7 @@
         "operationId": "listFrames",
         "tags": ["Frames"],
         "summary": "List the frames",
-        "description": "Lists the frames by name. The relay first asks the maker about each one that it hasn't asked about in the last 5 minutes, and waits at most 5 seconds for that. It reads the maker's list of frames again once an hour at most. If the maker doesn't answer, this gives what was last known: see `checked_at`.",
+        "description": "Lists the frames by name. The relay first asks the maker about each one that it hasn't asked about in the last 5 minutes, and waits at most 5 seconds for that. Once an hour at most, it also reads the maker's list of frames again, which finds new frames and can take up to 30 seconds more when the maker is slow. If the maker doesn't answer, this gives what was last known: see `checked_at`.",
         "responses": {
           "200": {
             "description": "The frames, and how many calls to the maker are left.",
@@ -84,7 +84,7 @@
         "operationId": "getFrame",
         "tags": ["Frames"],
         "summary": "Get one frame",
-        "description": "Asks the maker first, as the list does.",
+        "description": "Asks the maker first, unless it did so in the last 5 minutes, and waits at most 5 seconds for that. It doesn't look for new frames: only the list does.",
         "responses": {
           "200": {
             "description": "The frame.",
@@ -292,7 +292,7 @@
             }
           },
           "400": {
-            "description": "`invalid_input`: the body is not JSON, or something in it is wrong. `message` says what. Also when the `request_id` was used for another frame or picture, or with other `maker_fields`.",
+            "description": "`invalid_input`: the body is not JSON, or something in it is wrong. `message` says what. Also when the `request_id` was used for another frame or picture, or with other `maker_fields`. Those must be the same JSON, with the fields in the same order.",
             "content": {
               "application/json": {
                 "schema": {
@@ -402,7 +402,7 @@
             }
           },
           "409": {
-            "description": "`not_set_up`: no maker is connected yet. `resting`: the frame rests until its `next_send_at`. This is also the answer when the day's calls to the maker are used up.",
+            "description": "`not_set_up`: no maker is connected yet. `resting`: the frame rests until its `next_send_at`. This is also the answer when the day's calls to the maker are used up, apart from some that are kept for pictures already sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -774,11 +774,11 @@
               "cancelled",
               "replaced"
             ],
-            "description": "- `waiting`: not sent yet, because the frame rests, is offline, or the day's calls are used up.\n- `sending`: on its way to the maker.\n- `sent`: the maker accepted it. Drawing follows.\n- `probably_showing`: the maker reports it as the current picture. Only a look at the wall proves it.\n- `unconfirmed`: it was sent, but the maker never reported it as the current picture.\n- `failed`: it can't be sent. `message` says why.\n- `cancelled`: cancelled before it was sent.\n- `replaced`: a newer picture took its place before it was sent."
+            "description": "- `waiting`: waits to be sent, because the frame rests, is offline, or the day's calls are used up. A task can come back to this from `sending` or `sent` when sending has to be tried again.\n- `sending`: on its way to the maker.\n- `sent`: the maker accepted it and the frame draws it, or the maker's answer was lost and the relay watches whether the frame changes. `message` says which.\n- `probably_showing`: the maker reports it as the current picture. Only a look at the wall proves it.\n- `unconfirmed`: it was sent, but the maker never reported it as the current picture.\n- `failed`: it can't be sent. `message` says why.\n- `cancelled`: cancelled before it was sent.\n- `replaced`: a newer picture took its place before it was sent, or before it was tried again."
           },
           "finished": {
             "type": "boolean",
-            "description": "True once nothing more will happen."
+            "description": "True once the relay does nothing more for it. Its state can still change once: an `unconfirmed` picture becomes `probably_showing` if the frame changes within about 30 minutes after it was sent."
           },
           "message": {
             "type": "string",
@@ -806,12 +806,12 @@
           "sent_at": {
             "type": ["string", "null"],
             "format": "date-time",
-            "description": "When it was last handed to the maker. Null if it never was."
+            "description": "When it was last handed to the maker. Null before that, and again while it waits for another try."
           },
           "finished_at": {
             "type": ["string", "null"],
             "format": "date-time",
-            "description": "When nothing more was left to do. Null until then."
+            "description": "When `finished` became true, or when an `unconfirmed` picture turned out to be showing. Null until then."
           }
         }
       },
@@ -922,7 +922,7 @@
               "sent_at": {
                 "type": ["string", "null"],
                 "format": "date-time",
-                "description": "When it was last handed to the maker. Null if it never was."
+                "description": "When it was last handed to the maker. Null before that, and again while it waits for another try."
               }
             },
             "description": "A receipt for the last picture the relay sent. If `last_changed_by` is `elsewhere`, something else is probably showing."
@@ -981,7 +981,7 @@
                 },
                 "calls_left": {
                   "type": "number",
-                  "description": "How many of those are left now."
+                  "description": "How many of those are left now. The last ones are kept for sending pictures and following them, so other requests can be refused a little before this is 0."
                 },
                 "rest_minutes": {
                   "type": "number",
