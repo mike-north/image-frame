@@ -15,10 +15,19 @@ export type HeldCall = {
 /** Makes any connection one whose calls can hang, each for as long as the test wants. */
 export function hanging(real: Connection) {
   const held: HeldCall[] = [];
-  const waiting = new Set<() => void>();
+  /** How many calls are under way and don't hang. */
+  let running = 0;
   let hangs: (name: HeldCall["name"], deviceId: string | null) => boolean = () => false;
 
-  const call = <T>(name: HeldCall["name"], deviceId: string | null, go: () => Promise<T>) => {
+  const call = <T>(name: HeldCall["name"], deviceId: string | null, ask: () => Promise<T>) => {
+    const go = async () => {
+      running++;
+      try {
+        return await ask();
+      } finally {
+        running--;
+      }
+    };
     if (!hangs(name, deviceId)) return go();
     return new Promise<T>((resolve, reject) => {
       const end = (how: () => void) => {
@@ -39,8 +48,6 @@ export function hanging(real: Connection) {
           }),
       };
       held.push(one);
-      for (const tell of waiting) tell();
-      waiting.clear();
     });
   };
 
@@ -61,12 +68,11 @@ export function hanging(real: Connection) {
     hang: (which: typeof hangs) => {
       hangs = which;
     },
-    /** Waits until at least one call hangs. */
-    whenHeld: () =>
-      held.length > 0
-        ? Promise.resolve()
-        : new Promise<void>((resolve) => {
-            waiting.add(resolve);
-          }),
+    /** Waits until nothing goes on by itself any more: every call has ended, or hangs. */
+    settled: async () => {
+      // What follows a call, such as the next one, begins before the next turn.
+      do await new Promise((resolve) => setTimeout(resolve, 0));
+      while (running > 0);
+    },
   };
 }
