@@ -310,6 +310,11 @@ export class FrameQueue {
 
   /** Notes which frames an account has. Known ones keep their id, even when they are renamed. */
   sync(backend: string, devices: Device[]): void {
+    // What was known of a frame before it left the account says nothing once it's back.
+    this.#sql.exec(
+      "UPDATE frames SET offline_since = NULL, failing_since = NULL WHERE backend = ? AND present = 0",
+      backend,
+    );
     this.#sql.exec("UPDATE frames SET present = 0 WHERE backend = ?", backend);
     for (const { device_id, name, model, room, extra } of devices) {
       const listed_extra = JSON.stringify(extra);
@@ -970,23 +975,23 @@ export class FrameQueue {
     });
   }
 
-  /** Asks the maker about a frame, and notes what it says, or that it doesn't answer. */
+  /** Asks the maker about a frame, and notes what it says, or that its state couldn't be had. */
   async #status(
     frame: FrameRow,
     connection: LimitedConnection,
     purpose: CallPurpose,
   ): Promise<DeviceStatus> {
+    const start = this.#options.clock.now();
     try {
       const status = await connection.status(frame.device_id, purpose);
       this.#noteHealth(frame, status);
       return status;
     } catch (error) {
-      // Without a call left, the maker wasn't asked.
-      if (error instanceof BackendError) {
-        const { failing_since } = this.#known(frame.frame_id);
-        this.#setFrame(frame.frame_id, {
-          failing_since: failing_since ?? this.#options.clock.now(),
-        });
+      const { failing_since, seen_at } = this.#known(frame.frame_id);
+      // Without a call left, the maker wasn't asked. And a newer look may have worked meanwhile.
+      if (!(error instanceof CallLimitError) && (seen_at ?? 0) <= start) {
+        const now = this.#options.clock.now();
+        this.#setFrame(frame.frame_id, { failing_since: Math.min(failing_since ?? now, now) });
       }
       throw error;
     }
@@ -996,7 +1001,7 @@ export class FrameQueue {
     const now = this.#options.clock.now();
     const { offline_since } = this.#known(frame.frame_id);
     this.#setFrame(frame.frame_id, {
-      offline_since: online === false ? (offline_since ?? now) : null,
+      offline_since: online === false ? Math.min(offline_since ?? now, now) : null,
       failing_since: null,
       online: online === null ? null : Number(online),
       battery,

@@ -47,7 +47,10 @@ async function create(
     });
     const connection = new LimitedConnection(
       backend.connect(
-        async () => ({ token: fake.token, secret: fake.secret }),
+        async () => {
+          if (context.locked) throw new Error("The credentials could not be opened.");
+          return { token: fake.token, secret: fake.secret };
+        },
         fenced(
           backend.reach,
           (id) => id.startsWith("device-"),
@@ -77,6 +80,8 @@ async function create(
     queue: makeQueue(),
     /** True while no call gets through to the maker. */
     unreachable: false,
+    /** True while the relay can't open the credentials for the maker. */
+    locked: false,
     /** Jumps from one alarm to the next, as the relay does. */
     async pass(ms: number) {
       const end = clock.time + ms;
@@ -441,6 +446,62 @@ export function queueCases(withSql: WithSql): void {
       expect(health(t)).toMatchObject({ offline_since: since, checks_failing_since: null });
     });
 
+    test("notices it when the relay can't open its credentials", async (t) => {
+      t.locked = true;
+      const failing = await look(t);
+      expect(health(t)).toMatchObject({ online: true, checks_failing_since: failing });
+    });
+
+    test("doesn't let an older look that fails late undo a newer one", async (t) => {
+      let fail = () => {};
+      const { fetch } = t.fake;
+      const hanging = () =>
+        new Promise((_, reject) => {
+          fail = () => reject(new TypeError("connection reset"));
+        });
+      Object.assign(t.fake, { fetch: hanging });
+      t.clock.time += HOUR;
+      const older = t.queue.refresh(["one"]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      Object.assign(t.fake, { fetch });
+      t.restart();
+      await look(t);
+      fail();
+      await older;
+      expect(health(t)).toMatchObject(fine);
+    });
+
+    test("starts anew when a frame comes back to the account", async (t) => {
+      const two = { device_id: "device-two", name: "Two", model: "AI Art Frame 2", extra: {} };
+      const one = { ...two, device_id: "device-one", name: "One" };
+      t.fake.setOnline("device-one", false);
+      const since = await look(t);
+      t.queue.sync("switchbot", [one, two]);
+      expect(health(t)).toMatchObject({ offline_since: since });
+      t.queue.sync("switchbot", [two]);
+      t.queue.sync("switchbot", [one, two]);
+      expect(health(t)).toMatchObject({ offline_since: null, checks_failing_since: null });
+    });
+
+    test("never names a time to come when the clock was set back", async (t) => {
+      t.fake.setOnline("device-one", false);
+      await look(t);
+      t.clock.time -= 5 * HOUR;
+      await t.queue.currentPicture("one").catch(() => {});
+      expect(health(t)).toMatchObject({ offline_since: new Date(t.clock.time).toISOString() });
+    });
+
+    test("knows a frame that was offline before the relay kept the time", async (t) => {
+      t.fake.setOnline("device-one", false);
+      const since = await look(t);
+      t.sql.exec("ALTER TABLE frames DROP COLUMN offline_since");
+      t.sql.exec("ALTER TABLE frames DROP COLUMN failing_since");
+      setUpTables(t.sql);
+      await look(t);
+      expect(health(t)).toMatchObject({ offline_since: since });
+      expect(t.queue.frame("two").offline_since).toBeNull();
+    });
+
     test("notices it while it follows a picture too", async (t) => {
       t.send("A");
       await t.pass(5 * SECOND);
@@ -682,6 +743,7 @@ export function queueCases(withSql: WithSql): void {
         expect(t.queue.task(id)).toMatchObject({
           state: "failed",
           error_code: "offline",
+          attempts: 0,
         });
         expect(t.sent()).toEqual([]);
       },
