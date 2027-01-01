@@ -6,6 +6,7 @@ import {
   OAuthProvider,
 } from "@cloudflare/workers-oauth-provider";
 import type { Env, EnvWithOAuth } from "./env.ts";
+import { RelayError } from "./errors.ts";
 import { tooManyTries } from "./guesses.ts";
 import { consentPage, homePage, keyPage, messagePage, ownerPage, savePage } from "./pages.ts";
 import { sha256Hex } from "./picture.ts";
@@ -63,14 +64,18 @@ export default {
   async fetch(request, env, ctx) {
     const { origin, pathname } = new URL(request.url);
     if (pathname === "/health") return health(env);
+    const isApi = pathname.startsWith("/api/v1/");
     if (!isReady(env)) {
-      return messagePage(
-        "Almost there",
-        `Set the secret OWNER_PASSPHRASE to at least ${MIN_PASSPHRASE} characters in this Worker's settings on Cloudflare, then reload.`,
-        503,
+      const todo = `Set the secret OWNER_PASSPHRASE to at least ${MIN_PASSPHRASE} characters in this Worker's settings on Cloudflare`;
+      if (!isApi) return messagePage("Almost there", `${todo}, then reload.`, 503);
+      const error = new RelayError(
+        "not_ready",
+        "The owner hasn't set a passphrase that is long enough yet.",
+        `${todo}.`,
       );
+      return Response.json({ error: error.toBody() }, { status: error.httpStatus });
     }
-    if (pathname.startsWith("/api/v1/")) {
+    if (isApi) {
       const response = await relayOf(env).handleApi(request);
       return (
         response ??

@@ -20,17 +20,24 @@ export interface ApiSetting {
   wake(): Promise<void>;
 }
 
+export interface ApiOptions {
+  /** Whether the made-up maker is connected. */
+  connected: boolean;
+  /** Whether the owner has set a passphrase. */
+  ready: boolean;
+}
+
 const DAY = 24 * 60 * 60 * 1000;
 const LINK = "https://art.example/a.png?key=1&utm=2";
 /** Starts the way every PNG does. */
 const PNG = `iVBORw0KGgo${"A".repeat(89)}`;
 
 /** Checks that the REST API of one version of the relay is what openapi.json says. */
-export function describeApi(open: (options: { connected: boolean }) => Promise<ApiSetting>): void {
+export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>): void {
   const contract = new Contract();
 
-  async function api({ connected = true } = {}) {
-    const setting = await open({ connected });
+  async function api({ connected = true, ready = true } = {}) {
+    const setting = await open({ connected, ready });
     const call = async (
       method: string,
       path: string,
@@ -198,6 +205,10 @@ export function describeApi(open: (options: { connected: boolean }) => Promise<A
 
       await rest();
       await useUpCalls(sql);
+      expect(await refused("POST", COMMANDS, next)).toBe("429 limit_reached");
+      // There are calls again in a minute, but the frame rests for longer.
+      await sql("UPDATE calls SET at = ?", Date.now() - DAY + 60_000);
+      await sql("UPDATE frames SET rested_from = ?", Date.now());
       expect(await refused("POST", COMMANDS, next)).toBe("409 resting");
     });
 
@@ -208,6 +219,57 @@ export function describeApi(open: (options: { connected: boolean }) => Promise<A
       expect(await refused("GET", path)).toBe("502 backend_failed");
       await useUpCalls(sql);
       expect(await refused("GET", path)).toBe("429 limit_reached");
+    });
+
+    it("for a frame that leaves the account while its picture is being sent", async () => {
+      const { call, refused, rest, wake, sql, fake } = await api();
+      await call("GET", "/frames");
+      await rest();
+      const picture = { image_url: LINK };
+      const sent = await call("POST", PICTURES, picture);
+      const { task_id } = await sent.json<{ task_id: string }>();
+      await wake();
+      await sql("UPDATE frames SET present = 0");
+      for (const [method, path, body] of [
+        ["GET", "/frames/hall", undefined],
+        ["PATCH", "/frames/hall", { room: "Hall" }],
+        ["GET", "/frames/hall/current-picture", undefined],
+        ["POST", PICTURES, picture],
+        ["POST", COMMANDS, { command: "next" }],
+      ] as const) {
+        expect(await refused(method, path, body)).toBe("404 frame_not_found");
+      }
+      const state = async () =>
+        (await (await call("GET", `/tasks/${task_id}`)).json<{ state: string }>()).state;
+      expect(await state()).toBe("sent");
+      fake.changeElsewhere("SECRET-DEVICE", "https://images.example/new.jpg?sig=1");
+      await sql("UPDATE frames SET polled_at = 1");
+      await sql("UPDATE tasks SET sent_at = sent_at - 120000");
+      await wake();
+      expect(await state()).toBe("probably_showing");
+    });
+
+    it("for a second try at a frame that has left", async () => {
+      const { call, rest, wake, sql, fake } = await api();
+      fake.nextUploads.push("ignored", "rate_limited");
+      await call("GET", "/frames");
+      await rest();
+      const sent = await call("POST", PICTURES, { image_url: LINK });
+      const { task_id } = await sent.json<{ task_id: string }>();
+      await wake();
+      await sql("UPDATE frames SET present = 0, polled_at = 1");
+      await sql("UPDATE tasks SET sent_at = sent_at - 200000");
+      await wake();
+      expect(fake.uploads).toHaveLength(2);
+      expect(await (await call("GET", `/tasks/${task_id}`)).json()).toMatchObject({
+        state: "failed",
+        sends_at: null,
+      });
+    });
+
+    it("before the owner has set a passphrase", async () => {
+      const { refused } = await api({ connected: false, ready: false });
+      expect(await refused("GET", "/frames")).toBe("503 not_ready");
     });
 
     it("before any frames are connected", async () => {
