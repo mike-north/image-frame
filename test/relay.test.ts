@@ -1,4 +1,4 @@
-import { env, reset, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
+import { env, reset, runInDurableObject, SELF } from "cloudflare:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { version } from "../package.json";
@@ -166,11 +166,19 @@ const rest = () =>
     storage.sql.exec("UPDATE frames SET rested_from = 1, image_key = 'images.example/old.jpg'");
   });
 
+/**
+ * Does what is due, and waits for it. An alarm that is due also goes off by itself, and then
+ * `runDurableObjectAlarm` finds none and returns before the work is done.
+ */
+const alarm = () => runInDurableObject(relay(), (instance) => instance.alarm());
+
 describe("an AI app", () => {
   it.each(["auto", "legacy"] as const)(
     "signs in and sends a picture unchanged (%s protocol)",
     async (mode) => {
       await connect();
+      // The first look at the frame, so that its battery is known.
+      await alarm();
       const client = await mcpClient(mode);
       const list = await client.callTool({ name: "list_frames", arguments: {} });
       expect(list.structuredContent).toMatchObject({
@@ -189,7 +197,7 @@ describe("an AI app", () => {
         },
       });
       const { task_id } = sent.structuredContent as { task_id: string };
-      await runDurableObjectAlarm(relay());
+      await alarm();
       expect(fake.uploads.map(({ image }) => image)).toEqual([LINK]);
       const task = await client.callTool({
         name: "wait_for_task",
@@ -239,7 +247,7 @@ describe("an AI app", () => {
       (await client.callTool({ name, arguments: input })).structuredContent as { task_id: string };
     await rest();
     const { task_id } = await use("send_picture", { frame_id: "hall", image_url: LINK });
-    await runDurableObjectAlarm(relay());
+    await alarm();
     await use("list_frames");
     await use("wait_for_task", { task_id, max_seconds: 0 });
     await use("cancel_task", { task_id });
@@ -343,7 +351,7 @@ describe("the health check", () => {
     latest = { ...good, stopped: [version], leaked: [version] };
     await lookAgain();
     const before = makerCalls.length;
-    await runDurableObjectAlarm(relay());
+    await alarm();
     const health = await SELF.fetch(`${ORIGIN}/health`);
     expect(health.status).toBe(503);
     expect(await health.json()).toMatchObject({ status: "stopped", upgrade_url: UPGRADE_URL });
@@ -356,13 +364,13 @@ describe("the health check", () => {
     // When the look-up fails, what was heard last still counts.
     latest = null;
     await lookAgain();
-    await runDurableObjectAlarm(relay());
+    await alarm();
     expect(makerCalls.length).toBe(before);
 
     latest = good;
     await lookAgain();
-    await runDurableObjectAlarm(relay());
-    await runDurableObjectAlarm(relay());
+    await alarm();
+    await alarm();
     expect(fake.uploads.map(({ image }) => image)).toEqual([LINK]);
   });
 
@@ -538,7 +546,7 @@ describe("the REST API", () => {
       });
     }
     await rest();
-    await runDurableObjectAlarm(relay());
+    await alarm();
     expect(fake.uploads.map(({ image }) => image)).toEqual([given[3]?.image_base64]);
     expect(await (await call("frames/hall")).json()).toMatchObject({
       last_sent: { etag: await sha256Hex(given[3]?.image_base64 ?? "") },
@@ -556,7 +564,7 @@ describe("the REST API", () => {
     expect(await post({ big: "x".repeat(100_001) })).toBe(400);
     expect(await post({ matte: "ivory" })).toBe(202);
     await rest();
-    await runDurableObjectAlarm(relay());
+    await alarm();
     expect(fake.uploads).toMatchObject([{ image: LINK, extra: { matte: "ivory" } }]);
   });
 
