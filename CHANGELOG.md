@@ -1,5 +1,11 @@
 # image-frame-relay
 
+## 0.3.3
+
+### Patch Changes
+
+- Security fixes. Please upgrade.
+
 ## 0.3.2
 
 ### Patch Changes

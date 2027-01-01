@@ -11,13 +11,13 @@ concurrency:
 jobs:
   release:
     # Copies made with the deploy button have nothing to release.
-    if: github.repository == 'mike-north/image-frame-relay'
+    if: github.repository == 'mike-north/image-frame'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - id: version
         run: |
           tag="v$(jq -r .version package.json)"
@@ -25,9 +25,9 @@ jobs:
           released=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "any(.[]; .tag_name == \"$tag\")")
           echo "released=$released" >> "$GITHUB_OUTPUT"
       - if: steps.version.outputs.released == 'false'
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - if: steps.version.outputs.released == 'false'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm
@@ -37,8 +37,6 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm check
-          pnpm exec wrangler deploy --dry-run --minify --outdir dist
-          mv dist/index.js dist/relay.js
           sha256sum dist/relay.js
           awk '/^## /{n++; next} n==1' CHANGELOG.md > notes.md
           gh release create "$TAG" dist/relay.js --target "$GITHUB_SHA" --title "$TAG" --prerelease --notes-file notes.md

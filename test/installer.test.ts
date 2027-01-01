@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import installer, { type Env } from "../installer/src/index.ts";
+import { tooManyTries } from "../src/guesses.ts";
 import { sha256Hex } from "../src/picture.ts";
 import { readLatest } from "../src/version.ts";
 
@@ -114,6 +115,10 @@ describe("the install page", () => {
     expect(html).not.toContain("TOKEN");
     const passphrase = /<code>((?:[a-z2-9]{4}-){4}[a-z2-9]{4})<\/code>/.exec(html)?.[1];
     expect(passphrase).toBeDefined();
+    // The relay knows this kind by its form, and limits the tries for others more.
+    const limits: string[] = [];
+    await tooManyTries((name) => limits.push(name) > 0, "198.51.100.9", passphrase ?? "");
+    expect(limits).toEqual(["passphrase:198.51.100.9"]);
     expect(uploaded?.code).toBe(CODE);
     expect(uploaded?.metadata).toMatchObject({
       bindings: [

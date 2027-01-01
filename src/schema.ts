@@ -62,6 +62,8 @@ const SCHEMA = `
     id INTEGER PRIMARY KEY CHECK (id = 1), asked_at INTEGER NOT NULL, answer TEXT
   ) STRICT;
   CREATE TABLE IF NOT EXISTS tries (name TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
+  CREATE INDEX IF NOT EXISTS tries_by_name ON tries (name, at);
+  CREATE INDEX IF NOT EXISTS tries_by_time ON tries (at);
 `;
 
 /** Columns that a relay set up with an older version doesn't have yet. Only ever add to this list. */
