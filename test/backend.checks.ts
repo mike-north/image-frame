@@ -363,13 +363,14 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
               );
             }
           }
-          // An error of JSON.parse quotes only about ten characters, so a longer secret isn't found in it.
+          // An error of JSON.parse quotes only ten characters of a longer text, so a long secret isn't found in it.
           meddle(async () => new Response(said.replace(/^about /, "")));
           expectNoSecrets(`${what}, unreadable`, logged(await failure(what, act())), started);
           meddle(async () => {
             throw new TypeError(said);
           });
-          // Not its cause, because what the real fetch throws never quotes an answer.
+          // Not its cause, because what the real fetch throws never quotes an answer. It could quote a credential
+          // with a line break in it, which no maker accepts.
           const { message } = await failure(what, act());
           expectNoSecrets(`${what}, no answer`, message, started);
         }

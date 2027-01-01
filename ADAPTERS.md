@@ -30,7 +30,8 @@ only for what isn't secret, such as an address, so that the owner can see a mist
   the daily limit (S7), and the queue decides when to try again. If a maker needs more than one call, for
   example for a new token or to list frames that each have their own key, teach `src/calls.ts` first.
 - **A4.** Every call has a `signal` from `AbortSignal.timeout` that ends it, after a minute at most. Only `pair`
-  may take longer. Until it ends, its frame gets nothing else.
+  may take longer. Until a call ends, its
+  frame gets nothing else.
 
 ## What it answers
 
@@ -80,7 +81,7 @@ only for what isn't secret, such as an address, so that the owner can see a mist
 ## When something fails
 
 - **A14.** It rejects with a `BackendError` and nothing else, except for what opening the credentials rejects
-  with. That is the relay's own, so let it through as it is. Each error gives a `reason` with the failure that
+  with. That is the relay's own, so let it through as it is. Each `BackendError` gives a `reason` with the failure that
   belongs to it in `BACKEND_REASONS`. An answer that can't be read is a failure too.
 - **A15.** `retry` and `permanent` both promise that the frame was not changed. `retry` is for something that
   passes, such as a frame that is off. If a picture or a command may have arrived, it is `unknown`. Then the
@@ -108,8 +109,8 @@ One set of traits serves all frames of a maker, so choose them for the slowest.
   The looks after that come at growing distances until `confirmMs`. `checkTimes` in `src/queue.ts` gives them
   all. There is room for 6 of them, and `suspiciouslyFastMs` uses one. If there are too many, raise `drawMs`.
 - `confirmMs` is the longest that it takes when all is well, with a wake-up that was missed. If a command can
-  make the frame sleep longer, say so in the pull request. The relay passes it on (S1), and pictures may then
-  end as `unconfirmed`.
+  make the frame sleep longer, say so in the pull request. The relay passes it on if the frame does nothing but
+  display art (S1). Pictures may then be sent twice, or end as `unconfirmed`.
 - `suspiciouslyFastMs` is 0 if no frame was ever seen to be stuck, and `imageUrlMs` is 0 if the maker gives no
   link to its picture.
 - `callsPerDay` stays below what the maker allows, because the owner may use the same account elsewhere. A maker
