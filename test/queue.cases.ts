@@ -301,6 +301,60 @@ export function queueCases(withSql: WithSql): void {
     });
   });
 
+  describe("a maker that doesn't say which picture is showing", () => {
+    /** SwitchBot then leaves the link empty. */
+    const silent = (t: Context, yes: boolean) =>
+      t.fake.learn("device-one", { reported: yes ? { imageUrl: "" } : {} });
+
+    test("S12: isn't taken for one that shows the picture", async (t) => {
+      const id = t.send("A");
+      await t.pass(5 * SECOND);
+      silent(t, true);
+      await t.pass(20 * MINUTE);
+      expect(t.state(id)).toBe("sent");
+      silent(t, false);
+      await t.pass(20 * MINUTE);
+      expect(t.state(id)).toBe("probably_showing");
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("isn't sent the picture again, and is given up after an hour", async (t) => {
+      const id = t.send("A");
+      await t.pass(5 * SECOND);
+      silent(t, true);
+      await t.pass(61 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed" });
+      expect(t.queue.task(id).message).toMatch(/never reported which picture/);
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("counts as unchanged before, meanwhile and after", async (t) => {
+      const before = t.queue.frame("one");
+      for (const yes of [true, false]) {
+        silent(t, yes);
+        await t.pass(6 * MINUTE);
+        await t.queue.refresh();
+        const { last_changed_at, last_changed_by, checked_at } = t.queue.frame("one");
+        expect({ last_changed_at, last_changed_by }).toEqual({
+          last_changed_at: null,
+          last_changed_by: null,
+        });
+        expect(checked_at).not.toBe(before.checked_at);
+      }
+    });
+
+    test("is still compared with the picture from before when one is sent", async (t) => {
+      silent(t, true);
+      await t.pass(6 * MINUTE);
+      t.behave("ignored", "ignored");
+      const id = t.send("A");
+      await t.pass(5 * SECOND);
+      silent(t, false);
+      await t.pass(10 * MINUTE);
+      expect(t.state(id)).toBe("unconfirmed");
+    });
+  });
+
   describe("changes made elsewhere", () => {
     test("are noticed, and the frame rests from then", async (t) => {
       t.send("A");

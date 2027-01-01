@@ -620,7 +620,8 @@ export class FrameQueue {
       this.#setFrame(frame.frame_id, { image_key: status.image_key, rested_from: now });
       return status;
     }
-    if (status.image_key === row.image_key) return status;
+    // Null: the maker doesn't say, which is no change.
+    if (status.image_key === null || status.image_key === row.image_key) return status;
 
     const late = this.#lastSent(frame.frame_id);
     const recent = now - (late?.sent_at ?? 0) < LATE_CHANGE_MS;
@@ -631,6 +632,11 @@ export class FrameQueue {
         status,
         "The frame changed much later than usual, so this is probably the picture. Look at the wall to be sure.",
       );
+      return status;
+    }
+    if (row.image_key === null) {
+      // The first that is heard of it. It can't be known since when it has been there.
+      this.#setFrame(frame.frame_id, { image_key: status.image_key, rested_from: now });
       return status;
     }
     const secondCopy = recent && late?.state === "probably_showing" && late.attempts > 1;
@@ -662,14 +668,14 @@ export class FrameQueue {
     if (!task) return;
     const now = this.#options.clock.now();
     // The look may have shown a change made elsewhere, and then the frame rests first.
-    const { rested_from } = this.#frame(frame.frame_id);
+    const { rested_from, image_key } = this.#frame(frame.frame_id);
     if ((rested_from ?? now) + this.#options.traits(frame.backend).restMs > now) return;
     if (!status.online) return this.#retryLater(task, "The frame is offline.");
     this.#setTask(task.task_id, {
       state: "sending",
       sent_at: now,
       attempts: 1,
-      baseline_key: status.image_key,
+      baseline_key: status.image_key ?? image_key,
       message: "Being sent to the frame.",
     });
     await this.#deliver(frame, task.task_id);
@@ -736,7 +742,7 @@ export class FrameQueue {
     }
     this.#noteHealth(frame, status);
     if (this.#interrupted.delete(active.task_id)) {
-      const changed = status.image_key !== active.baseline_key;
+      const changed = status.image_key !== null && status.image_key !== active.baseline_key;
       this.#giveUp(
         active,
         changed
@@ -752,6 +758,11 @@ export class FrameQueue {
         });
       }
       return;
+    }
+    if (status.image_key === null && active.baseline_key !== null) {
+      // The maker doesn't say what is showing, so there's no telling whether to send it again.
+      if (now - sentAt < GIVE_UP_MS) return;
+      return this.#giveUp(active, "The frame never reported which picture it is showing.");
     }
     if (status.image_key !== active.baseline_key) {
       const resent = active.attempts > 1 ? " It had to be sent twice." : "";
