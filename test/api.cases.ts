@@ -91,7 +91,8 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
     it("for a picture, from waiting to showing", async () => {
       const { call, refused, rest, wake, sql, fake } = await api();
       await call("GET", "/frames");
-      const picture = { image_url: LINK, reference: "x1", request_id: "r1" };
+      const send_before = "2999-01-01T02:00:00+02:00";
+      const picture = { image_url: LINK, reference: "x1", request_id: "r1", send_before };
       const sent = await call("POST", PICTURES, picture);
       expect(sent.status).toBe(202);
       const { task_id } = (await sent.json()) as { task_id: string };
@@ -113,7 +114,14 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
       expect(await (await call("GET", "/frames/hall")).json()).toMatchObject({
         last_changed_by: "relay",
         last_sent: { task_id, reference: "x1" },
-        task: { task_id, sends_at: null, finished_at: expect.any(String) },
+        task: {
+          task_id,
+          sends_at: null,
+          finished_at: expect.any(String),
+          send_before: "2999-01-01T00:00:00.000Z",
+          error_code: null,
+          attempts: 1,
+        },
       });
       // Used before, so this is the same task, and it is finished.
       expect(await (await call("POST", PICTURES, picture)).json()).toMatchObject({
@@ -150,6 +158,8 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
         { image_url: "http://art.example/a.png" },
         { image_base64: "PGh0bWw+" },
         { image_url: LINK, reference: "" },
+        { image_url: LINK, send_before: "2020-01-01T00:00:00Z" },
+        { image_url: LINK, send_before: "tomorrow" },
         { image_url: LINK, maker_fields: { imageUrl: LINK } },
         { image_url: `${LINK}&other=1`, request_id: "r1" },
       ]) {
@@ -331,14 +341,14 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
   });
 
   it.each([
-    ["Picture", z.object({ ...shapes.picture, ...shapes.sending })],
+    ["Picture", z.object({ ...shapes.picture, ...shapes.restSending })],
     ["FrameDetails", shapes.frameDetails],
     ["Command", shapes.command],
     ["CommandAnswer", shapes.commandAnswer],
-    ["Task", shapes.task],
-    ["Frame", shapes.frame],
-    ["FrameList", shapes.frameList],
-    ["CurrentPicture", shapes.currentPicture],
+    ["Task", shapes.restTask],
+    ["Frame", shapes.restFrame],
+    ["FrameList", shapes.restFrameList],
+    ["CurrentPicture", shapes.restCurrentPicture],
     ["SetupLink", shapes.setupLink],
   ] as const)("openapi.json has the same fields as the relay's own shape: %s", (name, shape) => {
     expect(fieldsOf(inlined(openapi.components.schemas[name]))).toEqual(
