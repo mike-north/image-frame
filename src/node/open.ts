@@ -1,6 +1,7 @@
 import { version } from "../../package.json";
 import type { Backend } from "../backends/backend.ts";
-import { createBackends, createFetch } from "../backends/index.ts";
+import { demoFetch } from "../backends/demo.ts";
+import { createBackends } from "../backends/index.ts";
 import { samsung } from "../backends/samsung/index.ts";
 import type { Checkup } from "../checkup.ts";
 import type { Sql, Vault } from "../host.ts";
@@ -27,6 +28,8 @@ export interface OpenOptions {
   runsAs: "npx" | "docker";
   /** See `readVersionCheck`. Left out: true. */
   lookUpVersions?: boolean;
+  /** Made-up frames instead of real ones. */
+  demo?: boolean;
   /** The makers it offers. Left out: every maker, also those that can be reached only from home. */
   backends?: Backend[];
   /** The way to the makers. Left out: the internet. */
@@ -64,8 +67,9 @@ export function openRelay({
   upgrade,
   runsAs,
   lookUpVersions = true,
+  demo = false,
   backends,
-  fetch = createFetch(false),
+  fetch = (input, init) => globalThis.fetch(input, init),
   vault,
   whileWaiting,
   still = false,
@@ -129,7 +133,10 @@ export function openRelay({
     }, wait);
   };
 
-  const offered = backends ?? [...createBackends().values(), samsung()];
+  // The makers that are reached only from home have no made-up frames.
+  const offered =
+    backends ??
+    (demo ? [...createBackends(true).values()] : [...createBackends().values(), samsung()]);
   const makers = new Map(offered.map((each) => [each.id, each]));
   const home = new SamsungHome({
     ...samsungTvs,
@@ -138,7 +145,7 @@ export function openRelay({
       set: (name, value) => relay.secrets.set(name, value),
     },
   });
-  const toMakers = home.over(fetch);
+  const toMakers = home.over(demo ? demoFetch(sql) : fetch);
   const open = (): Relay =>
     new Relay({
       sql,

@@ -122,8 +122,8 @@ async function useLink(url: string): Promise<void> {
   const response = await fetch(url, {
     method: "POST",
     body: new URLSearchParams({
-      backend: "switchbot",
-      sealed: await sealFor(key, "switchbot", values),
+      backend: "demo",
+      sealed: await sealFor(key, "demo", values),
     }),
   });
   assert.match(await response.text(), /Found 2 frames/);
@@ -316,7 +316,7 @@ test("--check says what works, with or without a running relay, and sends nothin
   const task = await app.use("send_picture", { frame_id: "hall", image_url: PICTURE });
   const running = checkup("check");
   assert.match(running, /It is running now[\s\S]*\[NOTE\] A picture is waiting for Hall/);
-  assert.match(running, /\[WORKS\] SwitchBot is connected/);
+  assert.match(running, /\[WORKS\] SwitchBot \(made up\) is connected/);
   await app.close();
   assert.equal(await ended(app.pid), true);
 
@@ -364,4 +364,18 @@ test("says what it is when a person starts it by mistake", () => {
   const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   assert.equal(run("--version").trim(), version);
   assert.match(run("--help"), /An AI app starts this program/);
+});
+
+test("doesn't guess when the setting for made-up frames is mistyped", () => {
+  const env = { ...process.env, IMAGE_FRAME_FOLDER: join(home, "typo"), DEMO_FRAMES: "yes" };
+  const { status, stderr } = spawnSync(process.execPath, [start], { env, encoding: "utf8" });
+  assert.equal(status, 1);
+  assert.match(stderr, /DEMO_FRAMES must be "true" or "false"/);
+});
+
+test("names its own version in its README", () => {
+  const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const readme = readFileSync(join(home, "node_modules/image-frame/README.md"), "utf8");
+  assert.ok(readme.includes(`image-frame@${version}`));
+  assert.ok(!readme.includes("<version>"));
 });

@@ -149,7 +149,7 @@ more right before npm publishes. Don't loosen it to make a check pass.
 `npm/` is the npm package `image-frame`. `pnpm build:npm` adds the relay to it as one file, in `dist/npm`. It
 has no dependencies and no install scripts, and should stay that way. Its version is always the relay's, and
 the build stops if they differ, so after `pnpm changeset version`, put the new version in `npm/package.json`
-and in the README's commands too.
+and in the commands of `README.md` and `guides/own-computer.md` too. The package's own README gets it by itself.
 
 Once the release is out, start the workflow "Publish to npm" on `main`. It builds the package from the tag of
 that release. Published versions can't be replaced. Then put the version in `NPX` in `installer/wrangler.jsonc`
@@ -163,8 +163,8 @@ two days. Then revoke it with `npm trust revoke`, and run the script again.
 
 The workflow "Publish the Docker image" builds the newest release for amd64 and arm64, and puts it on
 GitHub's registry. Only the maintainer starts it, and the first time with "Nothing was ever
-published" ticked. A published version is never replaced. Before a release, put its number in the README's
-`compose.yaml`.
+published" ticked. A published version is never replaced. Before a release, put its number in the
+`compose.yaml` of `guides/docker.md`.
 
 ## Adding a maker
 

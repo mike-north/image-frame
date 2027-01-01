@@ -1,0 +1,189 @@
+# Set up Image Frame with Docker
+
+The relay runs on a computer of yours that is always on, such as a home server. Nothing of it is on Cloudflare.
+Your own programs can use it over REST, and AI apps over MCP. It takes about 20 minutes, a part of it
+waiting.
+
+Not sure? See the [other ways to run it](../README.md#set-it-up).
+
+## What you need
+
+- A computer that is always on, with [Docker](https://docs.docker.com/get-started/get-docker/). Check that
+  `docker compose version` says 2.20 or later.
+- A SwitchBot AI Art Frame that already works with the SwitchBot app, and has **Cloud Service** turned on there,
+  or a [Samsung The Frame](../README.md#samsung-the-frame). No frame yet? Step 1 has made-up ones.
+- Only for AI apps on the web or your phone: an https address that leads to this computer. See
+  [step 5](#5-let-ai-apps-on-the-web-reach-it).
+
+## 1. Make two files
+
+Make a folder, such as `image-frame`, and open a terminal in it.
+
+**`passphrase.txt`** holds the passphrase that you sign in to your relay with. On Linux and Mac, this makes a
+random one and shows it:
+
+```sh
+LC_ALL=C tr -dc 'a-km-np-z2-9' </dev/urandom | head -c 20 | sed 's/..../&-/g;s/-$//' > passphrase.txt
+cat passphrase.txt
+```
+
+On Windows, make the file with a text editor, and put at least 16 characters in it. Save the passphrase in your
+password manager too. The relay reads the file as user 1000, which is not you on every computer, so the file must
+stay readable for others.
+
+**`compose.yaml`** tells Docker what to run:
+
+```yaml
+services:
+  relay:
+    build: https://github.com/mike-north/image-frame.git#v0.4.0
+    restart: unless-stopped
+    ports: ["127.0.0.1:8787:8787"]
+    volumes: ["relay:/data"]
+    secrets: [passphrase]
+    environment:
+      OWNER_PASSPHRASE_FILE: /run/secrets/passphrase
+      # To try it without a frame:
+      # DEMO_FRAMES: "true"
+      # For a tunnel or proxy, both of these:
+      # PUBLIC_URL: https://relay.example
+      # BEHIND_PROXY: "true"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  relay:
+secrets:
+  passphrase:
+    file: ./passphrase.txt
+```
+
+**To try it without a frame,** remove the `# ` before `DEMO_FRAMES`. The relay then has two made-up frames, Hall
+and Stairs, and nothing that you send them leaves the relay.
+
+## 2. Start it
+
+```sh
+docker compose up --detach --wait
+```
+
+The first time, Docker builds the relay, which takes a few minutes. When the command ends without an error, the
+relay is ready. If it doesn't, `docker compose logs` says why.
+
+## 3. Connect your frames
+
+1. On the same computer, open http://localhost:8787/owner . Type your passphrase and press
+   **Connect my frames**. If that computer has no screen, run this on another one, and open the address there:
+   `ssh -L 8787:localhost:8787 <you>@<that computer>`.
+2. Fill in the two values. The page says where the SwitchBot app shows them. Made-up frames have made-up values,
+   which the page shows too. If the page has several forms, fill in only the one of your frame's maker.
+3. Press **Connect**. The page says how many frames it found.
+
+## 4. Send your first picture
+
+1. Go back to http://localhost:8787/owner , type your passphrase and press **API keys**. Give the key a name, leave
+   the rest as it is, type your passphrase again and press **Make a key**. Copy it, because it is shown only once.
+2. List your frames. Put your key in place of `<key>`:
+
+   ```sh
+   RELAY_KEY="<key>"
+   curl http://localhost:8787/api/v1/frames -H "Authorization: Bearer $RELAY_KEY"
+   ```
+
+3. Send a picture to one of them. Put its `frame_id` from the answer in place of `hall`:
+
+   ```sh
+   curl http://localhost:8787/api/v1/frames/hall/pictures -H "Authorization: Bearer $RELAY_KEY" \
+     -d '{ "image_url": "https://image-frame.com/wheat.jpg" }'
+   ```
+
+   The answer is a task with a `task_id`. The picture is a painting by Van Gogh.
+
+4. Ask how it goes. Put the `task_id` in place of `<task>`:
+
+   ```sh
+   curl "http://localhost:8787/api/v1/tasks/<task>?wait=50" -H "Authorization: Bearer $RELAY_KEY"
+   ```
+
+   It answers when the picture is done, or else after 50 seconds. Ask again until `finished` is `true`. The first
+   picture after connecting is `waiting` for about 6 minutes, because the relay doesn't know when the frame last
+   changed. `sends_at` says until when. Then it is `sent`, and the frame takes a minute or two to draw it. At the
+   end it is `probably_showing`, because only a look at the wall can prove it. If it ends as `failed` or
+   `unconfirmed`, `message` says why.
+
+**Done.** You can send any picture that has a link which everyone can open. A frame rests for 6 minutes between
+pictures, so a second one waits for a while. [REST](../README.md#rest) has everything else that a program can do,
+and this script sends a picture and waits for it:
+
+```sh
+#!/bin/sh
+# Use: RELAY_KEY=<key> sh send.sh hall https://image-frame.com/wheat.jpg
+api=http://localhost:8787/api/v1
+ask() { curl --silent --show-error -H "Authorization: Bearer $RELAY_KEY" "$@"; }
+
+answer=$(ask "$api/frames/$1/pictures" -d "{ \"image_url\": \"$2\" }")
+task=$(echo "$answer" | sed -n 's/.*"task_id":"\([^"]*\)".*/\1/p')
+[ -n "$task" ] || { echo "$answer"; exit 1; }
+echo "$answer" | sed -n 's/.*"message":"\([^"]*\)".*/\1/p'
+while echo "$answer" | grep -q '"finished":false'; do
+  next=$(ask "$api/tasks/$task?wait=50") && answer=$next || sleep 10
+done
+echo "$answer"
+```
+
+**With Claude Code on the same computer,** run this, and sign in with your passphrase in the browser that opens:
+
+```sh
+claude mcp add --scope user --transport http image-frame http://localhost:8787/mcp
+claude mcp login image-frame
+```
+
+Then ask it to list your picture frames, and to send one of them a picture.
+
+## 5. Let AI apps on the web reach it
+
+AI apps on the web or your phone need an https address that the internet can reach. Anyone can then open your
+relay's pages, but needs the passphrase or a key to do anything. So use a long random passphrase, as the one from
+step 1.
+
+1. Get an address. If you have none, a tunnel is the easiest. With [Tailscale](https://tailscale.com/download),
+   which has a free plan, install it on this computer, sign in, and run:
+
+   ```sh
+   tailscale funnel --bg 8787
+   ```
+
+   The first time, it shows a link for allowing this. Then it shows your address, such as `https://<this
+   computer>.<your network>.ts.net`. `tailscale funnel reset` ends it again. We haven't tried this tunnel with the
+   relay yet. [Tailscale's own guide](https://tailscale.com/docs/features/tailscale-funnel) has more.
+2. In `compose.yaml`, remove the `# ` before `PUBLIC_URL` and `BEHIND_PROXY`, and set `PUBLIC_URL` to your
+   address. Do this before you sign in any app, because apps are signed in to that address.
+3. Run `docker compose up --detach --wait` again.
+4. Check it: open `https://<your address>/health` on your phone, with Wi-Fi off. It should say `"status":"ok"`.
+5. In your AI app, add `https://<your address>/mcp` as a custom connector, and sign in with your passphrase.
+   [The guide for Cloudflare](cloudflare.md#5-add-it-to-your-ai-app) shows where that is in Claude.
+
+**With a proxy of your own,** such as Caddy or nginx: pass on the `Host` header unchanged. If the proxy sets
+`X-Forwarded-Proto`, that must be `https`, also when there is a second proxy behind the first.
+
+## Change from made-up frames to your own
+
+Put the `# ` before `DEMO_FRAMES` again, and run `docker compose up --detach --wait`. The made-up
+frames are gone then. Do step 3 again with the values from the SwitchBot app. Your keys and apps stay.
+
+## If something doesn't work
+
+| What you see | What to do |
+| --- | --- |
+| `docker compose up` ends with an error | `docker compose logs` says what is wrong, in a sentence |
+| The passphrase file can't be read | Run `chmod 644 passphrase.txt`, and start it again |
+| "Too many tries" | Each time that you type the passphrase counts, also when it is right: ten in 15 minutes. Wait, and go on |
+| "port is already allocated" | Another program uses 8787. Change the first number, as in `"127.0.0.1:8788:8787"`, and use it in every address |
+| The owner page doesn't open from another computer | It works only on the computer itself, or over https |
+| "This link no longer works" | A link to connect frames works once, for 15 minutes. Start again at `/owner` |
+| The maker refuses the values | Copy the token and the secret key again, and check that they aren't swapped |
+| "Connected, but no frames found" | In the SwitchBot app, turn on Cloud Service for each frame |
+| Anything else | Open `http://localhost:8787/owner`, type your passphrase and press **Check my relay**. It says what is wrong, and what to do |
+
+Next: [settings, backups and upgrades](../README.md#run-it-with-docker) and
+[keeping it safe](../README.md#keeping-it-safe).

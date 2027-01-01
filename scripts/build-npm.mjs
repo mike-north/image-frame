@@ -1,6 +1,14 @@
 // Builds the npm package into dist/npm, with everything it needs but Node, and the licenses of what is in
 // it. It has no dependencies, so nothing else is installed with it.
-import { appendFileSync, chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { build } from "esbuild";
 import { noticesOf } from "./notices.mjs";
 
@@ -15,9 +23,10 @@ if (relay !== npm) {
 const folder = "dist/npm";
 rmSync(folder, { recursive: true, force: true });
 mkdirSync(folder, { recursive: true });
-for (const file of ["package.json", "README.md", "start.js"]) {
-  copyFileSync(`npm/${file}`, `${folder}/${file}`);
-}
+for (const file of ["package.json", "start.js"]) copyFileSync(`npm/${file}`, `${folder}/${file}`);
+// People copy its commands, so they name the version that they came with.
+const readme = readFileSync("npm/README.md", "utf8").replaceAll("<version>", npm);
+writeFileSync(`${folder}/README.md`, readme);
 chmodSync(`${folder}/start.js`, 0o755);
 const outfile = `${folder}/relay.js`;
 const { metafile } = await build({

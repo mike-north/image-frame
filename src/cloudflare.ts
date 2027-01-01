@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
-import { createBackends, createFetch } from "./backends/index.ts";
+import { demoFetch } from "./backends/demo.ts";
+import { createBackends } from "./backends/index.ts";
 import type { Checkup } from "./checkup.ts";
 import type { Env } from "./env.ts";
 import {
@@ -21,12 +22,13 @@ export class RelayObject extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    const demo = env.DEMO_FRAMES === "true";
     this.#relay = new Relay({
       sql: ctx.storage.sql,
       wakeAt: (time) => ctx.waitUntil(ctx.storage.setAlarm(time)),
       background: (work) => ctx.waitUntil(work),
-      backends: createBackends(),
-      fetch: createFetch(env.DEMO_FRAMES === "true"),
+      backends: createBackends(demo),
+      fetch: demo ? demoFetch(ctx.storage.sql) : (input, init) => fetch(input, init),
       // No maker that it can reach takes files alone.
       openLink: null,
       upgrade: INSTALL_PAGE,

@@ -1,5 +1,4 @@
 import type { AddressInfo } from "node:net";
-import { createBackends, createFetch } from "../backends/index.ts";
 import { answer, type Front } from "../front.ts";
 import { type Address, createHttpServer } from "./http.ts";
 import { createKv } from "./kv.ts";
@@ -14,8 +13,6 @@ export interface ServeOptions extends Address, OpenOptions {
   port: number;
   passphrase: string;
   passphraseIsIn: string;
-  /** Made-up frames instead of real ones, if no `fetch` is given. */
-  demo: boolean;
 }
 
 export interface Serving extends Pick<OpenRelay, "relay" | "sql" | "broken"> {
@@ -26,13 +23,8 @@ export interface Serving extends Pick<OpenRelay, "relay" | "sql" | "broken"> {
 
 /** Runs the whole relay, with its pages, MCP and REST, on this computer. */
 export async function serve(options: ServeOptions): Promise<Serving> {
-  const { host, port, passphrase, passphraseIsIn, demo, origin, behindProxy, ...rest } = options;
-  const open = openRelay({
-    // The makers that are reached only from home have no made-up frames.
-    ...(demo && { backends: [...createBackends().values()] }),
-    fetch: createFetch(demo),
-    ...rest,
-  });
+  const { host, port, passphrase, passphraseIsIn, origin, behindProxy, ...rest } = options;
+  const open = openRelay(rest);
   const front: Omit<Front, "caller" | "isPrivate"> = {
     relay: open.relay,
     upgradeAdvice: () => open.relay.upgradeAdvice(),

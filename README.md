@@ -7,8 +7,7 @@ You run your own copy, on [your own Cloudflare account](#set-it-up), on
 gives your AI apps (over MCP) and your programs (over REST) one safe way to send a picture:
 
 - **It reaches frames and nothing else.** The same credentials may also open your front door. The
-  relay can only list frames, check them and send pictures. There is no way to pass on any other
-  command.
+  relay can only reach frames. It passes on nothing for any other device, and nothing that deletes or resets.
 - **It is gentle.** E-paper needs rest between pictures, and makers limit how often they may be
   called. The relay keeps those limits for each frame and overall, whoever is asking.
 - **It delivers, and that's all.** A picture is never resized, cropped, recoloured or compressed. It
@@ -25,25 +24,24 @@ It works with SwitchBot AI Art Frames today. Support for Samsung's The Frame is 
 
 ## Set it up
 
-You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and a free
-[GitHub account](https://github.com/signup), which gets your copy of the code.
+Each way has a guide that goes from nothing to your first picture. Each can also be tried with made-up frames.
 
-1. Press the button. Cloudflare makes the storage by itself and asks you for one thing: a passphrase.
-   Make it up yourself, at least 16 characters long. It is how you sign in to your relay.
+| Where it runs | Choose it if | You need |
+| --- | --- | --- |
+| **[Cloudflare](guides/cloudflare.md)** | You want your frames in AI apps on the web or your phone. It is always on, and there is no computer to look after | Free Cloudflare and GitHub accounts |
+| **[Your own computer](guides/own-computer.md)** | You use an AI app on that computer, such as Claude Desktop or Claude Code. It is the quickest to set up | Node 22.19 or later |
+| **[Docker](guides/docker.md)** | You have a home server, and want nothing on Cloudflare. For AI apps on the web it also needs an https address | A computer that is always on, with Docker |
 
-   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/mike-north/image-frame)
-2. In your AI app, add `https://<your relay>/mcp` as a custom connector, and sign in with the
-   passphrase.
-3. Ask the app to list your frames. It gives you a link that works once. Open it on your phone and
-   paste the two values from the SwitchBot app. The page says where to find them.
+On Cloudflare and with Docker, your own programs can use [REST](#rest) too. A [Samsung TV](#samsung-the-frame) works
+only from your own computer or with Docker. To move to another place later, turn the old relay off first, then set up
+the new one and connect your frames again. Delete the old one once the new one works.
 
-You can also make that link yourself, at `https://<your relay>/owner`.
-
-**Something doesn't work?** Open that same page and choose "Check my relay". It says what is wrong and what to
+**Something doesn't work?** Open `https://<your relay>/owner` and choose "Check my relay". On your own computer,
+run `npx -y image-frame@0.4.0 --check` in a terminal. It says what is wrong and what to
 do about it. It asks your frames nothing, and shows no keys.
 
 <details>
-<summary>Deploying from the command line instead</summary>
+<summary>Deploying to Cloudflare from the command line instead</summary>
 
 ```sh
 pnpm install
@@ -57,40 +55,8 @@ pnpm exec wrangler secret put OWNER_PASSPHRASE
 ## On your own computer
 
 From version 0.4.0 on, the relay also runs on your computer, for the AI apps there. It needs no account and
-no passphrase. It has the same tools and limits as on Cloudflare, but no REST API.
-
-It also works with [Samsung The Frame](#samsung-the-frame). It suits a computer that is on while you use your frames. AI apps on the web or your phone can't reach it.
-For those, use Cloudflare or Docker.
-
-1. Install [Node](https://nodejs.org) 22.19 or later.
-2. Add the relay to your AI app. The app starts it by itself.
-
-   **Claude Desktop:** open Settings, then Developer, then Edit Config. Put this in the file, save it, quit
-   the app completely and open it again:
-
-   ```json
-   {
-     "mcpServers": {
-       "image-frame": {
-         "command": "npx",
-         "args": ["-y", "image-frame@0.4.0"]
-       }
-     }
-   }
-   ```
-
-   **Claude Code:** run this in a terminal.
-
-   ```sh
-   claude mcp add --scope user --transport stdio image-frame -- npx -y image-frame@0.4.0
-   ```
-
-   **Other apps** that can start an MCP server need the same command: `npx -y image-frame@0.4.0`.
-3. Ask the app to list your frames. It gives you a link that works once. Open it in a browser on the same
-   computer, and paste the two values from the SwitchBot app.
-
-Always give the exact version, as above. Without it, npx may run a newer version that you didn't choose, or
-an old one that it still has.
+no passphrase. It has the same tools and limits as on Cloudflare, but no REST API. **[The guide](guides/own-computer.md)
+has the steps.** AI apps on the web or your phone can't reach it. For those, use Cloudflare or Docker.
 
 **A picture can only be sent while an AI app that uses the relay is open.** One that still waits when you
 close the last app is kept, and sent the next time one starts. If you use several apps, they share one
@@ -112,10 +78,11 @@ the credentials.
 | Setting | What it does |
 | --- | --- |
 | `IMAGE_FRAME_FOLDER` | Another folder, as a full path. It must be on this computer's own disk. Choose one that only you can read, above all on Windows, where the relay can't see to that. Don't use one that a relay in Docker uses |
-| `DEMO_FRAMES` | `true` uses made-up frames, and keeps them apart from your real ones. The token is `fake-token` and the secret `fake-secret` |
+| `DEMO_FRAMES` | `true` uses made-up frames, and keeps them apart from your real ones |
 | `VERSION_CHECK` | `off` never looks up versions. See below |
 
-They are environment variables. In Claude Desktop's file, they go in `"env": { }` beside `"args"`.
+They are environment variables. In Claude Desktop's file, they go in `"env": { }` beside `"args"`. In Claude Code,
+put `--env NAME=value` right after `image-frame`, before the `--`.
 
 ### Upgrade on your own computer
 
@@ -129,47 +96,9 @@ then a version that turns out to be dangerous can't be stopped on your computer.
 
 ## Run it with Docker
 
-From version 0.4.0 on, the relay also runs on a computer of your own that is always on, with nothing on Cloudflare. It has the
-same tools, REST API and limits.
-
-1. Make a passphrase, in a file called `passphrase.txt`. Keep a copy in your password manager.
-
-   ```sh
-   LC_ALL=C tr -dc 'a-km-np-z2-9' </dev/urandom | head -c 20 | sed 's/..../&-/g;s/-$//' > passphrase.txt
-   ```
-
-2. Save this next to it as `compose.yaml`, and run `docker compose up --detach`. The first time, Docker
-   builds the relay, which takes a few minutes.
-
-   ```yaml
-   services:
-     relay:
-       build: https://github.com/mike-north/image-frame.git#v0.4.0
-       restart: unless-stopped
-       ports: ["127.0.0.1:8787:8787"]
-       volumes: ["relay:/data"]
-       secrets: [passphrase]
-       environment:
-         OWNER_PASSPHRASE_FILE: /run/secrets/passphrase
-         # For a tunnel or proxy, both of these:
-         # PUBLIC_URL: https://relay.example
-         # BEHIND_PROXY: "true"
-       read_only: true
-       cap_drop: [ALL]
-       security_opt: ["no-new-privileges:true"]
-   volumes:
-     relay:
-   secrets:
-     passphrase:
-       file: ./passphrase.txt
-   ```
-
-3. Open http://localhost:8787/owner on that computer, and choose "Connect my frames".
-
-**AI apps on the web, such as Claude, need an https address that the internet can reach.** Put a tunnel or
-a proxy with a certificate in front of the relay. Set `PUBLIC_URL` to its address, and `BEHIND_PROXY` to
-`true`. The proxy must pass on the `Host` header unchanged. If it sets `X-Forwarded-Proto`, that must be `https`, also when there
-is a second proxy behind the first.
+From version 0.4.0 on, the relay also runs on a computer of your own that is always on, with nothing on
+Cloudflare. It has the same tools, REST API and limits. **[The guide](guides/docker.md) has the steps,** also
+for letting AI apps on the web reach it.
 
 Programs on the same computer can use `http://localhost:8787`. To let others at home use REST, publish the
 port as `"8787:8787"`. A key then crosses your network unencrypted. The owner page and sign-in only work
@@ -181,7 +110,7 @@ over https or on the computer itself.
 | `PUBLIC_URL` | The https address that people and apps use. Set it before you sign in apps, because they are signed in to that address |
 | `BEHIND_PROXY` | `true` if everything reaches the relay through your proxy or tunnel. Wrong passphrases are then counted for each visitor, by the last address in `X-Forwarded-For`. Without it, strangers who try wrong ones lock you out too. Leave it off when there is no proxy, because callers could then fake their address |
 | `VERSION_CHECK` | `off` turns off the look-up of newer versions, which is on by default. Then you aren't told about new versions, and a dangerous version can't be stopped on your relay. Turn it off where your network blocks the look-up too, because requests could otherwise wait for it for up to 3 seconds |
-| `DEMO_FRAMES` | `true` uses made-up frames. The token is `fake-token` and the secret `fake-secret` |
+| `DEMO_FRAMES` | `true` uses made-up frames in place of your real ones |
 
 **Everything the relay keeps is in `/data`**: the frames, signed-in apps, keys and waiting pictures. Stopping
 it at any moment is safe. A waiting picture is sent when it runs again. Only one relay can use a folder at a
@@ -209,6 +138,7 @@ stopped until you upgrade.
 | `wait_for_task` | Answers when a task is finished, or after up to 50 seconds |
 | `cancel_task` | Cancels a picture that hasn't been sent |
 | `get_current_picture` | A temporary link to what the maker believes is showing. It is the maker's own, and may contain its id for the frame |
+| `send_command` | Rarely needed. Sends a frame another command of its maker's, such as `next` |
 | `describe_frame` | Notes a frame's room and picture size, which SwitchBot doesn't report |
 | `create_setup_link` | A link for connecting the frames, or replacing the credentials |
 
