@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import { join } from "node:path";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { RelayError } from "../../src/errors.ts";
 import type { CallTool } from "../../src/mcp.ts";
 import { FolderInUseError } from "../../src/node/database.ts";
@@ -113,6 +113,7 @@ it("goes on with the relay when the other process ends, and hands a picture over
         seen.push({ by, id: (input as { request_id?: string }).request_id });
         return answers ? { by } : new Promise(() => {});
       },
+      broken: new Promise(() => {}),
       close: async () => {
         taken = false;
       },
@@ -154,4 +155,48 @@ it("keeps its data in the user's own profile, where nothing syncs it", () => {
   expect(folder("win32", { LOCALAPPDATA: "/local" })).toBe("/local/image-frame");
   expect(folder("linux", { IMAGE_FRAME_FOLDER: "/own" })).toBe("/own");
   expect(() => folder("linux", { IMAGE_FRAME_FOLDER: "own" })).toThrow("full path");
+});
+
+it("starts the relay again when its data could not be stored", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const folder = tempFolder();
+  await mkdir(folder);
+  const events: string[] = [];
+  let fail = () => {};
+  const member = takePart(folder, () => {
+    const number = events.push("start");
+    return {
+      call: async () => ({ number }),
+      broken: new Promise<void>((resolve) => {
+        fail = resolve;
+      }),
+      close: async () => void events.push("close"),
+    };
+  });
+  expect(await member.call("list_frames", {})).toEqual({ number: 1 });
+  fail();
+  await expect.poll(() => events).toEqual(["start", "close"]);
+  const next = member.call("list_frames", {});
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(await next).toEqual({ number: 3 });
+  await member.close();
+});
+
+it("says why the folder can't be used, and looks again by itself", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const folder = tempFolder();
+  let tries = 0;
+  const member = takePart(folder, () => {
+    tries++;
+    throw Object.assign(new Error(`no access to ${folder}`), { code: "EACCES" });
+  });
+  const refused = await member.call("list_frames", {}).catch((error: unknown) => error);
+  expect(refused).toMatchObject({ code: "internal", message: expect.stringContaining("(EACCES)") });
+  expect(String(refused)).not.toContain(folder);
+  const before = tries;
+  await vi.advanceTimersByTimeAsync(31_000);
+  expect(tries).toBeGreaterThan(before);
+  await member.close();
 });

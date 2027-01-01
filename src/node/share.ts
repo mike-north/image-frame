@@ -14,8 +14,10 @@ import { type CallTool, isTool } from "../mcp.ts";
  * pretend to be the relay. Then each line is a message in JSON.
  */
 const FILE = "share.json";
-/** Above the largest picture as base64. */
-const MAX_LINE = 8 * 1024 * 1024;
+/** The longest message from an AI app. The largest picture that a maker takes fits in, as base64. */
+export const MAX_MESSAGE = 32 * 1024 * 1024;
+/** Above that, so that whatever an app may send gets through to the relay, which then judges it. */
+const MAX_LINE = 2 * MAX_MESSAGE;
 const MAX_GREETING = 1024;
 const GREET_MS = 5_000;
 /** The path of a socket may have little more than a hundred bytes. */

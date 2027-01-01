@@ -14,14 +14,31 @@ export interface SetupPage {
 
 /** Serves the page behind a setup link to this computer only, and only while a link is open. */
 export function createSetupPage(relay: Relay, words: SetupWords): SetupPage {
-  let server: Server | null = null;
+  /** Kept before it is there, so that links made at the same moment share it. */
+  let server: Promise<Server> | null = null;
   let end: NodeJS.Timeout | undefined;
+  /** The links that are still open, and when they expire. */
+  const links = new Map<string, number>();
 
-  const close = () => {
+  const close = (all = false) => {
     clearTimeout(end);
-    server?.close();
-    server?.closeIdleConnections();
+    links.clear();
+    server
+      ?.then((open) => {
+        open.close();
+        if (all) open.closeAllConnections();
+        else open.closeIdleConnections();
+      })
+      .catch(() => {});
     server = null;
+  };
+  /** Closes the page once no link is open. */
+  const tidy = () => {
+    clearTimeout(end);
+    const now = Date.now();
+    for (const [secret, expiresAt] of links) if (expiresAt <= now) links.delete(secret);
+    if (links.size === 0) return close();
+    end = setTimeout(tidy, Math.max(...links.values()) - now).unref();
   };
   const open = async (): Promise<Server> => {
     const made = createHttpServer({ origin: null, behindProxy: false }, async (request) => {
@@ -51,24 +68,34 @@ export function createSetupPage(relay: Relay, words: SetupWords): SetupPage {
       return messagePage("Not found", "There is nothing at this address.", 404);
     }
     const response = await setUp(request, relay, secret, words);
-    // The link was used, so there is nothing left to serve once this answer is out.
-    if (request.method === "POST" && response.ok) setImmediate(close);
+    if (request.method === "POST" && response.ok) {
+      links.delete(secret);
+      // Once this answer is out.
+      setImmediate(tidy);
+    }
     return response;
   };
 
   return {
     createLink: async () => {
-      server ??= await open();
-      const { port } = server.address() as AddressInfo;
-      const link = await relay.createSetupLink(`http://${HOST}:${port}`);
-      clearTimeout(end);
-      end = setTimeout(close, Date.parse(link.expires_at) - Date.now()).unref();
-      return link;
+      for (;;) {
+        server ??= open();
+        const mine = server;
+        let port: number;
+        try {
+          ({ port } = (await mine).address() as AddressInfo);
+        } catch (error) {
+          if (server === mine) server = null;
+          throw error;
+        }
+        const link = await relay.createSetupLink(`http://${HOST}:${port}`);
+        // It may have closed in the meantime, when the last other link was used.
+        if (server !== mine) continue;
+        links.set(link.url.split("/").at(-1) ?? "", Date.parse(link.expires_at));
+        tidy();
+        return link;
+      }
     },
-    close: () => {
-      const open = server;
-      close();
-      open?.closeAllConnections();
-    },
+    close: () => close(true),
   };
 }

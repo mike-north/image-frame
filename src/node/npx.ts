@@ -6,7 +6,7 @@
 import { join } from "node:path";
 import { StdioServerTransport, serveStdio } from "@modelcontextprotocol/server/stdio";
 import { version } from "../../package.json";
-import { createFetch } from "../backends/index.ts";
+import { createBackends, createFetch } from "../backends/index.ts";
 import { callTools, createServer } from "../mcp.ts";
 import type { Upgrade } from "../version.ts";
 import { dataFolder } from "./folder.ts";
@@ -14,6 +14,7 @@ import { keychain, noKeychain } from "./keychain.ts";
 import { type OwnRelay, takePart } from "./member.ts";
 import { openRelay } from "./open.ts";
 import { createSetupPage } from "./setup-page.ts";
+import { MAX_MESSAGE } from "./share.ts";
 import { readVersionCheck } from "./version-check.ts";
 
 const GUIDE = "https://github.com/mike-north/image-frame#on-your-own-computer";
@@ -64,6 +65,8 @@ function run(): void {
       upgrade: UPGRADE,
       runsAs: "npx",
       lookUpVersions,
+      // The makers that are reached only from home have no made-up frames.
+      ...(demo && { backends: [...createBackends().values()] }),
       fetch: createFetch(demo),
       vault: isMac ? keychain : noKeychain,
       whileWaiting: WHILE_WAITING,
@@ -76,6 +79,7 @@ function run(): void {
     });
     return {
       call: callTools(open.relay, page.createLink),
+      broken: open.broken,
       close: () => {
         page.close();
         return open.close();
@@ -84,8 +88,15 @@ function run(): void {
   };
 
   const member = takePart(folder, start);
+  /** It also closes by itself, such as after a message that is too long. Then nobody hears us any more. */
+  class Connection extends StdioServerTransport {
+    override async close() {
+      await super.close();
+      stop();
+    }
+  }
   const serving = serveStdio(() => createServer(member.call, ABOUT), {
-    transport: new StdioServerTransport(process.stdin, process.stdout),
+    transport: new Connection(process.stdin, process.stdout, { maxBufferSize: MAX_MESSAGE }),
     onerror: (error) => console.error("A message could not be read.", error.message),
   });
   let stopping = false;

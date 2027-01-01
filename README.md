@@ -56,7 +56,7 @@ pnpm exec wrangler secret put OWNER_PASSPHRASE
 From version 0.4.0 on, the relay also runs on your computer, for the AI apps there. It needs no account and
 no passphrase. It has the same tools and limits as on Cloudflare, but no REST API.
 
-It suits a computer that is on while you use your frames. AI apps on the web or your phone can't reach it.
+It also works with [Samsung The Frame](#samsung-the-frame). It suits a computer that is on while you use your frames. AI apps on the web or your phone can't reach it.
 For those, use Cloudflare or Docker.
 
 1. Install [Node](https://nodejs.org) 22.19 or later.
@@ -108,7 +108,7 @@ the credentials.
 
 | Setting | What it does |
 | --- | --- |
-| `IMAGE_FRAME_FOLDER` | Another folder, as a full path. It must be on this computer's own disk. Don't use one that a relay in Docker uses |
+| `IMAGE_FRAME_FOLDER` | Another folder, as a full path. It must be on this computer's own disk. Choose one that only you can read, above all on Windows, where the relay can't see to that. Don't use one that a relay in Docker uses |
 | `DEMO_FRAMES` | `true` uses made-up frames, and keeps them apart from your real ones. The token is `fake-token` and the secret `fake-secret` |
 | `VERSION_CHECK` | `off` never looks up versions. See below |
 

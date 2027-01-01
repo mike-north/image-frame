@@ -7,10 +7,16 @@ import { GoneError, joinRelay, type Shared, share } from "./share.ts";
 
 /** How long to look for a relay before giving up. One that is stopping needs some seconds. */
 const LOOK_MS = 15_000;
+/** When to look again after that, in case nobody calls a tool. A picture may be waiting. */
+const AGAIN_MS = 30_000;
+/** How long to leave a relay alone that could not store its data. */
+const PAUSE_MS = 3_000;
 
 /** A relay that runs in this process, for everyone who uses the folder. */
 export interface OwnRelay {
   call: CallTool;
+  /** Resolves when it has to be started again. */
+  broken: Promise<void>;
   close(): Promise<void>;
 }
 
@@ -28,18 +34,20 @@ export interface Member {
 export function takePart(folder: string, start: () => OwnRelay): Member {
   let closing = false;
   let part: Promise<{ call: CallTool; close(): void | Promise<void> }>;
+  let again: NodeJS.Timeout | undefined;
 
   const findPart = async () => {
-    for (const end = Date.now() + LOOK_MS; ; ) {
+    // A clock that stands still while the computer sleeps, on most of them.
+    for (const end = performance.now() + LOOK_MS; ; ) {
       if (closing) throw new GoneError();
       try {
         return await lead();
       } catch (error) {
-        if (!(error instanceof FolderInUseError)) throw error;
+        if (!(error instanceof FolderInUseError)) throw unusable(error);
       }
       const shared = await joinRelay(folder).catch(() => null);
       if (shared) return follow(shared);
-      if (Date.now() > end) {
+      if (performance.now() > end) {
         throw new RelayError(
           "internal",
           "Another process on this computer has the relay, but doesn't answer.",
@@ -56,13 +64,16 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
       console.warn("Other AI apps can't use the relay while this one runs.", String(error));
       return null;
     });
-    return {
-      call: own.call,
-      close: () => {
-        sharing?.close();
-        return own.close();
-      },
+    const close = () => {
+      sharing?.close();
+      return own.close();
     };
+    void own.broken.then(async () => {
+      if (closing) return;
+      console.error("The relay starts again, because its data could not be stored.");
+      look(close().then(() => sleep(PAUSE_MS)));
+    });
+    return { call: own.call, close };
   };
   const follow = (shared: Shared) => {
     void shared.gone.then(() => {
@@ -70,11 +81,14 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
     });
     return shared;
   };
-  const look = () => {
-    part = findPart();
-    // Whoever calls a tool hears of it, and looks again.
-    part.catch((error: unknown) => {
-      if (!closing) console.error("The relay could not be started.", String(error));
+  const look = (first: Promise<unknown> = Promise.resolve()) => {
+    clearTimeout(again);
+    const mine = first.then(findPart);
+    part = mine;
+    mine.catch((error: unknown) => {
+      if (closing || part !== mine) return;
+      console.error("The relay could not be started.", String(error));
+      again = setTimeout(look, AGAIN_MS).unref();
     });
   };
   look();
@@ -112,8 +126,21 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
     },
     close: async () => {
       closing = true;
+      clearTimeout(again);
       const found = await part.catch(() => null);
       await found?.close();
     },
   };
+}
+
+/** Says what kind of thing is wrong, without the path, which has the owner's name in it. */
+function unusable(error: unknown): RelayError {
+  console.error("The relay's folder can't be used.", String(error));
+  const { code, errstr } = error as { code?: string; errstr?: string };
+  return new RelayError(
+    "internal",
+    `The relay can't use the folder on this computer that keeps its data${errstr || code ? ` (${errstr ?? code})` : ""}.`,
+    "Its owner can see more in this app's log. It tries again by itself.",
+    { cause: error },
+  );
 }

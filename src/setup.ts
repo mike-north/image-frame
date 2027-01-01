@@ -1,3 +1,4 @@
+import { BackendError } from "./backends/backend.ts";
 import { messagePage, setupPage } from "./pages.ts";
 import type { SetupForm, SetupResult } from "./relay.ts";
 import { SEAL_SCRIPT } from "./seal.ts";
@@ -33,7 +34,14 @@ export async function setUp(
   secret: string,
   { again, kept }: SetupWords = {},
 ): Promise<Response> {
-  const forms = await relay.setupForms(secret);
+  let forms: SetupForm[] | null;
+  try {
+    forms = await relay.setupForms(secret);
+  } catch (error) {
+    if (!(error instanceof BackendError)) throw error;
+    console.error("The setup page could not be made.", String(error.cause));
+    return messagePage("Not yet", `${error.message} Then reload this page.`, 503);
+  }
   if (!forms) {
     return messagePage(
       "This link no longer works",

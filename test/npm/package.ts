@@ -100,6 +100,11 @@ async function openApp(folder: string): Promise<App> {
 /** What the browser sends after sealing for the key on the page. */
 async function connect(app: App): Promise<string> {
   const { url } = (await app.use("create_setup_link")) as { url: string };
+  await useLink(url);
+  return url;
+}
+
+async function useLink(url: string): Promise<void> {
   const page = await (await fetch(url)).text();
   const key = /data-key="([\w-]+)"/.exec(page)?.[1] ?? "";
   const values = JSON.stringify({ token: "fake-token", secret: "fake-secret" });
@@ -111,7 +116,6 @@ async function connect(app: App): Promise<string> {
     }),
   });
   assert.match(await response.text(), /Found 2 frames/);
-  return url;
 }
 
 const frameIds = async (app: App) => {
@@ -207,6 +211,42 @@ test("several apps share one relay, and another goes on when its app closes", as
   assert.partialDeepStrictEqual(await waiting, { task_id: task.task_id, state: "waiting" });
   await others[2]?.use("cancel_task", { task_id: task.task_id });
   await others[2]?.close();
+});
+
+test("takes a large picture, also through another app's relay", async () => {
+  const first = await openApp("large");
+  await connect(first);
+  const second = await openApp("large");
+  // As large as the largest file that any maker takes.
+  const image_base64 = `iVBORw0KGgo${"A".repeat(26_999_989)}`;
+  for (const app of [first, second]) {
+    await assert.rejects(
+      app.use("send_picture", { frame_id: "hall", image_base64 }),
+      /file_too_large/,
+    );
+    assert.deepEqual(await frameIds(app), ["hall", "stairs"]);
+  }
+
+  // Nothing can be read after a message that is too long, so the program ends, and another goes on.
+  const tooLong = { frame_id: "hall", image_base64: "A".repeat(40_000_000) };
+  first.use("send_picture", tooLong).catch(() => {});
+  assert.equal(await ended(first.pid), true);
+  assert.deepEqual(await frameIds(second), ["hall", "stairs"]);
+  await Promise.all([first.close(), second.close()]);
+});
+
+test("has one setup page, for as long as any link is open", async () => {
+  const app = await openApp("links");
+  const made = await Promise.all([1, 2, 3].map(() => app.use("create_setup_link")));
+  const urls = made.map(({ url }) => String(url));
+  assert.equal(new Set(urls.map((url) => new URL(url).port)).size, 1);
+  for (const [index, url] of urls.entries()) {
+    assert.equal(await statusOf(url, "GET", {}), 200);
+    await useLink(url);
+    if (index < 2) assert.equal(await statusOf(url, "GET", {}), 410);
+    else await assert.rejects(fetch(url));
+  }
+  await app.close();
 });
 
 test("keeps its folder to its owner", { skip: isWindows }, () => {
