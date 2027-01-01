@@ -5,6 +5,7 @@ import {
   type OAuthHelpers,
   OAuthProvider,
 } from "@cloudflare/workers-oauth-provider";
+import { RelayError } from "./errors.ts";
 import { tooManyTries } from "./guesses.ts";
 import { consentPage, homePage, keyPage, messagePage, ownerPage, savePage } from "./pages.ts";
 import { sha256Hex } from "./picture.ts";
@@ -64,6 +65,8 @@ export interface Front {
   caller(request: Request): string;
   /** Whether nobody on the way can read this request. Only then may it carry the passphrase. */
   isPrivate(request: Request): boolean;
+  /** What the owner does to upgrade, where no page does it for them. Null if there is nothing to do. */
+  upgradeAdvice?(): string | null;
   /** Whether the install page, which is another site, may hand over the passphrase to be saved. */
   hasInstallPage: boolean;
   /** The relay for use after this request, because what comes with a request may end with it. */
@@ -130,14 +133,18 @@ export async function answer(
 ): Promise<Response> {
   const { origin, pathname } = new URL(request.url);
   if (pathname === "/health") return health(front);
+  const isApi = pathname.startsWith("/api/v1/");
   if (!isReady(front)) {
-    return messagePage(
-      "Almost there",
-      `Set the secret OWNER_PASSPHRASE to at least ${MIN_PASSPHRASE} characters ${front.passphraseIsIn}, then reload.`,
-      503,
+    const todo = `Set the secret OWNER_PASSPHRASE to at least ${MIN_PASSPHRASE} characters ${front.passphraseIsIn}`;
+    if (!isApi) return messagePage("Almost there", `${todo}, then reload.`, 503);
+    const error = new RelayError(
+      "not_ready",
+      "The owner hasn't set a passphrase that is long enough yet.",
+      `${todo}.`,
     );
+    return Response.json({ error: error.toBody() }, { status: error.httpStatus });
   }
-  if (pathname.startsWith("/api/v1/")) {
+  if (isApi) {
     const response = await front.relay.handleApi(request);
     return (
       response ??
@@ -294,7 +301,13 @@ async function authorize(request: Request, front: FrontWithOAuth): Promise<Respo
 async function owner(request: Request, front: FrontWithOAuth): Promise<Response> {
   const { relay } = front;
   const show = async (message?: string, status = 200) =>
-    ownerPage(await relay.version(), await relay.makers(), message, status);
+    ownerPage(
+      await relay.version(),
+      await relay.makers(),
+      message,
+      status,
+      front.upgradeAdvice?.(),
+    );
   if (request.method !== "POST") return show();
   const form = await request.formData();
   if (isFromAnotherSite(request) && form.get("action") !== "save") return fromAnotherSite();

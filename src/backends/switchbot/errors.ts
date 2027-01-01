@@ -21,16 +21,24 @@ export class SwitchBotError extends Error {
   readonly kind: SwitchBotErrorKind;
   readonly httpStatus: number | undefined;
   readonly statusCode: number | undefined;
+  /** What the picture's link answered, if SwitchBot said so. */
+  readonly linkStatus: number | undefined;
 
   constructor(
     kind: SwitchBotErrorKind,
     message: string,
-    details: { httpStatus?: number; statusCode?: number; cause?: unknown } = {},
+    details: {
+      httpStatus?: number;
+      statusCode?: number;
+      linkStatus?: number | undefined;
+      cause?: unknown;
+    } = {},
   ) {
     super(message, details.cause === undefined ? undefined : { cause: details.cause });
     this.kind = kind;
     this.httpStatus = details.httpStatus;
     this.statusCode = details.statusCode;
+    this.linkStatus = details.linkStatus;
   }
 }
 
@@ -51,4 +59,10 @@ export function kindForStatusCode(code: number, message = ""): SwitchBotErrorKin
   if (code === 151 || code === 160) return "unsupported";
   if (code === 161 || code === 171) return "device_offline";
   return "unknown";
+}
+
+/** What a link answered, from SwitchBot's words about a picture that it couldn't open. */
+export function linkStatusIn(message: string): number | undefined {
+  const status = /failed.*status (\d{3})/.exec(message)?.[1];
+  return status === undefined ? undefined : Number(status);
 }

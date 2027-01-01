@@ -4,16 +4,21 @@ import { MIN_PASSPHRASE } from "../front.ts";
 import type { Upgrade } from "../version.ts";
 import { FolderInUseError } from "./database.ts";
 import { serve } from "./serve.ts";
+import { readVersionCheck } from "./version-check.ts";
 
 const PORT = 8787;
 const FOLDER = "/data";
 
 const GUIDE = "https://github.com/mike-north/image-frame#upgrade-with-docker";
-const UPGRADE: Upgrade = {
+const change = (newest: string) =>
+  `Change the version in compose.yaml to v${newest}, then run: docker compose up --detach --build`;
+/** Exported for the tests. */
+export const UPGRADE: Upgrade = {
   url: GUIDE,
-  nextStep: () => `The owner can replace the container with a newer one: ${GUIDE} .`,
-  advice: () =>
-    `Replacing the container with a newer one takes a few minutes, as ${GUIDE} says, and the apps stay connected.`,
+  nextStep: (newest) =>
+    newest ? `${change(newest)} (see ${GUIDE} )` : `The owner can upgrade it as ${GUIDE} says.`,
+  advice: (newest) =>
+    `Version ${newest} is out. ${change(newest)} . The frames, apps and passphrase stay as they are.`,
 };
 
 class SettingError extends Error {}
@@ -30,6 +35,7 @@ export function readSettings(env: NodeJS.ProcessEnv) {
     origin,
     behindProxy,
     demo: yesOrNo(env, "DEMO_FRAMES"),
+    lookUpVersions: readVersionCheck(env),
   };
 }
 

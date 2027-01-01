@@ -59,11 +59,13 @@ export class CallLimit {
     );
   }
 
+  reached(): CallLimitError {
+    return new CallLimitError(`The daily limit of ${this.limit} calls to the maker is reached.`);
+  }
+
   /** Counts a call that is about to be made. Throws if there is none left for this purpose. */
   take(purpose: CallPurpose): void {
-    if (this.freeAt(purpose) !== null) {
-      throw new CallLimitError(`The daily limit of ${this.limit} calls to the maker is reached.`);
-    }
+    if (this.freeAt(purpose) !== null) throw this.reached();
     const now = this.#clock.now();
     this.#sql.exec("DELETE FROM calls WHERE at <= ?", now - DAY_MS);
     this.#sql.exec("INSERT INTO calls (backend, at) VALUES (?, ?)", this.#backend, now);
@@ -104,6 +106,13 @@ export class LimitedConnection {
     this.traits = traits;
     this.calls = calls;
     this.#connection = connection;
+  }
+
+  /** Only while the owner sets the relay up, because the frames may ask the owner something. */
+  async pair(): Promise<void> {
+    if (!this.#connection.pair) return;
+    this.calls.take("look");
+    await this.#connection.pair();
   }
 
   async listFrames(): Promise<Device[]> {

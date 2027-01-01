@@ -7,6 +7,7 @@ import {
   type MakerFields,
 } from "./backends/backend.ts";
 import { CallLimit, CallLimitError, LimitedConnection } from "./calls.ts";
+import { download } from "./download.ts";
 import { RelayError } from "./errors.ts";
 import { fenced } from "./fence.ts";
 import type { Host, Sql } from "./host.ts";
@@ -14,7 +15,7 @@ import { createMcp } from "./mcp.ts";
 import { MAX_EXTRA_LENGTH, sha256Hex, takePicture } from "./picture.ts";
 import { FrameQueue, type FrameView, type Task, type TaskInput } from "./queue.ts";
 import { setUpTables } from "./schema.ts";
-import { createKeyPair, type KeyPair, open } from "./seal.ts";
+import { createKeyPair, type KeyPair, open, seal } from "./seal.ts";
 import {
   advice,
   compare,
@@ -396,6 +397,7 @@ export class Relay {
     const connection = this.#connect(backend, sealed);
     let devices: Awaited<ReturnType<Connection["listFrames"]>>;
     try {
+      await connection.pair();
       devices = await connection.listFrames();
     } catch (error) {
       const known = error instanceof BackendError || error instanceof CallLimitError;
@@ -516,6 +518,24 @@ export class Relay {
     return JSON.parse(await open(await this.#openKeyPair(), backend, sealed)) as Credentials;
   }
 
+  /** What a maker gives out only after the setup, such as a TV's token. Kept sealed too. */
+  readonly secrets = {
+    get: async (name: string): Promise<string | null> => {
+      const row = this.#sql
+        .exec<{ sealed: string }>("SELECT sealed FROM secrets WHERE name = ?", name)
+        .toArray()[0];
+      return row ? open(await this.#openKeyPair(), `secret ${name}`, row.sealed) : null;
+    },
+    set: async (name: string, value: string): Promise<void> => {
+      const { publicKey } = await this.#keyPair();
+      this.#sql.exec(
+        "INSERT OR REPLACE INTO secrets (name, sealed) VALUES (?, ?)",
+        name,
+        await seal(publicKey, `secret ${name}`, value),
+      );
+    },
+  };
+
   /** The credentials stay sealed here, and are opened for each call. */
   #connect(backend: Backend, sealed: string): LimitedConnection {
     const connection = backend.connect(
@@ -530,7 +550,23 @@ export class Relay {
       limit: traits.callsPerDay,
       frames: () => this.queue.countFrames(id),
     });
-    return new LimitedConnection(connection, traits, calls);
+    return new LimitedConnection(this.#withLinks(backend, connection), traits, calls);
+  }
+
+  /** For a maker that takes files alone, downloads what is behind a link when it is sent. */
+  #withLinks({ takes, traits }: Backend, connection: Connection): Connection {
+    const { openLink } = this.#host;
+    if (takes.includes("url") || !openLink) return connection;
+    return {
+      ...connection,
+      send: async (deviceId, image, extra) => {
+        const file =
+          image.kind === "url"
+            ? await download(image.value, openLink, { maxBytes: traits.maxFileBytes })
+            : image;
+        await connection.send(deviceId, file, extra);
+      },
+    };
   }
 
   async #readList(backend: string, connection: LimitedConnection): Promise<void> {

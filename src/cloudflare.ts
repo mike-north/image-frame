@@ -19,6 +19,8 @@ export class RelayObject extends DurableObject<Env> {
       background: (work) => ctx.waitUntil(work),
       backends: createBackends(),
       fetch: createFetch(env.DEMO_FRAMES === "true"),
+      // No maker that it can reach takes files alone.
+      openLink: null,
       upgrade: INSTALL_PAGE,
     });
   }

@@ -12,9 +12,11 @@ gives your AI apps (over MCP) and your programs (over REST) one safe way to send
 - **It is gentle.** E-paper needs rest between pictures, and makers limit how often they may be
   called. The relay keeps those limits for each frame and overall, whoever is asking.
 - **It delivers, and that's all.** A picture is never resized, cropped, recoloured or compressed. It
-  is kept only until it has been delivered, and a link is passed on without being opened.
+  is kept only until it has been delivered, and a link is passed on without being opened
+  (except [for a TV](#samsung-the-frame)).
 
-It works with SwitchBot AI Art Frames today. Other makers can be added as adapters.
+It works with SwitchBot AI Art Frames today. Support for Samsung's The Frame is new and
+[hasn't been tried on a real TV](#samsung-the-frame). Other makers can be added as adapters.
 
 > **Status:** early. On Cloudflare's free plan it has sent a picture to a real frame. On your own computer
 > and with Docker it was tested with made-up frames only.
@@ -163,17 +165,19 @@ same tools, REST API and limits.
 
 **AI apps on the web, such as Claude, need an https address that the internet can reach.** Put a tunnel or
 a proxy with a certificate in front of the relay. Set `PUBLIC_URL` to its address, and `BEHIND_PROXY` to
-`true`. The proxy must pass on the `Host` header unchanged. If it sets
-`X-Forwarded-Proto`, that must be `https`, also when there is a second proxy behind the first. Programs on the same
-computer can use `http://localhost:8787`. To let others at home use REST, publish the port as
-`"8787:8787"`. A key then crosses your network unencrypted. The owner page and sign-in only work over https
-or on the computer itself.
+`true`. The proxy must pass on the `Host` header unchanged. If it sets `X-Forwarded-Proto`, that must be `https`, also when there
+is a second proxy behind the first.
+
+Programs on the same computer can use `http://localhost:8787`. To let others at home use REST, publish the
+port as `"8787:8787"`. A key then crosses your network unencrypted. The owner page and sign-in only work
+over https or on the computer itself.
 
 | Setting | What it does |
 | --- | --- |
 | `OWNER_PASSPHRASE_FILE` | A file with the passphrase. `OWNER_PASSPHRASE` takes the passphrase itself |
 | `PUBLIC_URL` | The https address that people and apps use. Set it before you sign in apps, because they are signed in to that address |
 | `BEHIND_PROXY` | `true` if everything reaches the relay through your proxy or tunnel. Wrong passphrases are then counted for each visitor, by the last address in `X-Forwarded-For`. Without it, strangers who try wrong ones lock you out too. Leave it off when there is no proxy, because callers could then fake their address |
+| `VERSION_CHECK` | `off` turns off the look-up of newer versions, which is on by default. Then you aren't told about new versions, and a dangerous version can't be stopped on your relay. Turn it off where your network blocks the look-up too, because requests could otherwise wait for it for up to 3 seconds |
 | `DEMO_FRAMES` | `true` uses made-up frames. The token is `fake-token` and the secret `fake-secret` |
 
 **Everything the relay keeps is in `/data`**: the frames, signed-in apps, keys and waiting pictures. Stopping
@@ -185,12 +189,13 @@ there too. Treat a backup of it like a password.
 
 ### Upgrade with Docker
 
-The health check and the owner page say when a newer version is out. Change the number in `compose.yaml` to
-it, then run `docker compose up --detach --build`. Your frames, apps and waiting pictures stay.
+The health check says when a newer version is out, and the owner page says what to do. Change the
+version in `compose.yaml` to it, then run `docker compose up --detach --build`. Your frames, apps and waiting pictures stay.
 
 To know this, the relay reads the same small file as on Cloudflare, once an hour at most (see
 [Upgrading](#upgrading)). That shows the install page your home's internet address, and nothing about you,
-your frames or your version.
+your frames or your version. `VERSION_CHECK=off` turns it off. A version that was already stopped stays
+stopped until you upgrade.
 
 ## What an app can do
 
@@ -235,6 +240,31 @@ means is up to you.
   SwitchBot doesn't say which version is the newest. With a single frame it is `null`.
 - **SwitchBot limits:** at most 750 KB for a picture sent as base64, 6 minutes of rest between
   pictures, and 1,000 of SwitchBot's 10,000 calls a day.
+
+## Samsung The Frame
+
+> **Not tested on a real TV yet.** It was built from what others found out about these TVs, and tested
+> with a made-up one. Samsung doesn't document how a TV takes pictures, and can change it at any time.
+
+A TV takes pictures only over the home network, so this works only in a relay that runs at home, not on
+Cloudflare. It is made for Frame TVs from 2021 or later.
+
+To connect one, turn the TV on, open a setup link, and enter the TV's IP address. The TV then asks
+whether to allow Image Frame Relay. Choose Allow with its remote. Reserve the address for the TV in your
+router, so that it stays the same.
+
+- **It never interrupts.** A picture waits while the TV is off or someone is watching. After an hour its
+  task fails, as it does for any frame that is offline.
+- **Pictures stay on the TV,** under My Photos, because the relay never deletes. Delete old ones there now
+  and then.
+- **A link is opened by the relay,** because a TV can't. It downloads the picture when it is sent, and
+  passes the file on unchanged. The link must start with https, name no port, and lead to a public
+  IPv4 address on the internet. Redirects are followed at most three times, and a file may have up to 20 MB.
+- **No mat is put around a picture.** To ask for one, put the TV's own name for it in `maker_fields`, such
+  as `{ "matte_id": "shadowbox_polar" }`.
+- **A slideshow on the TV** replaces the picture when its time comes. Turn it off to keep a picture.
+- **The TV's permission isn't limited to art:** what it gives the relay would also work as a remote
+  control. The relay keeps it sealed, and asks the TV only about art.
 
 ## REST
 

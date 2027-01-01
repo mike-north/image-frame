@@ -8,7 +8,15 @@ import worker from "../src/index.ts";
 import { sha256Hex } from "../src/picture.ts";
 import { TASK_STATES } from "../src/queue.ts";
 import { createKeyPair } from "../src/seal.ts";
-import { compare, LATEST_URL, type Latest, readLatest, UPGRADE_URL } from "../src/version.ts";
+import {
+  advice,
+  compare,
+  INSTALL_PAGE,
+  LATEST_URL,
+  type Latest,
+  readLatest,
+  UPGRADE_URL,
+} from "../src/version.ts";
 import { sealFor } from "./seal.ts";
 import frozenTools from "./tools.json";
 
@@ -202,7 +210,7 @@ describe("an AI app", () => {
         arguments: { frame_id: "hall" },
       });
       expect(current.structuredContent).toMatchObject({
-        image_url: "https://images.example/old.jpg?sig=1",
+        image_url: expect.stringMatching(/^https:..images\.example.old\.jpg\?sig=\d+$/),
       });
     },
   );
@@ -251,6 +259,31 @@ describe("an AI app", () => {
       "GET /v1.1/devices/SECRET-DEVICE/status",
       "POST /v1.1/devices/SECRET-DEVICE/commands uploadImage",
     ]);
+  });
+
+  it("S13: gets the same refusal as ever for a command when the day's calls are used up", async () => {
+    await connect();
+    const client = await mcpClient();
+    await rest();
+    await runInDurableObject(relay(), (_, { storage }) => {
+      for (let count = 0; count < 1000; count++) {
+        storage.sql.exec("INSERT INTO calls (backend, at) VALUES ('switchbot', ?)", Date.now());
+      }
+    });
+    const refused = await client.callTool({
+      name: "send_command",
+      arguments: { frame_id: "hall", command: "next" },
+    });
+    expect(refused).toMatchObject({
+      isError: true,
+      content: [
+        {
+          text: expect.stringMatching(
+            /^The frame is still resting after its last change\. Try again at \S+Z\. \(resting\)$/,
+          ),
+        },
+      ],
+    });
   });
 
   it("is told to make a setup link while no frames are connected", async () => {
@@ -378,6 +411,17 @@ describe("the health check", () => {
     expect(
       compare({ version: "0.0.1", oldest_good: "0.0.1", stopped: [], leaked: [] }),
     ).not.toHaveProperty("upgrade_url");
+  });
+
+  it("advises an upgrade only to a version that works", () => {
+    const about = (own: string, stopped: string[], oldest_good = "0.1.0") =>
+      advice({ version: "0.5.0", oldest_good, stopped, leaked: [] }, INSTALL_PAGE, own);
+    expect(about("0.4.0", [])).toContain(UPGRADE_URL);
+    expect(about("0.5.0", [])).toBeNull();
+    // The newest one was stopped. That is nothing to worry about for who has another that works.
+    expect(about("0.4.0", ["0.5.0"])).toBeNull();
+    expect(about("0.4.0", ["0.5.0"], "0.4.5")).toContain("No fixed version");
+    expect(about("0.5.0", ["0.5.0"])).toContain("No fixed version");
   });
 
   it("answers 503 without a passphrase", async () => {

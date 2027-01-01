@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CallLimitError } from "./calls.ts";
 import { asRelayError, RelayError } from "./errors.ts";
 import type { Relay } from "./relay.ts";
 import { command, frameDetails, picture, sending } from "./shapes.ts";
@@ -15,9 +16,15 @@ export async function handleApi(relay: Relay, request: Request): Promise<Respons
     relay.mustBeStored();
     return response;
   } catch (error) {
-    const known = asRelayError(error);
+    const known = withReason(asRelayError(error));
     return Response.json({ error: known.toBody() }, { status: known.httpStatus });
   }
+}
+
+/** A frame that can't be reached because the day's calls are used up isn't resting. */
+function withReason(error: RelayError): RelayError {
+  if (error.code !== "resting" || !(error.cause instanceof CallLimitError)) return error;
+  return new RelayError("limit_reached", error.cause.message, error.nextStep);
 }
 
 async function route(relay: Relay, request: Request): Promise<Response> {
