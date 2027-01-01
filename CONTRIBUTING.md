@@ -142,8 +142,8 @@ Until anyone can finish the install, its buttons say "Opening soon". Deploy it w
 ### The rehearsal
 
 `pnpm test:upgrade` upgrades from each of the last three releases to the code that is here, through the real
-install page and in a real browser. Then it goes back to that release, and forward again, each time with a
-picture on its way. Frames, keys, sign-ins, the passphrase and waiting pictures must survive, and each picture
+install page and in a real browser. Then it goes back to that release, and forward again. Each time, one
+picture is being sent and another waits. Frames, keys, sign-ins, the passphrase and waiting pictures must survive, and each picture
 must be sent exactly once. Cloudflare's API and the frames are pretended in `test/upgrade/stage.ts`, and any
 other address fails the test. It takes about half a minute and needs Chrome.
 

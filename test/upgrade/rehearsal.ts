@@ -59,7 +59,14 @@ before(() => {
   settings = JSON.parse(config.replace(/^\s*\/\/.*$/gm, "")).vars;
 });
 
-after(() => rmSync(folder, { recursive: true, force: true }));
+const cleanUp = () => rmSync(folder, { recursive: true, force: true });
+after(cleanUp);
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    cleanUp();
+    process.exit(1);
+  });
+}
 
 function wrangler(cwd: string, ...args: string[]): void {
   execFileSync(
@@ -96,12 +103,6 @@ const later = (minutes: number) => (database: DatabaseSync) => {
   database.exec(`UPDATE tasks SET ${tasks}, not_before = max(0, not_before - ${minutes * 60_000})`);
 };
 
-/** So that the next picture has to wait. */
-const mustRest = (frame: string) => (database: DatabaseSync) => {
-  const sql = "UPDATE frames SET rested_from = ? WHERE frame_id = ?";
-  database.prepare(sql).run(Date.now(), frame);
-};
-
 describe("a new version", { concurrency: true }, () => {
   for (const old of OLD)
     it(`${old} can be upgraded, and back, and forward`, { timeout: 5 * SPARE_MS }, async (t) => {
@@ -124,6 +125,11 @@ describe("a new version", { concurrency: true }, () => {
       });
       const context = await browser.newContext({ ignoreHTTPSErrors: true });
       context.setDefaultTimeout(SPARE_MS);
+      context.on("request", (request) => {
+        const { protocol, hostname } = new URL(request.url());
+        const isPretended = [PAGE, RELAY, "dash.cloudflare.com"].includes(hostname);
+        if (/^https?:$/.test(protocol) && !isPretended) stage.unexpected.push(request.url());
+      });
       const page = await context.newPage();
       const owner = new Owner(stage, page);
 
@@ -136,15 +142,7 @@ describe("a new version", { concurrency: true }, () => {
       const before = await owner.frames();
       assert.match(before, /Hall.*Made-up room.*Stairs/);
 
-      const first = await owner.send("hall", "first");
-      const second = await owner.send("stairs", "second");
-      await stage.swap(old, (database) => {
-        later(10)(database);
-        // So that the first is under way, and the second still waits.
-        mustRest("stairs")(database);
-      });
-      await owner.lookAtFrames();
-      await until(async () => (await owner.task(first)).state === "sent");
+      const [first, second] = await owner.sendTwo(old, "first", "second");
 
       await stage.offer(NEW, installPage, settings);
       const bindings = structuredClone(stage.bindings);
@@ -158,30 +156,31 @@ describe("a new version", { concurrency: true }, () => {
       const limited = await owner.makeKey("pictures");
       const makesLinks = async () => (await owner.api("POST", "/setup-links", {}, limited)).status;
       assert.equal(await makesLinks(), 403);
+      // Also with the setup page of the new version, whose script runs only in a browser.
+      await owner.connectFrames();
+      const [third, fourth] = await owner.sendTwo(NEW, "third", "fourth");
 
-      await stage.swap(NEW, mustRest("hall"));
-      const third = await owner.send("hall", "third");
       await stage.swap(old);
       await owner.hasEverything(old, before);
-      await owner.stillWaits(third);
-      assert.ok(
-        [401, 403].includes(await makesLinks()),
-        "A limited key could do more than before.",
-      );
-      await stage.swap(old, later(10));
+      await owner.stillWaits(fourth);
+      assert.ok([401, 403].includes(await makesLinks()), "A limited key can do more there.");
       await owner.isShown("third", third);
+      await owner.isShown("fourth", fourth);
+      const [fifth, sixth] = await owner.sendTwo(old, "fifth", "sixth");
 
-      const fourth = await owner.send("hall", "fourth");
       await owner.install(/Your relay is up to date/);
       await owner.hasEverything(NEW, before);
-      await owner.stillWaits(fourth);
+      await owner.stillWaits(sixth);
       assert.equal(await makesLinks(), 403);
       await owner.install(/Your relay is up to date/);
-      await stage.swap(NEW, later(10));
-      await owner.isShown("fourth", fourth);
+      await owner.isShown("fifth", fifth);
+      await owner.isShown("sixth", sixth);
 
       const sent = stage.maker.uploads.map(({ image }) => image);
-      assert.deepEqual(sent, ["first", "second", "third", "fourth"].map(pictureUrl));
+      assert.deepEqual(
+        sent,
+        ["first", "second", "third", "fourth", "fifth", "sixth"].map(pictureUrl),
+      );
       assert.deepEqual(stage.maker.commands, []);
       assert.deepEqual(stage.unexpected, []);
     });
@@ -281,7 +280,23 @@ class Owner {
     await this.frames();
   }
 
-  async send(frame: string, name: string): Promise<string> {
+  /** Leaves the first one under way at the frame, and the second one waiting. */
+  async sendTwo(tag: string, first: string, second: string): Promise<[string, string]> {
+    await this.#stage.swap(tag, (database) => {
+      later(10)(database);
+      const mustRest = "UPDATE frames SET rested_from = ? WHERE frame_id = 'stairs'";
+      database.prepare(mustRest).run(Date.now());
+    });
+    const ids: [string, string] = [
+      await this.#send("hall", first),
+      await this.#send("stairs", second),
+    ];
+    await this.lookAtFrames();
+    await until(async () => (await this.task(ids[0])).state === "sent");
+    return ids;
+  }
+
+  async #send(frame: string, name: string): Promise<string> {
     const { status, body } = await this.api("POST", `/frames/${frame}/pictures`, {
       image_url: pictureUrl(name),
       request_id: name,
