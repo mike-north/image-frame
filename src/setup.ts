@@ -27,6 +27,13 @@ export const sealScript = () =>
     },
   });
 
+/**
+ * The secret in a setup link, or null if it is no such link. A terminal breaks a long link over two lines,
+ * and one that is copied from there has spaces in it.
+ */
+export const setupSecret = (pathname: string): string | null =>
+  /^\/setup\/([\w-]{43})$/.exec(pathname.replaceAll("%20", ""))?.[1] ?? null;
+
 /** The page behind a setup link. */
 export async function setUp(
   request: Request,

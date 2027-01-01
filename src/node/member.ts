@@ -108,18 +108,21 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
       // With an id of its own, a picture that has to be handed over twice is still sent once.
       const input =
         name === "send_picture" ? { request_id: randomUUID(), ...(given as object) } : given;
+      const startedAt = performance.now();
       for (let tries = 1; ; tries++) {
         let found: Awaited<typeof part>;
         const current = part;
         try {
-          found = await current;
+          found = await (name === "wait_for_task" ? inTime(current, input, startedAt) : current);
         } catch (error) {
+          // The search goes on.
+          if (error instanceof LateError) throw error;
           // For the next call. Only the first one to notice starts it.
           if (part === current) look();
           throw error;
         }
         try {
-          return await found.call(name, input);
+          return await found.call(name, restOf(name, input, startedAt));
         } catch (error) {
           if (!(error instanceof GoneError)) throw error;
           if (name === "send_command" || tries >= 3) {
@@ -141,6 +144,39 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
       await found?.close();
     },
   };
+}
+
+/** The time of a wait is over, and no relay is found yet. */
+class LateError extends RelayError {
+  constructor() {
+    super(
+      "internal",
+      "No relay could be reached on this computer in time.",
+      "The task is kept. Ask about it again in a moment.",
+    );
+  }
+}
+
+/**
+ * Ends the search for a relay when the time of a wait is over. A short wait still gets a whole search,
+ * so that its own message comes first.
+ */
+async function inTime<T>(part: Promise<T>, input: unknown, startedAt: number): Promise<T> {
+  const { max_seconds } = input as { max_seconds: number };
+  const end = startedAt + Math.max(max_seconds * 1000, LOOK_MS + 2_000);
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new LateError()), end - performance.now());
+  });
+  return Promise.race([part, late]).finally(() => clearTimeout(timer));
+}
+
+/** Finding a relay, or the next one, counts as waiting too, because apps give up on a long call. */
+function restOf(name: string, input: unknown, startedAt: number): unknown {
+  if (name !== "wait_for_task") return input;
+  const { max_seconds } = input as { max_seconds: number };
+  const waited = (performance.now() - startedAt) / 1000;
+  return { ...(input as object), max_seconds: Math.max(0, max_seconds - waited) };
 }
 
 /** Says what kind of thing is wrong, without the path, which has the owner's name in it. */
