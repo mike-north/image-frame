@@ -129,12 +129,14 @@ export class FakeSwitchBot {
         hubDeviceId: "",
         battery: frame.battery ?? 100,
         displayMode: 0,
-        imageUrl: frame.imageUrl,
+        // The real one signs the link again each time.
+        imageUrl: frame.imageUrl.replace(/([?&]sig=)[^&]*/, `$1${this.requestCount}`),
         onlineStatus: frame.online === false ? "offline" : "online",
         version: "V1.3-2.4",
         ...frame.reported,
       });
     }
+    if (frame.online === false) return offline();
     return this.#upload(frame, await request.json());
   };
 
@@ -171,7 +173,7 @@ export class FakeSwitchBot {
       case "upload_limit":
         return Response.json({ statusCode: 402, body: {}, message: "upload limit reached" });
       case "offline":
-        return Response.json({ statusCode: 161, body: {}, message: "device offline" });
+        return offline();
       case "ignored":
         return ok({});
       case "normal":
@@ -203,4 +205,8 @@ export class FakeSwitchBot {
 
 function ok(body: unknown): Response {
   return Response.json({ statusCode: 100, body, message: "success" });
+}
+
+function offline(): Response {
+  return Response.json({ statusCode: 161, body: {}, message: "device offline" });
 }

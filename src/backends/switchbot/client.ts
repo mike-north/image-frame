@@ -1,3 +1,4 @@
+import { withoutSecrets } from "../backend.ts";
 import { kindForHttpStatus, kindForStatusCode, SwitchBotError } from "./errors.ts";
 import { type SwitchBotCredentials, signedHeaders } from "./sign.ts";
 
@@ -74,7 +75,11 @@ export class SwitchBotClient {
   }
 
   async getStatus(deviceId: string): Promise<ArtFrameStatus> {
-    const body = await this.#request("GET", `/v1.1/devices/${encodeURIComponent(deviceId)}/status`);
+    const body = await this.#request(
+      "GET",
+      `/v1.1/devices/${encodeURIComponent(deviceId)}/status`,
+      deviceId,
+    );
     if (typeof body.onlineStatus !== "string") {
       throw new SwitchBotError("bad_response", "SwitchBot's answer had no frame status in it.");
     }
@@ -103,15 +108,19 @@ export class SwitchBotClient {
 
   /** Any command, as SwitchBot names it. Gives what is in its answer. */
   sendCommand(deviceId: string, command: string, parameter: unknown): Promise<Json> {
-    return this.#request("POST", `/v1.1/devices/${encodeURIComponent(deviceId)}/commands`, {
-      commandType: "command",
-      command,
-      parameter,
-    });
+    const path = `/v1.1/devices/${encodeURIComponent(deviceId)}/commands`;
+    return this.#request("POST", path, deviceId, { commandType: "command", command, parameter });
   }
 
-  async #request(method: "GET" | "POST", path: string, payload?: Json): Promise<Json> {
-    const headers = await signedHeaders(await this.#credentials(), this.#now(), this.#nonce());
+  /** `deviceId` is the device that it's about, so that an error never names it. */
+  async #request(
+    method: "GET" | "POST",
+    path: string,
+    deviceId = "",
+    payload?: Json,
+  ): Promise<Json> {
+    const credentials = await this.#credentials();
+    const headers = await signedHeaders(credentials, this.#now(), this.#nonce());
     let response: Response;
     let text: string;
     try {
@@ -135,11 +144,14 @@ export class SwitchBotClient {
       json = undefined;
     }
     const message = isObject(json) && typeof json.message === "string" ? json.message : "";
+    const { token, secret } = credentials;
+    const quoted = withoutSecrets(message, [token, secret, deviceId]);
+    const said = quoted && `: ${quoted}`;
 
     if (!response.ok) {
       throw new SwitchBotError(
         kindForHttpStatus(response.status),
-        `SwitchBot answered HTTP ${response.status}${message ? `: ${message}` : ""}`,
+        `SwitchBot answered HTTP ${response.status}${said}.`,
         { httpStatus: response.status },
       );
     }
@@ -151,7 +163,7 @@ export class SwitchBotClient {
     if (json.statusCode !== 100) {
       throw new SwitchBotError(
         kindForStatusCode(json.statusCode, message),
-        `SwitchBot answered status ${json.statusCode}${message ? `: ${message}` : ""}`,
+        `SwitchBot answered status ${json.statusCode}${said}.`,
         { httpStatus: response.status, statusCode: json.statusCode },
       );
     }

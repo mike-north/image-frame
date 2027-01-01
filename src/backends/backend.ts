@@ -1,7 +1,7 @@
 import type { Reach } from "../fence.ts";
 
 /**
- * What the relay needs from a maker's API. The same credentials may also open doors, so an adapter
+ * What the relay needs from a maker's API. ADAPTERS.md says how it must behave. The same credentials may also open doors, so an adapter
  * offers these few actions, and only for devices that display art.
  */
 export interface Backend {
@@ -76,7 +76,10 @@ export interface DeviceStatus {
   /** 0 to 100. */
   battery: number | null;
   firmware: string | null;
-  /** Changes when, and only when, the picture that the maker reports changes. */
+  /**
+   * Changes when, and only when, the picture that the maker reports changes. Null if the maker doesn't
+   * say. It stays inside the relay.
+   */
   image_key: string | null;
   /** The maker's own link to that picture. */
   image_url: string | null;
@@ -110,14 +113,53 @@ export type BackendFailure =
   /** The answer was lost, so it may or may not have been done. */
   | "unknown";
 
+/** What went wrong, for programs, and the failure that it always goes with. The same for every maker. */
+export const BACKEND_REASONS = {
+  /** The frame can't take a picture now. */
+  offline: "retry",
+  rate_limited: "retry",
+  /** No answer came, or none that says whether it was done. */
+  no_answer: "unknown",
+  /** The picture can't be opened or read. */
+  bad_picture: "permanent",
+  file_too_large: "permanent",
+  /** The frame has no room for more pictures. */
+  frame_full: "permanent",
+  not_authorized: "permanent",
+  /** The maker doesn't know this frame. */
+  frame_unknown: "permanent",
+  /** The maker said no for any other reason. */
+  refused: "permanent",
+} as const satisfies Record<string, BackendFailure>;
+export type BackendReason = keyof typeof BACKEND_REASONS;
+
 /** Its message is shown to people, so it never holds credentials or device ids. */
 export class BackendError extends Error {
   override readonly name = "BackendError";
   readonly failure: BackendFailure;
-  constructor(failure: BackendFailure, message: string, options?: ErrorOptions) {
-    super(message, options);
+  /** Null if the adapter didn't say. */
+  readonly reason: BackendReason | null;
+  constructor(
+    failure: BackendFailure,
+    message: string,
+    options: ErrorOptions & { reason?: BackendReason } = {},
+  ) {
+    const { reason, ...rest } = options;
+    super(message, rest);
     this.failure = failure;
+    this.reason = reason ?? null;
   }
+}
+
+const plain = (text: string) => text.replace(/[^a-z0-9]/gi, "").toLowerCase();
+
+/**
+ * A maker's own words, for a message to people. Left out altogether if they hold one of the secrets, a
+ * credential or a device id, however it is written.
+ */
+export function withoutSecrets(text: string, secrets: readonly string[]): string {
+  const said = plain(text);
+  return secrets.map(plain).some((secret) => secret !== "" && said.includes(secret)) ? "" : text;
 }
 
 /**
@@ -129,7 +171,6 @@ export function extraFields(
   read: readonly string[],
   deviceId: string,
 ): MakerFields {
-  const plain = (text: string) => text.replace(/[^a-z0-9]/gi, "").toLowerCase();
   const id = plain(deviceId);
   const rest = Object.entries(answer).filter(([name]) => !read.includes(name));
   return JSON.parse(JSON.stringify(Object.fromEntries(rest)), (name, value) => {
