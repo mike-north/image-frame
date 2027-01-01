@@ -1,0 +1,420 @@
+import { createServer } from "node:https";
+import type { AddressInfo } from "node:net";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { SAMSUNG_REACH, samsung } from "../../src/backends/samsung/index.ts";
+import { fenced } from "../../src/fence.ts";
+import { type OpenRelay, openRelay } from "../../src/node/open.ts";
+import { SamsungHome, type SamsungOptions } from "../../src/node/samsung/home.ts";
+import { LATEST_URL } from "../../src/version.ts";
+import { sealFor } from "../seal.ts";
+import { createCertificate } from "./certificate.ts";
+import { type FakeTv, startTv } from "./fake-tv.ts";
+import { tempFolder } from "./temp.ts";
+
+const JPEG = Buffer.concat([Buffer.from("ffd8ffe0", "hex"), Buffer.alloc(300_000, 7)]);
+const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(50, 1)]);
+const base64 = (file: Buffer) => ({ kind: "base64" as const, value: file.toString("base64") });
+
+const times = {
+  connectMs: 2000,
+  answerMs: 150,
+  allowMs: 500,
+  storeMs: 300,
+  beforeTransferMs: 1,
+};
+const isAtHome = (address: string) => address === "127.0.0.1";
+
+/** The adapter, the fence and the home side, as a relay puts them together. */
+function connectTo(tv: FakeTv, options: Partial<SamsungOptions> & { address?: string } = {}) {
+  const kept = new Map<string, string>();
+  const secrets = {
+    get: async (name: string) => kept.get(name) ?? null,
+    set: async (name: string, value: string) => void kept.set(name, value),
+  };
+  const start = () => {
+    const home = new SamsungHome({ secrets, times, ports: tv.ports, isAtHome, ...options });
+    const elsewhere = vi.fn(async () => new Response("elsewhere"));
+    const open = async () => ({ address: options.address ?? "127.0.0.1" });
+    const isFrame = (id: string) => id === tv.id;
+    const connection = samsung().connect(
+      open,
+      fenced(SAMSUNG_REACH, isFrame, home.over(elsewhere)),
+    );
+    return { ...connection, elsewhere, home };
+  };
+  return { ...start(), kept, restart: start };
+}
+
+describe.each([
+  ["2021", "2.03", false],
+  ["2022", "4.3.4.0", true],
+  ["an updated 2022", "6.0", true],
+])("a made-up TV like %s", (_, version, secured) => {
+  it("S8: shows the exact file, without a mat", async () => {
+    const tv = await startTv({ version, secured });
+    const relay = connectTo(tv);
+    expect(await relay.listFrames()).toMatchObject([
+      { device_id: tv.id, name: "Made-up Frame", model: "QE55LS03" },
+    ]);
+    const before = await relay.status(tv.id);
+    expect(before).toMatchObject({ online: true, battery: null, image_url: null });
+    for (const [file, type] of [
+      [JPEG, "jpg"],
+      [PNG, "png"],
+    ] as const) {
+      await relay.send(tv.id, base64(file), {});
+      expect(tv.pictures.get(tv.selected)?.equals(file)).toBe(true);
+      expect(tv.asks("send_image").at(-1)).toMatchObject({
+        file_type: type,
+        file_size: file.length,
+        matte_id: "none",
+        portrait_matte_id: "none",
+      });
+    }
+    expect((await relay.status(tv.id)).image_key).not.toBe(before.image_key);
+  });
+});
+
+describe("letting the relay in", () => {
+  it("asks once, and keeps the token for the next start", async () => {
+    const tv = await startTv();
+    const relay = connectTo(tv);
+    await relay.listFrames();
+    await relay.listFrames();
+    const again = relay.restart();
+    await again.listFrames();
+    await again.status(tv.id);
+    expect(tv.asked).toBe(1);
+  });
+
+  it("says what to do when nobody chooses Allow, and keeps nothing", async () => {
+    const tv = await startTv({ allows: false });
+    const relay = connectTo(tv);
+    await expect(relay.listFrames()).rejects.toThrow("Nobody chose Allow");
+    expect(relay.kept.size).toBe(0);
+  });
+
+  it("asks again when the TV has forgotten the token", async () => {
+    const tv = await startTv();
+    const relay = connectTo(tv);
+    await relay.listFrames();
+    tv.tokens.clear();
+    await expect(relay.status(tv.id)).rejects.toThrow("new setup link");
+    expect(tv.asked).toBe(1);
+    await relay.listFrames();
+    expect(tv.asked).toBe(2);
+    expect(await relay.status(tv.id)).toMatchObject({ online: true });
+  });
+
+  it("S4: never gives the token to a device with another certificate", async () => {
+    const tv = await startTv();
+    const relay = connectTo(tv);
+    await relay.listFrames();
+    await tv.stop();
+    tv.certificate = createCertificate();
+    tv.tokensSeen.length = 0;
+    await tv.start();
+    await expect(relay.status(tv.id)).rejects.toThrow("new setup link");
+    expect(tv.tokensSeen).toEqual([]);
+  });
+
+  it("refuses what isn't a Frame TV, a TV from before 2021, and addresses outside the home", async () => {
+    const other = await startTv({ isFrame: false });
+    await expect(connectTo(other).listFrames()).rejects.toThrow("isn't a Samsung Frame TV");
+    const old = await startTv({ version: "0.97" });
+    await expect(connectTo(old).listFrames()).rejects.toThrow("too old");
+    const tv = await startTv();
+    for (const address of ["8.8.8.8", "127.0.0.1", "tv.example", "192.168.1.5/x", "", "::1", "é"]) {
+      const { home } = connectTo(tv);
+      const strict = new SamsungHome({ secrets: { get: async () => null, set: async () => {} } });
+      expect(home).not.toBe(strict);
+      const adapter = samsung().connect(async () => ({ address }), strict.over(fetch));
+      await expect(adapter.listFrames(), address).rejects.toThrow("home network");
+    }
+  });
+});
+
+describe("keeping a TV to art", () => {
+  it("S1: asks a TV only about art, and sends nothing on the channel for remote controls", async () => {
+    const tv = await startTv();
+    const relay = connectTo(tv);
+    await relay.listFrames();
+    await relay.status(tv.id);
+    await relay.send(tv.id, base64(JPEG), { request: "delete_image_list", brightness: 3 });
+    expect(new Set(tv.requests.map(({ request }) => request))).toEqual(
+      new Set([
+        "api_version",
+        "get_artmode_status",
+        "get_current_artwork",
+        "send_image",
+        "select_image",
+      ]),
+    );
+    expect(tv.remoteMessages).toEqual([]);
+    expect(tv.asks("send_image")[0]).toMatchObject({ brightness: 3 });
+  });
+
+  it("S1: passes on no command, and stops every other call", async () => {
+    const tv = await startTv();
+    const relay = connectTo(tv);
+    for (const command of ["next", "KEY_POWER", "set_artmode_status", "delete_image_list"]) {
+      expect(samsung().refusal(command)).toMatch(/nothing but pictures/);
+      await expect(relay.command(tv.id, command, "default")).rejects.toThrow("but pictures");
+    }
+    const send = vi.fn(async () => new Response("{}"));
+    const call = fenced(SAMSUNG_REACH, (id) => id === tv.id, send);
+    const post = (body: object) => ({ method: "POST", body: JSON.stringify(body) });
+    const picture = `https://samsung-tv.invalid/tvs/${encodeURIComponent(tv.id)}/picture`;
+    for (const [address, init] of [
+      [picture, post({ extra: {} })],
+      [picture, post({ image_base64: "a", image_url: "b", extra: {} })],
+      [picture, post({ image_base64: "a", extra: {}, more: 1 })],
+      [picture, post({ image_base64: "a" })],
+      ["https://samsung-tv.invalid/tvs/other/picture", post({ image_base64: "a", extra: {} })],
+      ["https://samsung-tv.invalid/tvs/other/status", { method: "GET" }],
+      ["http://192.168.1.20:8001/api/v2/", { method: "GET" }],
+    ] as const) {
+      await expect(call(address, init), address).rejects.toThrow();
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("S5: gives out nothing that tells which TV it is, or where", async () => {
+    const tv = await startTv();
+    const relay = connectTo(tv);
+    const [listed] = await relay.listFrames();
+    const { extra } = await relay.status(tv.id);
+    expect(listed?.extra).toMatchObject({ resolution: "3840x2160" });
+    expect(extra).toMatchObject({ art_mode: "on" });
+    const shown = JSON.stringify([listed?.extra, extra]);
+    for (const secret of [tv.id, "127.0.0.1", "00:00:5e", ...tv.tokens]) {
+      expect(shown).not.toContain(secret);
+    }
+  });
+
+  it("leaves every other address to the usual way", async () => {
+    const tv = await startTv();
+    const { home, elsewhere } = connectTo(tv);
+    const answer = await home.over(elsewhere)("https://api.switch-bot.com/v1.1/devices");
+    expect(await answer.text()).toBe("elsewhere");
+  });
+});
+
+describe("not disturbing anyone", () => {
+  it.each([
+    ["someone is watching", { artMode: "off" as const }, "isn't in Art Mode"],
+    ["it is off", { standby: true }, "is off"],
+  ])("sends nothing while %s", async (_, state, message) => {
+    const tv = await startTv();
+    const relay = connectTo(tv);
+    await relay.listFrames();
+    Object.assign(tv, state);
+    await expect(relay.send(tv.id, base64(JPEG), {})).rejects.toMatchObject({
+      failure: "retry",
+      message: expect.stringContaining(message),
+    });
+    expect(tv.pictures.size).toBe(0);
+  });
+
+  it("knows that a TV from 2025 says it is on standby while it shows art", async () => {
+    const tv = await startTv({ model: "25_MADEUP_FTV", standby: true });
+    const relay = connectTo(tv);
+    await relay.listFrames();
+    expect(await relay.status(tv.id)).toMatchObject({ online: true });
+    await relay.send(tv.id, base64(JPEG), {});
+    expect(tv.pictures.size).toBe(1);
+    tv.artMode = "off";
+    expect(await relay.status(tv.id)).toMatchObject({ online: false });
+  });
+
+  it("doesn't take the screen when someone begins to watch, and stores the file only once", async () => {
+    const tv = await startTv({ nextStores: ["watching"] });
+    const relay = connectTo(tv);
+    await relay.listFrames();
+    await expect(relay.send(tv.id, base64(JPEG), {})).rejects.toThrow("isn't in Art Mode");
+    expect(tv.asks("select_image")).toEqual([]);
+    tv.artMode = "on";
+    await relay.send(tv.id, base64(JPEG), {});
+    expect(tv.pictures.size).toBe(1);
+    expect(tv.pictures.has(tv.selected)).toBe(true);
+  });
+});
+
+describe("when something goes wrong", () => {
+  it("S11: says that it doesn't know when the TV doesn't confirm", async () => {
+    const tv = await startTv({ nextStores: ["silent"] });
+    const relay = connectTo(tv);
+    await relay.listFrames();
+    await expect(relay.send(tv.id, base64(JPEG), {})).rejects.toMatchObject({ failure: "unknown" });
+  });
+
+  it("says so when the TV is full", async () => {
+    const tv = await startTv({ nextStores: ["full"] });
+    const relay = connectTo(tv);
+    await relay.listFrames();
+    await expect(relay.send(tv.id, base64(JPEG), {})).rejects.toMatchObject({
+      failure: "permanent",
+      message: expect.stringContaining("no room"),
+    });
+  });
+
+  it("stores a picture again that was deleted on the TV", async () => {
+    const tv = await startTv();
+    const relay = connectTo(tv);
+    await relay.listFrames();
+    await relay.send(tv.id, base64(JPEG), {});
+    tv.pictures.clear();
+    await relay.send(tv.id, base64(JPEG), {});
+    expect(tv.pictures.size).toBe(1);
+  });
+
+  it("says that the art channel is silent", async () => {
+    const tv = await startTv();
+    const relay = connectTo(tv);
+    await relay.listFrames();
+    tv.artAnswers = false;
+    await expect(relay.send(tv.id, base64(JPEG), {})).rejects.toMatchObject({
+      failure: "retry",
+      message: expect.stringContaining("doesn't answer"),
+    });
+  });
+
+  it("remembers the picture of a TV that was turned off, and claims nothing before it saw one", async () => {
+    const tv = await startTv();
+    const relay = connectTo(tv);
+    await relay.listFrames();
+    const { image_key } = await relay.status(tv.id);
+    await tv.stop();
+    expect(await relay.status(tv.id)).toMatchObject({ online: false, image_key });
+    await expect(relay.restart().status(tv.id)).rejects.toMatchObject({ failure: "retry" });
+    // Left out of the list, its waiting picture would count as failed.
+    await expect(relay.listFrames()).rejects.toMatchObject({ failure: "retry" });
+  });
+
+  it("sends nothing to another TV that has taken over the address", async () => {
+    const tv = await startTv();
+    const relay = connectTo(tv);
+    await relay.listFrames();
+    await tv.stop();
+    const other = await startTv({ ports: tv.ports });
+    await expect(relay.send(tv.id, base64(JPEG), {})).rejects.toThrow("can't be reached");
+    expect([other.tokensSeen, other.requests]).toEqual([[], []]);
+  });
+});
+
+/** A server on this computer that stands for one on the internet. */
+async function servePicture(body: Buffer) {
+  const certificate = createCertificate();
+  const server = createServer(certificate, (_, response) => response.end(body));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => void server.close());
+  const { port } = server.address() as AddressInfo;
+  return {
+    link: `https://localhost:${port}/a.jpg`,
+    links: { ca: certificate.cert, mayConnect: () => true },
+  };
+}
+
+describe("a link for a TV", () => {
+  it("S8: downloads it when it is sent, and passes the file on unchanged", async () => {
+    const tv = await startTv();
+    const { link, links } = await servePicture(JPEG);
+    const relay = connectTo(tv, { links });
+    await relay.listFrames();
+    await relay.send(tv.id, { kind: "url", value: link }, {});
+    expect(tv.pictures.get(tv.selected)?.equals(JPEG)).toBe(true);
+  });
+
+  it("S8: refuses a link that leads home", async () => {
+    const tv = await startTv();
+    const { link, links } = await servePicture(JPEG);
+    const relay = connectTo(tv, { links: { ca: links.ca } });
+    await relay.listFrames();
+    await expect(relay.send(tv.id, { kind: "url", value: link }, {})).rejects.toThrow("public");
+    expect(tv.pictures.size).toBe(0);
+  });
+
+  it("refuses what isn't a picture, and doesn't say what it was", async () => {
+    const tv = await startTv();
+    const { link, links } = await servePicture(Buffer.from("<html>SECRET"));
+    const relay = connectTo(tv, { links });
+    await relay.listFrames();
+    const error = await relay
+      .send(tv.id, { kind: "url", value: link }, {})
+      .catch((error: unknown) => error);
+    expect(error).toMatchObject({ failure: "permanent" });
+    expect(String(error)).not.toContain("SECRET");
+  });
+});
+
+// ---- The whole relay
+
+async function setUp({ relay }: OpenRelay, address: string) {
+  const { url } = await relay.createSetupLink("http://localhost");
+  const secret = url.split("/").at(-1) ?? "";
+  const form = (await relay.setupForms(secret))?.find(({ id }) => id === "samsung");
+  const sealed = await sealFor(form?.publicKey ?? "", "samsung", JSON.stringify({ address }));
+  return relay.setUp(secret, "samsung", sealed);
+}
+
+it("works through the whole relay over REST, and S4: keeps the TV's token sealed", async () => {
+  const realFetch = globalThis.fetch;
+  const wait = setTimeout;
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
+    input === LATEST_URL ? new Response(null, { status: 503 }) : realFetch(input, init),
+  );
+  onTestFinished(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const tv = await startTv();
+  const opened = openRelay({
+    folder: tempFolder(),
+    upgrade: { url: "https://upgrade.example", nextStep: "Upgrade it.", advice: "Upgrade it." },
+    samsungTvs: { ports: tv.ports, isAtHome, times: { beforeTransferMs: 0 } },
+  });
+  onTestFinished(() => opened.close());
+  const settling = setUp(opened, "127.0.0.1");
+  expect(await settling).toEqual({ ok: true, frames: 1 });
+
+  const [token = ""] = tv.tokens;
+  const rows = opened.sql.exec("SELECT * FROM secrets").toArray();
+  expect(rows).toHaveLength(1);
+  expect(JSON.stringify(rows)).not.toContain(token);
+
+  const key = await opened.relay.createApiKey("test");
+  const call = async (path: string, body?: object) => {
+    const response = await opened.relay.handleApi(
+      new Request(`http://localhost/api/v1${path}`, {
+        method: body ? "POST" : "GET",
+        headers: { Authorization: `Bearer ${key}` },
+        ...(body && { body: JSON.stringify(body) }),
+      }),
+    );
+    return response?.json() as Promise<Record<string, unknown>>;
+  };
+  const until = async (done: () => Promise<boolean>) => {
+    for (let steps = 0; !(await done()); steps++) {
+      if (steps > 400) throw new Error("It never happened.");
+      await vi.advanceTimersByTimeAsync(1000);
+      await new Promise((resolve) => wait(resolve, 5));
+    }
+  };
+  const first = async () =>
+    ((await call("/frames")) as { frames: Record<string, unknown>[] }).frames[0];
+  await until(async () => (await first())?.online === true);
+  expect(await first()).toMatchObject({ frame_id: "made-up-frame", battery: null });
+
+  const sent = await call("/frames/made-up-frame/pictures", {
+    image_base64: JPEG.toString("base64"),
+    reference: "a picture",
+  });
+  await until(async () => (await call(`/tasks/${sent.task_id}`)).finished === true);
+  expect(await call(`/tasks/${sent.task_id}`)).toMatchObject({
+    state: "probably_showing",
+    reference: "a picture",
+  });
+  expect(tv.pictures.get(tv.selected)?.equals(JPEG)).toBe(true);
+  expect(tv.pictures.size).toBe(1);
+});

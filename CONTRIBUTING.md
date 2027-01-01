@@ -28,6 +28,11 @@ One code base runs on Cloudflare and in Node. Everything in `src/` is shared, ex
 - `src/node/` is for Node: a SQLite file that one process at a time can use, and a timer.
   `openRelay` in `src/node/open.ts` puts them together.
 
+- `src/node/samsung/` talks to Samsung TVs at home. The adapter in `src/backends/samsung/` is like any
+  other, but calls an address that exists nowhere, and `home.ts` answers it. `channel.ts` holds the only
+  list of what a TV is ever asked. `download.ts` is the only code that opens a sender's link, so a change
+  to it needs a review of its own.
+
 What they share:
 
 - `src/host.ts` is all that the relay needs from where it runs: a database, a way to be woken, a way to
@@ -108,7 +113,8 @@ refreshes it by hand, so don't change that file to make a test pass.
 
 ## Conventions
 
-- Tests never call a real maker. Use `FakeSwitchBot`, which behaves the way the real one was seen to.
+- Tests never call a real maker. Use `FakeSwitchBot`, which behaves the way the real one was seen to, and
+  `FakeTv`, which behaves the way others recorded it from real TVs.
 - MCP code uses version 2 of the SDK (`@modelcontextprotocol/server`).
 - Work on a branch, and keep `pnpm check` passing.
 - Never commit keys, device ids, real frame or room names, or private links. Use made-up examples.

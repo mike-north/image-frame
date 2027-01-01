@@ -1,9 +1,11 @@
 import type { Backend } from "../backends/backend.ts";
 import { createBackends, createFetch } from "../backends/index.ts";
+import { samsung } from "../backends/samsung/index.ts";
 import type { Sql, Vault } from "../host.ts";
 import { Relay } from "../relay.ts";
 import type { Upgrade } from "../version.ts";
 import { openDatabase } from "./database.ts";
+import { SamsungHome, type SamsungOptions } from "./samsung/home.ts";
 
 /** The clock is read at least this often, because a timer stands still while a computer sleeps. */
 const MAX_SLEEP_MS = 30_000;
@@ -16,12 +18,14 @@ export interface OpenOptions {
   /** Holds everything the relay keeps. It is made if it isn't there, for its owner only. */
   folder: string;
   upgrade: Upgrade;
-  /** The makers it offers. Left out: every maker that can be reached from anywhere. */
+  /** The makers it offers. Left out: every maker, also those that can be reached only from home. */
   backends?: Backend[];
   /** The way to the makers. Left out: the internet. */
   fetch?: typeof fetch;
   vault?: Vault;
   whileWaiting?: string;
+  /** Only for tests, whose made-up TVs are on this computer. */
+  samsungTvs?: Omit<SamsungOptions, "secrets">;
 }
 
 export interface OpenRelay {
@@ -43,6 +47,7 @@ export function openRelay({
   fetch = createFetch(false),
   vault,
   whileWaiting,
+  samsungTvs,
 }: OpenOptions): OpenRelay {
   const { sql, close } = openDatabase(folder);
   const working = new Set<Promise<unknown>>();
@@ -77,7 +82,15 @@ export function openRelay({
     timer = setTimeout(() => (wakeAt <= Date.now() ? background(ring()) : arm()), wait);
   };
 
-  const makers = backends ? new Map(backends.map((each) => [each.id, each])) : createBackends();
+  const offered = backends ?? [...createBackends().values(), samsung()];
+  const makers = new Map(offered.map((each) => [each.id, each]));
+  const home = new SamsungHome({
+    ...samsungTvs,
+    secrets: {
+      get: (name) => relay.secrets.get(name),
+      set: (name, value) => relay.secrets.set(name, value),
+    },
+  });
   const open = (): Relay =>
     new Relay({
       sql,
@@ -87,7 +100,7 @@ export function openRelay({
       },
       background,
       backends: makers,
-      fetch,
+      fetch: home.over(fetch),
       upgrade,
       ...(vault && { vault }),
       ...(whileWaiting && { whileWaiting }),

@@ -17,7 +17,8 @@ has to keep that key to art. It reaches only devices that display art, and only 
 - **S1.** Every call that goes out is checked last of all: it must be one of the few kinds that its adapter
   lists, and if it names a device, that device must be one that displays art. All else is stopped, whoever
   asks. A device that does nothing but display art may get any command. One that does more, as a TV does,
-  may get only a list.
+  may get only a list. To a TV, which the relay speaks to directly at home, go only a few questions about
+  its art and the picture itself.
 - **S2.** It sees only devices that display art, whatever else the account holds. If such a device does
   more, as a TV does, the relay still offers only the art.
 - **S3.** Only the owner gets in, or an app or program that the owner let in.
@@ -33,7 +34,10 @@ has to keep that key to art. It reaches only devices that display art, and only 
 
 ## What it does with a picture
 
-- **S8.** It passes on exactly what it was given. It never opens a link and never changes a file.
+- **S8.** It passes on exactly what it was given. It never opens a link and never changes a file. There is
+  one exception: a TV can't open links. So a relay that runs at home downloads the picture when it is sent
+  to a TV, and passes the file on unchanged. It opens only https links that lead to public addresses on the
+  internet. For every other frame, and on Cloudflare, it still never opens a link.
 - **S9.** It forgets a picture once the picture's task is finished.
 - **S10.** The same `request_id` never sends twice.
 - **S11.** When an answer is lost, it looks at the frame before it sends again, and it sends at most twice.
