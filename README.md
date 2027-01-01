@@ -94,7 +94,8 @@ means is up to you.
 ## REST
 
 Make a key at `https://<your relay>/owner`, and send it as `Authorization: Bearer <key>`. All
-addresses start with `/api/v1`.
+addresses start with `/api/v1`. [openapi.json](openapi.json) describes every request and answer, for people and for
+tools that write clients.
 
 `https://<your relay>/health` needs no key. It answers 200 when the relay is ready, and 503 when it isn't.
 

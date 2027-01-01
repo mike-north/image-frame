@@ -12,7 +12,7 @@
   "scripts": {
     "check": "pnpm below-1.0 && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "below-1.0": "node --test scripts/below-1.0.test.mjs && node scripts/below-1.0.mjs",
-    "lint": "biome check .",
+    "lint": "biome check . && validate-api openapi.json",
     "format": "biome check --write .",
     "typecheck": "tsc -p .",
     "test": "vitest run",
@@ -27,10 +27,12 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
+    "@cfworker/json-schema": "4.6.1",
     "@changesets/cli": "3.2.0",
     "@cloudflare/vitest-plugin": "1.13.2",
     "@cloudflare/workers-types": "5.20261225.1",
     "@modelcontextprotocol/client": "2.6.0",
+    "@seriousme/openapi-schema-validator": "2.12.0",
     "typescript": "7.1.2",
     "vitest": "5.1.2",
     "wrangler": "4.177.0"
