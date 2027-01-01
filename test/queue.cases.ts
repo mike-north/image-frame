@@ -988,6 +988,46 @@ export function queueCases(withSql: WithSql): void {
       expect(t.state(retried)).toBe("probably_showing");
     });
 
+    test("S6, S11: is nothing to go by once it is put right again", async (t) => {
+      const jump = async (ms: number) => {
+        t.clock.time -= ms;
+        t.queue.nextAt();
+        await t.pass(5 * SECOND);
+        t.clock.time += ms;
+      };
+      t.send("A");
+      await t.pass(10 * SECOND);
+      await jump(HOUR);
+      await t.pass(30 * SECOND);
+      expect(t.sent()).toEqual(["A"]);
+      await t.pass(MINUTE);
+      const { last_sent, last_changed_by } = t.queue.frame("one");
+      expect(last_changed_by).toBe("relay");
+      t.send("B");
+      await jump(HOUR);
+      expect(t.queue.frame("one").last_sent).toEqual(last_sent);
+      await t.pass(4 * MINUTE);
+      expect(t.sent()).toEqual(["A"]);
+      await t.pass(2 * MINUTE);
+      expect(t.sent()).toEqual(["A", "B"]);
+    });
+
+    test(
+      "S7: gives out no more calls once it is put right again",
+      async (t) => {
+        for (let count = 0; count < 40; count++)
+          await t.queue.currentPicture("one").catch(() => {});
+        const before = t.fake.requestCount;
+        t.clock.time -= 48 * HOUR;
+        t.queue.nextAt();
+        await t.queue.currentPicture("one").catch(() => {});
+        t.clock.time += 48 * HOUR;
+        for (let count = 0; count < 5; count++) await t.queue.currentPicture("one").catch(() => {});
+        expect(t.fake.requestCount).toBe(before);
+      },
+      { callsPerDay: 30 },
+    );
+
     test(
       "S7: doesn't keep the day's calls used up, and doesn't give them out again",
       async (t) => {

@@ -11,7 +11,7 @@ import {
   type MakerFields,
 } from "./backends/backend.ts";
 import { CallLimitError, type CallPurpose, type LimitedConnection } from "./calls.ts";
-import type { Clock } from "./clock.ts";
+import { type Clock, WatchedClock } from "./clock.ts";
 import { RelayError } from "./errors.ts";
 import type { Sql, SqlValue } from "./host.ts";
 import type { Picture } from "./picture.ts";
@@ -301,12 +301,12 @@ export class FrameQueue {
   readonly #waiters = new Map<string, Set<() => void>>();
   /** Tasks whose picture was sent so long before a start that a change no longer proves anything. */
   readonly #interrupted = new Set<string>();
-  /** When the clock was last read for a plan. Before the first time it may have been set back unseen. */
-  #clockAt = Number.POSITIVE_INFINITY;
+  readonly #clock: WatchedClock;
 
   constructor(options: QueueOptions) {
     this.#options = options;
     this.#sql = options.sql;
+    this.#clock = new WatchedClock(options.clock);
   }
 
   // ---- Frames
@@ -321,7 +321,7 @@ export class FrameQueue {
     this.#sql.exec("UPDATE frames SET present = 0 WHERE backend = ?", backend);
     for (const { device_id, name, model, room, extra } of devices) {
       const listed_extra = JSON.stringify(extra);
-      const known = this.#rows<FrameRow>(
+      const known = this.#frameRows(
         "SELECT * FROM frames WHERE backend = ? AND device_id = ?",
         backend,
         device_id,
@@ -357,9 +357,9 @@ export class FrameQueue {
   }
 
   frames(): FrameView[] {
-    const rows = this.#rows<FrameRow>(
-      "SELECT * FROM frames WHERE present = 1 ORDER BY name",
-    ).filter(({ backend }) => this.#options.offers(backend));
+    const rows = this.#frameRows("SELECT * FROM frames WHERE present = 1 ORDER BY name").filter(
+      ({ backend }) => this.#options.offers(backend),
+    );
     return rows.map((row) => this.#toView(row, rows));
   }
 
@@ -408,8 +408,8 @@ export class FrameQueue {
    * a slow answer is noted when it comes.
    */
   async refresh(frameIds?: string[]): Promise<void> {
-    const now = this.#options.clock.now();
-    const old = this.#rows<FrameRow>("SELECT * FROM frames WHERE present = 1").filter(
+    const now = this.#clock.now();
+    const old = this.#frameRows("SELECT * FROM frames WHERE present = 1").filter(
       (row) =>
         (frameIds?.includes(row.frame_id) ?? true) &&
         now - row.polled_at >= RECENT_LOOK_MS &&
@@ -440,7 +440,7 @@ export class FrameQueue {
       );
     }
     const frame = this.frame(frameId);
-    const until = this.#options.clock.now() + this.#options.traits(row.backend).imageUrlMs;
+    const until = this.#clock.now() + this.#options.traits(row.backend).imageUrlMs;
     return {
       frame_id: frameId,
       image_url: status.image_url,
@@ -463,8 +463,12 @@ export class FrameQueue {
       if (online === false) throw new BackendError("retry", "The frame is offline.");
       // From here to the call nothing else can run, so two commands can't both find it rested.
       this.#mustBeRested(frameId);
-      const { rested_from } = this.#frame(frameId);
-      const sentAt = this.#options.clock.now();
+      const { rested_from = null } =
+        this.#rows<Pick<FrameRow, "rested_from">>(
+          "SELECT rested_from FROM frames WHERE frame_id = ?",
+          frameId,
+        )[0] ?? {};
+      const sentAt = this.#clock.now();
       this.#setFrame(frameId, { rested_from: sentAt });
       this.#lastLook.delete(frameId);
       try {
@@ -498,7 +502,7 @@ export class FrameQueue {
   add(input: TaskInput & { picture: Picture }): Task {
     const { picture, request_id } = input;
     const frame = this.#frame(input.frame_id);
-    const now = this.#options.clock.now();
+    const now = this.#clock.now();
     const earlier = this.repeated(input, picture);
     if (earlier) return earlier;
     const { send_before = null } = input;
@@ -593,7 +597,7 @@ export class FrameQueue {
   resume(): void {
     // The hour of tries starts again, because nothing was tried in the meantime.
     this.#sql.exec("UPDATE tasks SET failing_since = NULL, not_before = 0 WHERE state = 'waiting'");
-    const longAgo = this.#options.clock.now() - LATE_CHANGE_MS;
+    const longAgo = this.#clock.now() - LATE_CHANGE_MS;
     for (const { task_id } of this.#tasks(
       "state IN ('sending', 'sent') AND sent_at < ?",
       longAgo,
@@ -604,11 +608,10 @@ export class FrameQueue {
 
   /** When `tick` next has something to do. Null when there are no frames. */
   nextAt(): number | null {
-    this.#checkClock();
-    const times = this.#rows<FrameRow>("SELECT * FROM frames")
+    const times = this.#frameRows("SELECT * FROM frames")
       .map((row) =>
         // It calls `wake` when it is done. If the relay stops before that, this is when it goes on.
-        this.#busy.has(row.frame_id) ? this.#options.clock.now() + MINUTE : this.#plan(row)?.at,
+        this.#busy.has(row.frame_id) ? this.#clock.now() + MINUTE : this.#plan(row)?.at,
       )
       .filter((at) => at !== undefined);
     return times.length > 0 ? Math.min(...times) : null;
@@ -620,10 +623,10 @@ export class FrameQueue {
    */
   async tick(): Promise<void> {
     const steps: Promise<void>[] = [];
-    for (const frame of this.#rows<FrameRow>("SELECT * FROM frames")) {
+    for (const frame of this.#frameRows("SELECT * FROM frames")) {
       if (this.#busy.has(frame.frame_id)) continue;
       const plan = this.#plan(frame);
-      if (!plan || plan.at > this.#options.clock.now()) continue;
+      if (!plan || plan.at > this.#clock.now()) continue;
       this.#busy.add(frame.frame_id);
       steps.push(
         this.#step(frame, plan)
@@ -637,28 +640,6 @@ export class FrameQueue {
       );
     }
     await Promise.all(steps);
-  }
-
-  /**
-   * A clock that was set back leaves times that are still to come. Waiting for those could take days, so
-   * they become now. Rests and the day's calls then count from now, which is never too soon.
-   */
-  #checkClock(): void {
-    const now = this.#options.clock.now();
-    const before = this.#clockAt;
-    this.#clockAt = now;
-    if (before <= now) return;
-    for (const [table, column] of [
-      ["frames", "rested_from"],
-      ["frames", "polled_at"],
-      ["tasks", "sent_at"],
-      ["tasks", "failing_since"],
-      ["calls", "at"],
-    ]) {
-      this.#sql.exec(`UPDATE ${table} SET ${column} = ? WHERE ${column} > ?`, now, now);
-    }
-    this.#sql.exec("UPDATE tasks SET not_before = ? WHERE not_before > ?", now, now + MAX_RETRY_MS);
-    this.#lastLook.clear();
   }
 
   /** The next thing to do for a frame, and when. */
@@ -676,7 +657,7 @@ export class FrameQueue {
     const connection = this.#options.connection(frame.backend);
     if (!connection) return null;
     const { calls, traits } = connection;
-    const now = this.#options.clock.now();
+    const now = this.#clock.now();
     const next = (from: number, times: number[]) =>
       times.map((time) => from + time).find((at) => at > frame.polled_at);
 
@@ -734,7 +715,7 @@ export class FrameQueue {
   }
 
   async #readStatus(frame: FrameRow, purpose: "look" | "start"): Promise<DeviceStatus> {
-    const now = this.#options.clock.now();
+    const now = this.#clock.now();
     const connection = this.#connection(frame);
     // Reading the frame's current link during a change must not count as one of its checks.
     if (!this.#active(frame.frame_id)) this.#setFrame(frame.frame_id, { polled_at: now });
@@ -788,7 +769,7 @@ export class FrameQueue {
   /** Ends a picture whose `send_before` is over. */
   #expire(frameId: string): boolean {
     const task = this.#waiting(frameId);
-    if (!task || !isOver(task, this.#options.clock.now())) return false;
+    if (!task || !isOver(task, this.#clock.now())) return false;
     this.#finishTask(
       task,
       "failed",
@@ -803,7 +784,7 @@ export class FrameQueue {
     try {
       const last = this.#lastLook.get(frame.frame_id);
       status =
-        last && this.#options.clock.now() - last.at <= SAME_LOOK_MS
+        last && Math.abs(this.#clock.now() - last.at) <= SAME_LOOK_MS
           ? last.status
           : await this.#observe(frame, "start");
     } catch (error) {
@@ -814,7 +795,7 @@ export class FrameQueue {
     // The person may have cancelled or replaced it while the status was being read.
     const task = this.#waiting(frame.frame_id);
     if (!task || this.#expire(frame.frame_id)) return;
-    const now = this.#options.clock.now();
+    const now = this.#clock.now();
     // The look may have shown a change made elsewhere, and then the frame rests first.
     const { rested_from, image_key } = this.#known(frame.frame_id);
     if ((rested_from ?? now) + this.#options.traits(frame.backend).restMs > now) return;
@@ -893,14 +874,14 @@ export class FrameQueue {
       return;
     }
     this.#setTask(first.task_id, {
-      failing_since: first.failing_since ?? this.#options.clock.now(),
+      failing_since: first.failing_since ?? this.#clock.now(),
       message: `${refused} It will be tried again.`,
     });
   }
 
   /** Watches a picture that was sent until the status changes, sending it once more if it doesn't. */
   async #follow(frame: FrameRow, active: TaskRow): Promise<void> {
-    const now = this.#options.clock.now();
+    const now = this.#clock.now();
     const sentAt = active.sent_at ?? now;
     const connection = this.#connection(frame);
     const { traits, calls } = connection;
@@ -953,7 +934,8 @@ export class FrameQueue {
         frame,
         active,
         status,
-        now - sentAt < traits.suspiciouslyFastMs
+        // Unless the clock was set back, and it can't be known how fast it was.
+        now - sentAt < traits.suspiciouslyFastMs && this.#task(active.task_id).sent_at === sentAt
           ? `The frame reports that it is showing, but it changed unusually fast, which can mean the frame is stuck. Look at the wall to be sure.${resent}`
           : `The frame reports that it is showing. Only a look at the wall proves it.${resent}`,
       );
@@ -988,15 +970,16 @@ export class FrameQueue {
       );
     }
     // Reading the status may have taken a while.
-    const again = this.#options.clock.now();
+    const again = this.#clock.now();
     if (isOver(active, again)) {
       return this.#giveUp(
         active,
         "The frame never reported that it is showing, and its send_before came before it could be sent again.",
       );
     }
+    const first = this.#task(active.task_id);
     this.#setTask(active.task_id, { state: "sending", sent_at: again, attempts: 2 });
-    await this.#deliver(frame, active.task_id, active);
+    await this.#deliver(frame, active.task_id, first);
   }
 
   #giveUp(task: TaskRow, reason: string): void {
@@ -1004,11 +987,11 @@ export class FrameQueue {
     const why = unsure === undefined ? reason : `${reason} The last answer was: ${problem?.trim()}`;
     this.#finishTask(task, "unconfirmed", `${why} Look at the frame, or send it again later.`);
     // It may still have drawn, so the frame needs its rest.
-    this.#setFrame(task.frame_id, { rested_from: this.#options.clock.now() });
+    this.#setFrame(task.frame_id, { rested_from: this.#clock.now() });
   }
 
   #noteShowing(frame: FrameRow, task: TaskRow, status: DeviceStatus, message: string): void {
-    const now = this.#options.clock.now();
+    const now = this.#clock.now();
     this.#finishTask(task, "probably_showing", message);
     this.#setFrame(frame.frame_id, {
       image_key: status.image_key,
@@ -1034,7 +1017,7 @@ export class FrameQueue {
       const { failing_since, seen_at } = this.#known(frame.frame_id);
       // Without a call left, the maker wasn't asked. And a newer look may have worked meanwhile.
       if (!(error instanceof CallLimitError) && seen_at === before) {
-        const now = this.#options.clock.now();
+        const now = this.#clock.now();
         this.#setFrame(frame.frame_id, { failing_since: Math.min(failing_since ?? now, now) });
       }
       throw error;
@@ -1042,7 +1025,7 @@ export class FrameQueue {
   }
 
   #noteHealth(frame: FrameRow, { online, battery, firmware, extra }: DeviceStatus): void {
-    const now = this.#options.clock.now();
+    const now = this.#clock.now();
     const { offline_since } = this.#known(frame.frame_id);
     this.#setFrame(frame.frame_id, {
       offline_since: online === false ? Math.min(offline_since ?? now, now) : null,
@@ -1056,8 +1039,9 @@ export class FrameQueue {
   }
 
   #retryLater(task: TaskRow, reason: string, code: TaskError | null): void {
-    const now = this.#options.clock.now();
-    const since = task.failing_since ?? now;
+    const now = this.#clock.now();
+    const failing_since = this.#task(task.task_id).failing_since ?? now;
+    const since = this.#clock.since(failing_since);
     if (now - since >= GIVE_UP_MS) {
       this.#finishTask(
         task,
@@ -1080,7 +1064,7 @@ export class FrameQueue {
       state: "waiting",
       sent_at: null,
       attempts: 0,
-      failing_since: since,
+      failing_since,
       // Less and less often, with a last try when the hour is over.
       not_before: Math.min(
         now + Math.min(Math.max(RETRY_MS, Math.round((now - since) / 2)), MAX_RETRY_MS),
@@ -1103,7 +1087,7 @@ export class FrameQueue {
       error_code,
       image: null,
       extra: null,
-      ended_at: this.#options.clock.now(),
+      ended_at: this.#clock.now(),
     });
     for (const done of this.#waiters.get(task.task_id) ?? []) done();
   }
@@ -1120,13 +1104,42 @@ export class FrameQueue {
     return this.#sql.exec<Row>(query, ...values).toArray();
   }
 
+  /** With times to count from, also after the clock was set back. */
+  #frameRows(query: string, ...values: unknown[]): FrameRow[] {
+    return this.#rows<FrameRow>(query, ...values).map((row) => ({
+      ...row,
+      polled_at: this.#clock.since(row.polled_at),
+      rested_from: row.rested_from === null ? null : this.#clock.since(row.rested_from),
+    }));
+  }
+
+  /** One task, with times to count from, also after the clock was set back. */
+  #counted(where: string, ...values: unknown[]): TaskRow | undefined {
+    const row = this.#tasks(where, ...values)[0];
+    return (
+      row && {
+        ...row,
+        sent_at: row.sent_at === null ? null : this.#clock.since(row.sent_at),
+        failing_since: row.failing_since === null ? null : this.#clock.since(row.failing_since),
+        not_before: this.#notBefore(row),
+      }
+    );
+  }
+
+  /** No try is ever put off for longer than `MAX_RETRY_MS`, so a later time is from another clock. */
+  #notBefore({ not_before }: TaskRow): number {
+    return not_before > this.#clock.now() + MAX_RETRY_MS
+      ? this.#clock.since(not_before)
+      : not_before;
+  }
+
   #tasks(where: string, ...values: unknown[]): TaskRow[] {
     return this.#rows<TaskRow>(`SELECT ${TASK_COLUMNS} FROM tasks WHERE ${where}`, ...values);
   }
 
   /** A frame that someone asks for. One that has left the account is gone for them. */
   #frame(frameId: string): FrameRow {
-    const row = this.#rows<FrameRow>(
+    const row = this.#frameRows(
       "SELECT * FROM frames WHERE frame_id = ? AND present = 1",
       frameId,
     )[0];
@@ -1145,7 +1158,7 @@ export class FrameQueue {
 
   /** A frame that the relay works on. One that has left is followed until its last picture is settled. */
   #known(frameId: string): FrameRow {
-    const row = this.#rows<FrameRow>("SELECT * FROM frames WHERE frame_id = ?", frameId)[0];
+    const row = this.#frameRows("SELECT * FROM frames WHERE frame_id = ?", frameId)[0];
     if (!row) throw new Error(`There is no frame ${frameId}.`);
     return row;
   }
@@ -1163,18 +1176,18 @@ export class FrameQueue {
   }
 
   #active(frameId: string): TaskRow | undefined {
-    return this.#tasks("frame_id = ? AND state IN ('sending', 'sent')", frameId)[0];
+    return this.#counted("frame_id = ? AND state IN ('sending', 'sent')", frameId);
   }
 
   #waiting(frameId: string): TaskRow | undefined {
-    return this.#tasks("frame_id = ? AND state = 'waiting'", frameId)[0];
+    return this.#counted("frame_id = ? AND state = 'waiting'", frameId);
   }
 
   #lastSent(frameId: string): TaskRow | undefined {
-    return this.#tasks(
+    return this.#counted(
       "frame_id = ? AND state IN ('unconfirmed', 'probably_showing') ORDER BY seq DESC LIMIT 1",
       frameId,
-    )[0];
+    );
   }
 
   /** The names of columns come from the code, never from a request. */
@@ -1212,7 +1225,7 @@ export class FrameQueue {
 
   /** The earliest time at which something new could go to a frame. */
   #nextSendAt(row: FrameRow): number {
-    const now = this.#options.clock.now();
+    const now = this.#clock.now();
     const { restMs, drawMs } = this.#options.traits(row.backend);
     const active = this.#active(row.frame_id);
     const rested = active
@@ -1225,7 +1238,7 @@ export class FrameQueue {
   #mustBeRested(frameId: string): void {
     const frame = this.#known(frameId);
     const at = this.#nextSendAt(frame);
-    if (at <= this.#options.clock.now()) return;
+    if (at <= this.#clock.now()) return;
     const calls = this.#options.connection(frame.backend)?.calls;
     const cause = calls?.freeAt("start") === at ? calls.reached() : undefined;
     throw new RelayError(
@@ -1298,7 +1311,7 @@ export class FrameQueue {
             task_id: sent.task_id,
             reference: sent.reference,
             etag: sent.etag,
-            sent_at: iso(sent.sent_at),
+            sent_at: iso(this.#task(sent.task_id).sent_at),
           }
         : null,
       maker_fields: {
@@ -1306,7 +1319,7 @@ export class FrameQueue {
         ...JSON.parse(row.status_extra ?? "{}"),
       },
       max_file_bytes: traits.maxFileBytes,
-      task: task ? this.#toTask(task) : null,
+      task: task ? this.task(task.task_id) : null,
     };
   }
 
@@ -1329,14 +1342,14 @@ export class FrameQueue {
     };
     if (row.state !== "waiting") return task;
 
-    const now = this.#options.clock.now();
+    const now = this.#clock.now();
     const frame = this.#known(row.frame_id);
     if (!this.#options.offers(frame.backend)) {
       return { ...task, message: "It waits, because this relay doesn't offer its maker now." };
     }
     const calls = this.#options.connection(frame.backend)?.calls;
     const callsFrom = calls?.freeAt("start") ?? 0;
-    const at = Math.max(this.#nextSendAt(frame), row.not_before);
+    const at = Math.max(this.#nextSendAt(frame), this.#notBefore(row));
     task.sends_at = new Date(at).toISOString();
     if (isOver(row, at)) {
       task.message =
