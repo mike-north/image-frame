@@ -146,21 +146,24 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
   };
 }
 
-/** The relay that an app waits with went away, and the next one isn't found yet. */
+/** The time of a wait is over, and no relay is found yet. */
 class LateError extends RelayError {
   constructor() {
     super(
       "internal",
-      "The AI app that ran the relay was closed, and no other has taken over yet.",
+      "No relay could be reached on this computer in time.",
       "The task is kept. Ask about it again in a moment.",
     );
   }
 }
 
-/** Ends the search for a relay when the time of a wait is over. A short wait still gets time to find one. */
+/**
+ * Ends the search for a relay when the time of a wait is over. A short wait still gets a whole search,
+ * so that its own message comes first.
+ */
 async function inTime<T>(part: Promise<T>, input: unknown, startedAt: number): Promise<T> {
   const { max_seconds } = input as { max_seconds: number };
-  const end = startedAt + Math.max(max_seconds * 1000, LOOK_MS);
+  const end = startedAt + Math.max(max_seconds * 1000, LOOK_MS + 2_000);
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new LateError()), end - performance.now());

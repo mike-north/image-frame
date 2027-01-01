@@ -185,6 +185,7 @@ it("waits only for what is left of the time after a hand-over", async () => {
 it("doesn't look for the next relay for longer than it was asked to wait", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   onTestFinished(() => void vi.useRealTimers());
+  // It isn't made, so nothing is shared, and no real socket meets the clock of this test.
   const folder = tempFolder();
   let free = true;
   let calls = 0;
