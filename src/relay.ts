@@ -1,4 +1,3 @@
-import { DurableObject } from "cloudflare:workers";
 import { handleApi } from "./api.ts";
 import {
   type Backend,
@@ -7,11 +6,10 @@ import {
   type Credentials,
   type MakerFields,
 } from "./backends/backend.ts";
-import { createBackends, createFetch } from "./backends/index.ts";
 import { CallLimit, CallLimitError, LimitedConnection } from "./calls.ts";
-import type { Env } from "./env.ts";
 import { RelayError } from "./errors.ts";
 import { fenced } from "./fence.ts";
+import type { Host, Sql } from "./host.ts";
 import { createMcp } from "./mcp.ts";
 import { MAX_EXTRA_LENGTH, sha256Hex, takePicture } from "./picture.ts";
 import { FrameQueue, type FrameView, type Task, type TaskInput } from "./queue.ts";
@@ -23,7 +21,6 @@ import {
   type Latest,
   notice,
   readLatest,
-  UPGRADE_URL,
   type VersionInfo,
   whyStopped,
 } from "./version.ts";
@@ -81,11 +78,12 @@ const newSecret = (): string =>
     .replaceAll("=", "");
 
 /**
- * The whole relay: one object that holds the credentials, the queue and the limits, so that every
- * way in shares them. Only the Worker in front of it can reach it, after checking who asks.
+ * The whole relay, wherever it runs: it holds the credentials, the queue and the limits, so that every
+ * way in shares them. Whoever gives it a request has checked who asks.
  */
-export class Relay extends DurableObject<Env> {
-  readonly #sql: SqlStorage;
+export class Relay {
+  readonly #host: Host;
+  readonly #sql: Sql;
   readonly #clock = { now: () => Date.now() };
   readonly #backends: Map<string, Backend>;
   readonly #fetch: typeof fetch;
@@ -93,15 +91,14 @@ export class Relay extends DurableObject<Env> {
   readonly #mcp: ReturnType<typeof createMcp>;
   readonly queue: FrameQueue;
 
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
-    this.#sql = ctx.storage.sql;
+  constructor(host: Host) {
+    this.#host = host;
+    this.#sql = host.sql;
     setUpTables(this.#sql);
-    this.#backends = createBackends();
-    const send = createFetch(env);
+    this.#backends = host.backends;
     this.#fetch = async (input, init) => {
       this.mustNotBeStopped();
-      return send(input, init);
+      return host.fetch(input, init);
     };
     this.queue = new FrameQueue({
       sql: this.#sql,
@@ -111,6 +108,7 @@ export class Relay extends DurableObject<Env> {
         whyStopped(this.#latest()) ? null : (this.#connections.get(backend) ?? null),
       traits: (backend) => this.#backend(backend).traits,
       wake: () => this.#schedule(),
+      whileWaiting: host.whileWaiting,
     });
     for (const { backend, sealed } of this.#sql
       .exec<{ backend: string; sealed: string }>("SELECT backend, sealed FROM connections")
@@ -123,7 +121,13 @@ export class Relay extends DurableObject<Env> {
     this.#mcp = createMcp(this);
   }
 
-  override async alarm(): Promise<void> {
+  /** For a host that forgets its alarms when it stops. Call it once, after starting. */
+  resume(): void {
+    this.queue.resume();
+    this.#schedule();
+  }
+
+  async alarm(): Promise<void> {
     // First, so that a version that was stopped doesn't send anything more.
     if (this.#latestDueAt() <= this.#clock.now()) await this.#askLatest();
     await this.queue.tick();
@@ -137,7 +141,7 @@ export class Relay extends DurableObject<Env> {
 
   /** This version, and whether a newer one is out. */
   version(): VersionInfo {
-    return compare(this.#latest());
+    return compare(this.#latest(), this.#host.upgrade);
   }
 
   /** The names of the makers whose frames this version works with. */
@@ -148,12 +152,12 @@ export class Relay extends DurableObject<Env> {
   /** Refuses to do anything for an app while this version is stopped. */
   mustNotBeStopped(): void {
     const why = whyStopped(this.#latest());
-    if (why) throw new RelayError("stopped", why, `The owner can upgrade it at ${UPGRADE_URL} .`);
+    if (why) throw new RelayError("stopped", why, this.#host.upgrade.nextStep);
   }
 
   /** What was last heard. It never waits: an old answer is renewed for whoever asks next. */
   #latest(): Latest | null {
-    if (this.#latestDueAt() <= this.#clock.now()) this.ctx.waitUntil(this.#askLatest());
+    if (this.#latestDueAt() <= this.#clock.now()) this.#host.background(this.#askLatest());
     const answer = this.#latestRow()?.answer;
     return answer ? readLatest(JSON.parse(answer)) : null;
   }
@@ -221,7 +225,7 @@ export class Relay extends DurableObject<Env> {
     }
     await this.queue.refresh();
     return {
-      notice: notice(this.#latest()),
+      notice: notice(this.#latest(), this.#host.upgrade),
       frames: this.queue.frames(),
       limits: [...this.#connections].map(([backend, { calls, traits }]) => ({
         backend,
@@ -399,16 +403,20 @@ export class Relay extends DurableObject<Env> {
           "SELECT public_key AS publicKey, private_key AS privateKey FROM key_pair",
         )
         .toArray()[0];
-    const known = read();
-    if (known) return known;
-    const made = await createKeyPair();
-    // Another request may have made one in the meantime. The first one stays.
-    this.#sql.exec(
-      "INSERT OR IGNORE INTO key_pair (id, public_key, private_key) VALUES (1, ?, ?)",
-      made.publicKey,
-      made.privateKey,
-    );
-    return read() ?? made;
+    const { vault } = this.#host;
+    let known = read();
+    if (!known) {
+      const { publicKey, privateKey } = await createKeyPair();
+      // Another request may have made one in the meantime. The first one stays.
+      this.#sql.exec(
+        "INSERT OR IGNORE INTO key_pair (id, public_key, private_key) VALUES (1, ?, ?)",
+        publicKey,
+        vault ? await vault.put(publicKey, privateKey) : privateKey,
+      );
+      known = read() as KeyPair;
+    }
+    if (!vault) return known;
+    return { ...known, privateKey: await vault.get(known.publicKey, known.privateKey) };
   }
 
   async #open(backend: string, sealed: string): Promise<Credentials> {
@@ -445,6 +453,6 @@ export class Relay extends DurableObject<Env> {
   #schedule(): void {
     if (this.#connections.size === 0) return;
     const at = Math.min(this.queue.nextAt() ?? Number.POSITIVE_INFINITY, this.#latestDueAt());
-    this.ctx.waitUntil(this.ctx.storage.setAlarm(Math.max(at, this.#clock.now())));
+    this.#host.wakeAt(Math.max(at, this.#clock.now()));
   }
 }

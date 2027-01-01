@@ -1,0 +1,43 @@
+import type { Backend } from "./backends/backend.ts";
+import type { Upgrade } from "./version.ts";
+
+export type SqlValue = string | number | null | ArrayBuffer;
+export type SqlRow = Record<string, SqlValue>;
+
+/** A SQLite database: the part of Cloudflare's `SqlStorage` that the relay uses. */
+export interface Sql {
+  exec<Row extends SqlRow = SqlRow>(query: string, ...values: unknown[]): SqlRows<Row>;
+}
+
+export interface SqlRows<Row> {
+  toArray(): Row[];
+  /** Throws unless there is exactly one. */
+  one(): Row;
+  readonly rowsWritten: number;
+}
+
+/** Keeps the private key that opens the credentials, where the database isn't safe enough for it. */
+export interface Vault {
+  /** Puts it away, and gives what to store in the database instead. */
+  put(publicKey: string, privateKey: string): Promise<string>;
+  /** Takes what `put` gave. */
+  get(publicKey: string, stored: string): Promise<string>;
+}
+
+/** What the relay needs from wherever it runs. It is the only one that uses the database. */
+export interface Host {
+  sql: Sql;
+  /** Calls the relay's `alarm` at this time, in milliseconds since 1970. A later call replaces it. */
+  wakeAt(time: number): void;
+  /** Lets work go on after an answer was given. */
+  background(work: Promise<unknown>): void;
+  /** The makers whose frames it can reach from there. */
+  backends: Map<string, Backend>;
+  /** The way to the makers, or to made-up frames. */
+  fetch: typeof fetch;
+  upgrade: Upgrade;
+  /** Without one, the private key is in the database. */
+  vault?: Vault;
+  /** Ends the message of every waiting picture, for a relay that doesn't run all the time. */
+  whileWaiting?: string;
+}

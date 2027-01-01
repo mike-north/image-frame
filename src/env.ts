@@ -1,8 +1,8 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
-import type { Relay } from "./relay.ts";
+import type { RelayObject } from "./cloudflare.ts";
 
 export interface Env {
-  RELAY: DurableObjectNamespace<Relay>;
+  RELAY: DurableObjectNamespace<RelayObject>;
   OAUTH_KV: KVNamespace;
   /** Made up by the owner when deploying. */
   OWNER_PASSPHRASE?: string;
