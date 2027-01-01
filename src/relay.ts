@@ -657,7 +657,8 @@ export class Relay {
       );
       return;
     }
-    const over = "FROM troubles WHERE backend = ? AND device_id IN (?, '')";
+    const all = this.#backend(backend).oneKeyForAll ?? false;
+    const over = `FROM troubles WHERE backend = ? AND (device_id IN (?, '') OR ${all})`;
     if (this.#sql.exec(`SELECT 1 ${over}`, backend, deviceId).toArray().length === 0) return;
     this.#sql.exec(`DELETE ${over}`, backend, deviceId);
   }

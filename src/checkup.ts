@@ -7,6 +7,8 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 /** Percent. Below it, a frame may soon stop taking pictures. */
 const LOW_BATTERY = 20;
+/** A maker that is silent for longer than this needs a look by the owner. */
+const LONG_TROUBLE_MS = HOUR;
 /** How long a picture that failed is worth a word. */
 const OLD_NEWS_MS = 7 * DAY;
 
@@ -125,7 +127,7 @@ function keptPictures({ frames }: Checkup): Finding[] {
       kind: "note",
       title:
         waiting.length === 1 ? "A picture is waiting" : `${waiting.length} pictures are waiting`,
-      text: `They are for: ${waiting.map(({ name }) => name).join(", ")}. The relay keeps what waits, and goes on after the upgrade.`,
+      text: `They are for: ${waiting.map(({ name }) => name).join(", ")}. The relay keeps them, and sends them after the upgrade, unless an app set a time that is over by then.`,
     },
   ];
 }
@@ -246,7 +248,7 @@ function troubleFinding(
     };
   }
   return {
-    kind: "note",
+    kind: last_at - since > LONG_TROUBLE_MS ? "todo" : "note",
     title:
       reason === "rate_limited"
         ? `${title} asked the relay to slow down${where}`
@@ -313,7 +315,7 @@ function frameFindings(frame: CheckedFrame, { now, makers }: Checkup): Finding[]
       ? ""
       : nextAt <= now
         ? " It can take a new picture now."
-        : callsAt !== null && nextAt >= callsAt
+        : nextAt === callsAt
           ? " It can take a new picture once the relay has calls again."
           : ` It is resting, and can take a new picture in about ${duration(nextAt - now)}. Nothing can skip that.`;
   return [{ kind: "works", title: name, text: `${state}${next}` }];

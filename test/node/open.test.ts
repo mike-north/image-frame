@@ -43,13 +43,13 @@ function setting() {
   return { folder, fake, news, open };
 }
 
-async function connect({ relay }: ReturnType<typeof openRelay>, fake: FakeSwitchBot) {
+async function connect({ relay }: ReturnType<typeof openRelay>, fake: FakeSwitchBot, frames = 1) {
   const { url } = await relay.createSetupLink("http://localhost");
   const secret = url.split("/").at(-1) ?? "";
   const [form] = (await relay.setupForms(secret)) ?? [];
   const values = JSON.stringify({ token: fake.token, secret: fake.secret });
   const sealed = await sealFor(form?.publicKey ?? "", "switchbot", values);
-  expect(await relay.setUp(secret, "switchbot", sealed)).toEqual({ ok: true, frames: 1 });
+  expect(await relay.setUp(secret, "switchbot", sealed)).toEqual({ ok: true, frames });
 }
 
 /** Lets the clock run. Each step leaves real time for the cryptography, which no clock controls. */
@@ -108,6 +108,28 @@ it("says in a check-up that a rested frame is ready, also while the clock moves 
   expect(found.find(({ title }) => title === "Hall")?.text).toMatch(/can take a new picture now/);
   expect(fake.requestCount).toBe(calls);
   await close();
+});
+
+it("stops calling a key refused for every frame once it works for one", async () => {
+  const { open } = setting();
+  const fake = new FakeSwitchBot(
+    ["Hall", "Den"].map((name) => ({ deviceId: name, name, imageUrl: "https://i.example/1" })),
+  );
+  const opened = open({ fetch: fake.fetch });
+  await connect(opened, fake, 2);
+  await pass(10_000);
+  const { secret } = fake;
+  const troubles = () =>
+    opened.relay.checkup().makers.flatMap((maker) => maker.troubles.map(({ frame }) => frame));
+  Object.assign(fake, { secret: "replaced" });
+  for (const id of ["hall", "den"]) {
+    await expect(opened.relay.queue.currentPicture(id)).rejects.toThrow("refused");
+  }
+  expect(troubles()).toEqual(["Den", "Hall"]);
+  Object.assign(fake, { secret });
+  await opened.relay.queue.currentPicture("hall");
+  expect(troubles()).toEqual([]);
+  await opened.close();
 });
 
 it("S15: keeps the connection and a waiting picture while it doesn't run", async () => {

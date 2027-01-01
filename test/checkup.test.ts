@@ -81,6 +81,11 @@ describe("the check-up", () => {
       /^note: Maker didn't answer\. That was a minute ago\./,
     ],
     [
+      "a maker that has been silent for days",
+      maker({ troubles: [trouble("no_answer", 3 * DAY, null, HOUR)] }),
+      /^todo: Maker didn't answer\. It started 3 days ago/,
+    ],
+    [
       "a maker that is asked too often",
       maker({ troubles: [trouble("rate_limited", 0)] }),
       /^note: Maker asked the relay to slow down/,
@@ -193,6 +198,11 @@ describe("the check-up", () => {
     });
     expect(JSON.stringify(found)).not.toContain("resting");
     expect(JSON.stringify(found)).toContain("once the relay has calls again");
+    const resting = check({
+      makers: [{ ...MAKER, calls_free_at: NOW + HOUR }],
+      frames: [{ ...HALL, next_send_at: before(-2 * HOUR) }],
+    });
+    expect(JSON.stringify(resting)).toContain("resting");
   });
 
   it("says nothing but the upgrade and what waits while the relay is stopped", () => {

@@ -76,6 +76,7 @@ export function switchbot(options: Pick<SwitchBotClientOptions, "now"> = {}): Ba
     ],
     whenRefused:
       "Either the token and secret were replaced, or something else has used up the 10,000 calls that SwitchBot allows in a day. If they were replaced, or it still happens tomorrow, connect again.",
+    oneKeyForAll: true,
     traits: SWITCHBOT_TRAITS,
     reach: SWITCHBOT_REACH,
     takes: ["url", "base64"],
