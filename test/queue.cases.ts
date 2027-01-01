@@ -36,6 +36,7 @@ async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: numbe
     const calls: CallLimit = new CallLimit({
       sql,
       clock,
+      maker: "SwitchBot",
       backend: "switchbot",
       limit: options.callsPerDay ?? 1000,
       frames: () => 2,
@@ -59,6 +60,7 @@ async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: numbe
       sql,
       clock,
       connection: () => connection,
+      offers: () => true,
       traits: () => backend.traits,
       wake: () => {},
     });

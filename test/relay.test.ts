@@ -517,6 +517,21 @@ describe("the setup link", () => {
     expect((await SELF.fetch(`${ORIGIN}${path}`)).status).toBe(410);
   });
 
+  it("says a mistake first, and moves the focus to it", async () => {
+    const owner = await (await form("/owner", { passphrase: "wrong", action: "setup" })).text();
+    expect(owner).toContain('required aria-describedby="problem"');
+    const path = await setupPath();
+    const setup = await (await form(path, await credentials(path, "wrong-secret"))).text();
+    for (const html of [owner, setup]) {
+      expect(html).toContain("<title>Problem: ");
+      expect(html).toMatch(/<p class="problem"[^>]* id="problem" tabindex="-1" autofocus>/);
+    }
+    for (const fine of ["/owner", await setupPath()]) {
+      const html = await (await SELF.fetch(`${ORIGIN}${fine}`)).text();
+      expect(html).not.toMatch(/<title>Problem|id="problem"|aria-describedby="problem"/);
+    }
+  });
+
   it("S4: keeps the credentials sealed, and refuses them in any other form", async () => {
     const path = await setupPath();
     const page = await (await SELF.fetch(`${ORIGIN}${path}`)).text();

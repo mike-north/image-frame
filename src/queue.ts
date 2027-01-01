@@ -103,6 +103,8 @@ export type Receipt = Pick<Task, "task_id" | "reference" | "etag" | "sent_at">;
 
 export interface FrameView {
   frame_id: string;
+  /** As `backend` in the limits. Only REST says it, because the tools are frozen. */
+  maker: string;
   name: string;
   room: string | null;
   model: string;
@@ -212,6 +214,8 @@ export interface QueueOptions {
   /** Null while that maker isn't set up. */
   connection(backend: string): LimitedConnection | null;
   traits(backend: string): FrameTraits;
+  /** Whether this relay offers that maker. It may know frames from before, when it did. */
+  offers(backend: string): boolean;
   /** Called when there may be something to do sooner than before. */
   wake(): void;
   /** Ends the message of every waiting task. */
@@ -338,7 +342,9 @@ export class FrameQueue {
   }
 
   frames(): FrameView[] {
-    const rows = this.#rows<FrameRow>("SELECT * FROM frames WHERE present = 1 ORDER BY name");
+    const rows = this.#rows<FrameRow>(
+      "SELECT * FROM frames WHERE present = 1 ORDER BY name",
+    ).filter(({ backend }) => this.#options.offers(backend));
     return rows.map((row) => this.#toView(row, rows));
   }
 
@@ -603,7 +609,10 @@ export class FrameQueue {
   #plan(frame: FrameRow): Plan | null {
     const plan = this.#planFor(frame);
     const end = this.#waiting(frame.frame_id)?.send_before ?? null;
-    if (!plan || end === null || plan.at < end) return plan;
+    if (end === null) return plan;
+    // Without its maker, a picture can still run out of time.
+    const mayEnd = plan ? plan.at >= end : !this.#options.offers(frame.backend);
+    if (!mayEnd) return plan;
     return { what: "expire", at: end };
   }
 
@@ -1032,10 +1041,10 @@ export class FrameQueue {
       "SELECT * FROM frames WHERE frame_id = ? AND present = 1",
       frameId,
     )[0];
-    if (!row) {
-      const known = this.#rows<{ frame_id: string }>(
-        "SELECT frame_id FROM frames WHERE present = 1 ORDER BY frame_id",
-      );
+    if (!row || !this.#options.offers(row.backend)) {
+      const known = this.#rows<{ frame_id: string; backend: string }>(
+        "SELECT frame_id, backend FROM frames WHERE present = 1 ORDER BY frame_id",
+      ).filter(({ backend }) => this.#options.offers(backend));
       throw new RelayError(
         "frame_not_found",
         `There is no frame called "${frameId}".`,
@@ -1159,10 +1168,15 @@ export class FrameQueue {
       this.#tasks("frame_id = ? ORDER BY seq DESC LIMIT 1", row.frame_id)[0];
     const sent = active ?? this.#lastSent(row.frame_id);
     const others = all.filter(
-      (other) => other !== row && other.model === row.model && other.firmware !== null,
+      (other) =>
+        other !== row &&
+        other.backend === row.backend &&
+        other.model === row.model &&
+        other.firmware !== null,
     );
     return {
       frame_id: row.frame_id,
+      maker: row.backend,
       name: row.name,
       room: row.room,
       model: row.model,
@@ -1225,6 +1239,9 @@ export class FrameQueue {
 
     const now = this.#options.clock.now();
     const frame = this.#known(row.frame_id);
+    if (!this.#options.offers(frame.backend)) {
+      return { ...task, message: "It waits, because this relay doesn't offer its maker now." };
+    }
     const calls = this.#options.connection(frame.backend)?.calls;
     const callsFrom = calls?.freeAt("start") ?? 0;
     const at = Math.max(this.#nextSendAt(frame), row.not_before);
@@ -1238,7 +1255,7 @@ export class FrameQueue {
     const withNote = (message: string) => (whileWaiting ? `${message} ${whileWaiting}` : message);
     if (row.message) return { ...task, message: withNote(row.message) };
     if (callsFrom === at && calls) {
-      task.message = `The relay has reached its daily limit of ${calls.limit} calls to the frames' maker. The picture waits, and is sent as soon as there are calls again.`;
+      task.message = `The relay has reached its daily limit of ${calls.limit} calls to ${calls.maker}. The picture waits, and is sent as soon as there are calls again.`;
     } else if (at > now) {
       task.message = `Waiting for the frame to rest. It will be sent in about ${inMinutes(at - now)}.`;
     } else task.message = "It is next to be sent, within seconds.";
