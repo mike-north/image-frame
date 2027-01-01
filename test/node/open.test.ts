@@ -226,11 +226,12 @@ it("S4: leaves the private key to a vault when there is one", async () => {
     private_key: "elsewhere",
   });
   expect(kept.size).toBe(1);
-  kept.clear();
+
+  // Locked later, when the frame is known and rested.
+  await pass(10 * MINUTE);
   vault.get = async () => {
     throw new Error("locked");
   };
-  await pass(10 * MINUTE);
   const command = { frame_id: "hall", command: "next" };
   await expect(opened.relay.sendCommand(command)).rejects.toThrow("unlock the keychain");
   await opened.close();
