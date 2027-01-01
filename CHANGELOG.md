@@ -1,5 +1,11 @@
 # image-frame-relay
 
+## 0.3.2
+
+### Patch Changes
+
+- 3c07ffd: A picture that was never confirmed is no longer reported as showing when someone changes the frame elsewhere much later.
+
 ## 0.3.1
 
 ### Patch Changes
