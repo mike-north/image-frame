@@ -139,6 +139,18 @@ Until anyone can finish the install, its buttons say "Opening soon". Deploy it w
 - After a release, copy openapi.json from its tag over `test/api-v1.json`, so that what was added to the
   REST API is promised too.
 
+### The rehearsal
+
+`pnpm test:upgrade` upgrades from each of the last three releases to the code that is here, through the real
+install page and in a real browser. Then it goes back to that release, and forward again, each time with a
+picture on its way. Frames, keys, sign-ins, the passphrase and waiting pictures must survive, and each picture
+must be sent exactly once. Cloudflare's API and the frames are pretended in `test/upgrade/stage.ts`, and any
+other address fails the test. It takes about half a minute and needs Chrome.
+
+The workflow "Rehearse a release" runs it for a pull request that changes `package.json`, so for every release,
+and after each merge. Don't merge a new version before it has passed. It can't show how the real Cloudflare
+behaves, or a real frame.
+
 ### No 1.0
 
 Nothing here may become 1.0.0 or later, or a prerelease of it, until the maintainer decides so.

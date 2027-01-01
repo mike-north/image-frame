@@ -1,0 +1,42 @@
+# Tries the upgrade from the last releases to the code that is here, and the way back, with made-up frames.
+# It can't publish anything: it may only read this repository, and it is given no secrets.
+name: Rehearse a release
+on:
+  # A release starts with a pull request that changes the version in package.json. Others wait for this only
+  # if they touch what an upgrade goes through.
+  pull_request:
+    paths:
+      - package.json
+      - wrangler.jsonc
+      - src/schema.ts
+      - installer/**
+      - test/upgrade/**
+      - .github/workflows/rehearse-release.yml
+  # Everything else is tried once it is merged.
+  push:
+    branches: [main]
+    paths-ignore: ["**/*.md", "home/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rehearse-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rehearse:
+    # Copies made with the deploy button have no releases to upgrade from.
+    if: github.repository == 'mike-north/image-frame'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          # With the tags, which name the releases.
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm test:upgrade

@@ -21,6 +21,7 @@
     "build:npm": "node scripts/build-npm.mjs",
     "test:npm": "pnpm build:npm && node --test --test-reporter=spec test/npm/package.ts",
     "build:docker": "node scripts/build-docker.mjs",
+    "test:upgrade": "node --test --test-reporter=spec test/upgrade/rehearsal.ts",
     "test:docker": "node --test --test-reporter=spec test/docker/container.ts",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy"
@@ -42,6 +43,7 @@
     "@types/node": "^22.20.8",
     "@types/ws": "8.18.2",
     "esbuild": "0.28.2",
+    "playwright-core": "1.66.0",
     "typescript": "7.1.2",
     "vitest": "5.1.2",
     "wrangler": "4.177.0"

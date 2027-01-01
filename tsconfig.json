@@ -14,5 +14,5 @@
     "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
   },
   "include": ["src", "installer", "test", "vitest.config.ts"],
-  "exclude": ["dist", "node_modules", "src/node", "test/docker", "test/node", "test/npm"]
+  "exclude": ["dist", "node_modules", "src/node", "test/docker", "test/node", "test/npm", "test/upgrade"]
 }
