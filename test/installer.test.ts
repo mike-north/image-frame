@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import installer, { type Env } from "../installer/src/index.ts";
+import settings from "../installer/wrangler.jsonc?raw";
+import { tooManyTries } from "../src/guesses.ts";
 import { sha256Hex } from "../src/picture.ts";
+import { isOlder } from "../src/queue.ts";
 import { readLatest } from "../src/version.ts";
 
 const ORIGIN = "https://onboarding.example";
@@ -57,7 +60,7 @@ beforeEach(async () => {
   };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input as RequestInfo, init as RequestInit);
-    const { hostname, pathname } = new URL(request.url);
+    const { hostname, pathname, searchParams } = new URL(request.url);
     if (hostname === "github.com") return new Response(released);
     if (hostname === "dash.cloudflare.com") {
       calls.push(pathname);
@@ -83,6 +86,8 @@ beforeEach(async () => {
         code: await text(form.get("index.js")),
       };
     }
+    // Cloudflare documents 5 as the smallest page of accounts.
+    if (name === "GET /accounts") expect(Number(searchParams.get("per_page"))).toBeGreaterThan(4);
     const result = answers[name];
     return result === undefined
       ? Response.json({ success: false, errors: [{ message: "Not found" }] }, { status: 404 })
@@ -128,6 +133,10 @@ describe("the install page", () => {
     expect(html).not.toContain("TOKEN");
     const passphrase = PASSPHRASE.exec(html)?.[1];
     expect(passphrase).toBeDefined();
+    // The relay knows this kind by its form, and limits the tries for others more.
+    const limits: string[] = [];
+    await tooManyTries((name) => limits.push(name) > 0, "198.51.100.9", passphrase ?? "");
+    expect(limits).toEqual(["passphrase:198.51.100.9"]);
     expect(uploaded?.code).toBe(CODE);
     expect(uploaded?.metadata).toMatchObject({
       bindings: [
@@ -286,6 +295,17 @@ describe("the install page", () => {
     if (calls.includes("/oauth2/token")) expect(calls.at(-1)).toBe("/oauth2/revoke");
   });
 
+  it("doesn't frighten someone who reloads the finished page", async () => {
+    const finished = await signIn();
+    await finished.text();
+    expect(finished.headers.get("Set-Cookie")).toContain("Max-Age=0");
+    calls = [];
+    // So the browser asks for the same address again, without the cookie.
+    const again = await get("/callback?code=c&state=s");
+    expect(await again.text()).toContain("your relay is fine");
+    expect(calls).toEqual([]);
+  });
+
   it("refuses a sign-in that it didn't start, or that was denied", async () => {
     expect((await signIn((query) => query.set("state", "other"))).status).toBe(400);
     expect((await signIn((query) => query.delete("code"))).status).toBe(400);
@@ -315,6 +335,49 @@ describe("the install page", () => {
       leaked: ["1.1.0"],
     });
     expect((await get("/start")).status).toBe(404);
+  });
+
+  it("S18: tells relays at home something else, once there is a version for them", async () => {
+    const cloudflare = { version: "1.2.3", oldest_good: "1.0.0", stopped: [], leaked: [] };
+    const nothing = { version: "", oldest_good: "", stopped: [], leaked: [] };
+    env.NPX = nothing;
+    env.DOCKER = nothing;
+    expect(await (await get("/latest.json")).json()).toEqual(cloudflare);
+
+    env.NPX = { version: "1.2.4", oldest_good: "1.2.0", stopped: ["1.2.3"], leaked: ["1.2.2"] };
+    const answer = await (await get("/latest.json")).json();
+    expect(answer).toEqual({ ...cloudflare, npx: env.NPX });
+    // A fault at home stops neither the relays on Cloudflare nor the install page.
+    expect(readLatest(answer)).toEqual(cloudflare);
+    expect((await get("/start")).status).toBe(302);
+  });
+
+  it("S18: has settings that relays understand", () => {
+    const { vars } = JSON.parse(settings.replace(/^\s*\/\/.*$/gm, "")) as { vars: Required<Env> };
+    const words = (text: string) => text.split(/\s+/).filter(Boolean);
+    const cloudflare = {
+      version: vars.RELEASE_TAG.replace(/^v/, ""),
+      oldest_good: vars.OLDEST_GOOD,
+      stopped: words(vars.STOPPED),
+      leaked: words(vars.LEAKED),
+    };
+    const nothing = { version: "", oldest_good: "", stopped: [], leaked: [] };
+    for (const part of [cloudflare, vars.NPX, vars.DOCKER]) {
+      if (part !== cloudflare && part.version === "") {
+        // Whatever else it says would reach nobody.
+        expect(part, "Fill in version and oldest_good, or nobody is told the rest").toEqual(
+          nothing,
+        );
+        continue;
+      }
+      // Relays leave out a version that is written wrong, so it would not be stopped.
+      expect(readLatest(part)).toEqual(part);
+      expect(isOlder(part.version, part.oldest_good)).toBe(false);
+      // Only the message about a stopped or a bad version tells the owner about a leak.
+      const told = (leaked: string) =>
+        part.stopped.includes(leaked) || isOlder(leaked, part.oldest_good);
+      expect(part.leaked.filter((leaked) => !told(leaked))).toEqual([]);
+    }
   });
 
   it("stays closed until it has a client and a release", async () => {

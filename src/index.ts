@@ -6,6 +6,7 @@ import {
   OAuthProvider,
 } from "@cloudflare/workers-oauth-provider";
 import type { Env, EnvWithOAuth } from "./env.ts";
+import { tooManyTries } from "./guesses.ts";
 import { consentPage, homePage, keyPage, messagePage, ownerPage, savePage } from "./pages.ts";
 import { sha256Hex } from "./picture.ts";
 import { sealScript, setUp } from "./setup.ts";
@@ -130,13 +131,9 @@ async function handlePages(request: Request, env: EnvWithOAuth): Promise<Respons
 async function refusal(request: Request, env: Env, given: string): Promise<string | null> {
   const address = request.headers.get("CF-Connecting-IP") ?? "unknown";
   const relay = relayOf(env);
-  // Two limits, so that neither one guesser nor many together get far.
-  if (
-    !(await relay.allow(`passphrase:${address}`, 10, 15 * MINUTE)) ||
-    !(await relay.allow("passphrase", 200, 24 * 60 * MINUTE))
-  ) {
-    return "Too many tries. Wait 15 minutes and try again.";
-  }
+  const allow = (name: string, max: number, ms: number) => relay.allow(name, max, ms);
+  const tooMany = await tooManyTries(allow, address, env.OWNER_PASSPHRASE ?? "");
+  if (tooMany) return tooMany;
   // Comparing fingerprints takes the same time wherever the first difference is.
   const [a, b] = await Promise.all([sha256Hex(given), sha256Hex(env.OWNER_PASSPHRASE ?? "")]);
   const encoder = new TextEncoder();

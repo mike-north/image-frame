@@ -67,6 +67,7 @@ export function openRelay({
   let inARow = 0;
   /** When there should have been a sign of life. */
   let expectedBy = Number.POSITIVE_INFINITY;
+  let slept = false;
   let closing: Promise<void> | undefined;
 
   const background = (work: Promise<unknown>): void => {
@@ -76,7 +77,10 @@ export function openRelay({
     working.add(done);
   };
   const noticeSleep = () => {
-    if (Date.now() > expectedBy + LATE_MS) relay.queue.resume();
+    if (Date.now() > expectedBy + LATE_MS) {
+      slept = true;
+      wakeAt = Date.now();
+    }
     expectedBy = Number.POSITIVE_INFINITY;
   };
   const ring = async () => {
@@ -84,6 +88,8 @@ export function openRelay({
     expectedBy = Date.now() + LATE_MS;
     wakeAt = Number.POSITIVE_INFINITY;
     try {
+      if (slept) relay.queue.resume();
+      slept = false;
       await relay.alarm();
       inARow = wakeAt <= Date.now() ? inARow + 1 : 0;
     } catch (error) {
@@ -122,6 +128,7 @@ export function openRelay({
   const open = (): Relay =>
     new Relay({
       sql,
+      store,
       wakeAt: (time) => {
         wakeAt = time;
         arm();

@@ -58,6 +58,8 @@ const RESERVE_PER_FRAME = 15;
 const LATE_CHANGE_MS = 30 * MINUTE;
 const FILE: Image = { kind: "base64", value: "/9j/4AAQSkZJRgABAQ==" };
 const LINK: Image = { kind: "url", value: "https://images.example/a%20b.jpg?c=d&e=%2F" };
+/** One that the maker takes. */
+const pictureFor = ({ takes }: Backend): Image => (takes.includes("base64") ? FILE : LINK);
 const DELETING = ["deleteImage", "DeleteImage", "clearAlbum", "factoryReset"];
 
 /** Stands between the adapter and the pretend maker, after the relay's own fence. */
@@ -97,6 +99,8 @@ async function start(make: () => PretendMaker | Promise<PretendMaker>) {
     backend,
     connection,
     frame: frames[0],
+    /** A picture that this maker takes. */
+    picture: pictureFor(backend),
     calls,
     /** Calls that the fence stopped. */
     stopped,
@@ -109,12 +113,17 @@ async function start(make: () => PretendMaker | Promise<PretendMaker>) {
 type Started = Awaited<ReturnType<typeof start>>;
 
 /** Everything an adapter can be asked to do, each on its own. */
-function actions({ maker, connection, frame }: Started): [string, () => Promise<unknown>][] {
+function actions({
+  maker,
+  connection,
+  frame,
+  picture,
+}: Started): [string, () => Promise<unknown>][] {
   const { allowed } = maker.commands;
   return [
     ["listFrames", () => connection.listFrames()],
     ["status", () => connection.status(frame)],
-    ["send", () => connection.send(frame, FILE, {})],
+    ["send", () => connection.send(frame, picture, {})],
     ...(allowed === null
       ? []
       : [["command", () => connection.command(frame, allowed, "default")] as [string, never]]),
@@ -189,12 +198,12 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       expect(stopped, what).toEqual([]);
     }),
     check("A2: can't touch a device that isn't a frame", async (started) => {
-      const { connection, calls, maker } = started;
+      const { connection, calls, maker, picture } = started;
       const { allowed } = maker.commands;
       // An id that nobody knows, for a maker whose account holds nothing but frames.
       for (const id of [...maker.others, "not-a-frame"]) {
         await failure("status of another device", connection.status(id));
-        await failure("send to another device", connection.send(id, FILE, {}));
+        await failure("send to another device", connection.send(id, picture, {}));
         if (allowed !== null) {
           await failure("command to another device", connection.command(id, allowed, "default"));
         }
@@ -267,16 +276,23 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
     }),
     checkEach("A7: keeps ids and credentials out of its errors", async (what, act, started) => {
       const { maker, meddle } = started;
-      const said = [...maker.frames, ...Object.values(maker.credentials)].join(" and ");
-      const answer = JSON.stringify({ message: said, error: said, detail: said, reason: said });
-      for (const status of [400, 401, 403, 404, 429, 500]) {
-        meddle(async () => new Response(answer, { status }));
-        expectNoSecrets(`${what}, HTTP ${status}`, (await failure(what, act())).message, started);
+      const ids = [...maker.frames, ...maker.others];
+      // One at a time, because whoever looks for one of them may forget another.
+      for (const secret of [...ids, ...Object.values(maker.credentials)]) {
+        for (const said of [`about ${secret}`, `no route /x/${encodeURIComponent(secret)}/y`]) {
+          const answer = JSON.stringify({ message: said, error: said, detail: said });
+          for (const status of [400, 401, 403, 404, 429, 500]) {
+            meddle(async () => new Response(answer, { status }));
+            const { message } = await failure(what, act());
+            expectNoSecrets(`${what}, HTTP ${status}`, message, started);
+          }
+          meddle(async () => {
+            throw new TypeError(said);
+          });
+          const { message } = await failure(what, act());
+          expectNoSecrets(`${what}, no answer`, message, started);
+        }
       }
-      meddle(async () => {
-        throw new TypeError(said);
-      });
-      expectNoSecrets(`${what}, no answer`, (await failure(what, act())).message, started);
     }),
     check("A8: passes on fields that it doesn't know", async ({ maker, connection, frame }) => {
       maker.report(frame, { neverHeardOf: { it: [1, "two"] } });
@@ -284,12 +300,12 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       expect(extra).toMatchObject({ neverHeardOf: { it: [1, "two"] } });
     }),
     check("A9: gives the same key while the picture stays", async (started) => {
-      const { maker, connection, frame, backend } = started;
+      const { maker, connection, frame, backend, picture } = started;
       const key = async () => (await connection.status(frame)).image_key;
       const before = await key();
       maker.advance(backend.traits.imageUrlMs + MINUTE);
       expect(await key()).toBe(before);
-      await connection.send(frame, FILE, {});
+      await connection.send(frame, picture, {});
       draw(started);
       const after = await key();
       expect(after).not.toBeNull();
@@ -297,29 +313,29 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       expect(await key()).toBe(after);
     }),
     check("A9: gives the old key until the maker reports the new picture", async (started) => {
-      const { connection, frame, meddle } = started;
+      const { connection, frame, meddle, picture } = started;
       const before = (await connection.status(frame)).image_key;
       // The maker never gets it, whatever the adapter thinks.
       meddle(async () => {
         throw new TypeError("connection reset");
       });
-      await failure("send", connection.send(frame, FILE, {}));
+      await failure("send", connection.send(frame, picture, {}));
       meddle((pass) => pass());
       draw(started);
       expect((await connection.status(frame)).image_key).toBe(before);
     }),
     check("A9: names no new picture before the frame shows it", async (started) => {
-      const { maker, connection, frame } = started;
+      const { maker, connection, frame, picture } = started;
       if (maker.showsAtOnce) return;
       const before = (await connection.status(frame)).image_key;
-      await connection.send(frame, FILE, {});
+      await connection.send(frame, picture, {});
       expect([before, null]).toContain((await connection.status(frame)).image_key);
     }),
     check("A10: gives a new key for each picture, also the same one again", async (started) => {
-      const { maker, connection, backend, frame } = started;
+      const { maker, connection, backend, frame, picture } = started;
       const keys = [(await connection.status(frame)).image_key];
       for (let times = 0; times < 2; times++) {
-        await connection.send(frame, FILE, {});
+        await connection.send(frame, picture, {});
         draw(started);
         keys.push((await connection.status(frame)).image_key);
         maker.advance(backend.traits.restMs);
@@ -328,12 +344,12 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       expect(new Set(keys).size).toBe(3);
     }),
     check("A10: leaves the keys of other frames alone", async (started) => {
-      const { maker, connection, frame } = started;
+      const { maker, connection, frame, picture } = started;
       const others = maker.frames.slice(1);
       const keys = () =>
         Promise.all(others.map(async (id) => (await connection.status(id)).image_key));
       const before = await keys();
-      await connection.send(frame, FILE, {});
+      await connection.send(frame, picture, {});
       draw(started);
       expect(await keys()).toEqual(before);
     }),
@@ -419,10 +435,10 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       }
     }),
     check("A15: says retry for a frame that is off, and changes nothing", async (started) => {
-      const { maker, connection, frame } = started;
+      const { maker, connection, frame, picture } = started;
       const before = (await connection.status(frame)).image_key;
       maker.setOnline(frame, false);
-      const { failure: kind } = await failure("send", connection.send(frame, FILE, {}));
+      const { failure: kind } = await failure("send", connection.send(frame, picture, {}));
       expect(kind).toBe("retry");
       maker.setOnline(frame, true);
       draw(started);

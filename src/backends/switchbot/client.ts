@@ -1,5 +1,5 @@
 import { withoutSecrets } from "../backend.ts";
-import { kindForHttpStatus, kindForStatusCode, SwitchBotError } from "./errors.ts";
+import { kindForHttpStatus, kindForStatusCode, linkStatusIn, SwitchBotError } from "./errors.ts";
 import { type SwitchBotCredentials, signedHeaders } from "./sign.ts";
 
 export interface ArtFrame {
@@ -38,6 +38,9 @@ export interface SwitchBotClientOptions {
  * limit isn't documented.
  */
 export const MAX_IMAGE_BYTES = 750_000;
+
+/** SwitchBot's ids are 12 hexadecimal digits. Its words may name another device, such as a hub. */
+const LIKE_AN_ID = /([0-9a-f]{2}[:-]?){6}/i;
 
 type Json = Record<string, unknown>;
 
@@ -145,7 +148,11 @@ export class SwitchBotClient {
     }
     const message = isObject(json) && typeof json.message === "string" ? json.message : "";
     const { token, secret } = credentials;
-    const quoted = withoutSecrets(message, [token, secret, deviceId]);
+    // Without a device to look for, such as in the list, nothing is quoted.
+    const quoted =
+      deviceId === "" || LIKE_AN_ID.test(message)
+        ? ""
+        : withoutSecrets(message, [token, secret, deviceId]);
     const said = quoted && `: ${quoted}`;
 
     if (!response.ok) {
@@ -164,7 +171,11 @@ export class SwitchBotClient {
       throw new SwitchBotError(
         kindForStatusCode(json.statusCode, message),
         `SwitchBot answered status ${json.statusCode}${said}.`,
-        { httpStatus: response.status, statusCode: json.statusCode },
+        {
+          httpStatus: response.status,
+          statusCode: json.statusCode,
+          linkStatus: linkStatusIn(message),
+        },
       );
     }
     return isObject(json.body) ? json.body : {};

@@ -16,6 +16,15 @@ export interface Env {
   LEAKED: string;
   /** The makers that the release works with. */
   MAKERS: string;
+  /** What relays that run with npx, or in Docker, are told instead. Left out until there is a version. */
+  NPX?: Latest;
+  DOCKER?: Latest;
+}
+
+/** A relay that runs at home reads its own part if there is one, and otherwise the top level. */
+interface VersionFile extends Latest {
+  npx?: Latest;
+  docker?: Latest;
 }
 
 const RELEASES = "https://github.com/mike-north/image-frame/releases/download";
@@ -36,7 +45,7 @@ export default {
     const ready = env.CLIENT_ID !== "" && version !== "" && !stopped.includes(version);
     if (pathname === "/") return welcomePage(env, ready);
     if (pathname === "/latest.json" && version !== "") {
-      return Response.json(latest(env), {
+      return Response.json(versionFile(env), {
         headers: { "Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*" },
       });
     }
@@ -52,6 +61,13 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 /** Every relay reads this once an hour, to know whether it is behind, or was stopped. */
+const versionFile = (env: Env): VersionFile => ({
+  ...latest(env),
+  ...(env.NPX?.version && { npx: env.NPX }),
+  ...(env.DOCKER?.version && { docker: env.DOCKER }),
+});
+
+/** For relays on Cloudflare, which are the ones that this page installs. */
 const latest = (env: Env): Latest => ({
   version: env.RELEASE_TAG.replace(/^v/, ""),
   oldest_good: env.OLDEST_GOOD,
@@ -86,7 +102,10 @@ async function finish(
   const [state, verifier, passphrase] = readCookie(request).split(".");
   const code = query.get("code");
   if (!state || !verifier || query.get("state") !== state) {
-    return problemPage("This sign-in has expired or was already used.", 400);
+    return problemPage(
+      "This sign-in has expired or was already used. If your install had finished before, your relay is fine. Lost its passphrase? Start again, and at the end you can get a new one.",
+      400,
+    );
   }
   if (!code) return problemPage("Cloudflare wasn't given permission, so nothing was changed.", 400);
   // The page is sent in pieces, so that the visitor sees what happens instead of a blank wait.
@@ -160,7 +179,8 @@ function failed(error: unknown): string {
 }
 
 async function onlyAccount(call: Call): Promise<string> {
-  const accounts = await call<{ id: string }[]>("GET", "/accounts?per_page=2");
+  // Two would do, but Cloudflare documents 5 as the smallest page.
+  const accounts = await call<{ id: string }[]>("GET", "/accounts?per_page=5");
   const [account] = accounts;
   if (!account) {
     throw new CloudflareError(

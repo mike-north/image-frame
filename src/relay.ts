@@ -156,6 +156,11 @@ export class Relay {
     if (why) throw new RelayError("stopped", why, this.#host.upgrade.nextStep);
   }
 
+  /** Call it before answering whoever asked for a change. */
+  mustBeStored(): void {
+    this.#host.store?.();
+  }
+
   /** What was last heard. It never waits: an old answer is renewed for whoever asks next. */
   #latest(): Latest | null {
     if (this.#latestDueAt() <= this.#clock.now()) this.#host.background(this.#askLatest());
@@ -241,7 +246,9 @@ export class Relay {
     this.#mustBeSetUp();
     const { traits, pictureFields } = this.#backend(this.queue.backendOf(input.frame_id));
     const picture = await takePicture(input, traits.maxFileBytes, pictureFields);
-    return this.queue.add({ ...input, picture });
+    const task = this.queue.add({ ...input, picture });
+    this.mustBeStored();
+    return task;
   }
 
   /** Passes on a command other than a picture, whether or not the relay knows it. */
@@ -277,6 +284,7 @@ export class Relay {
       await sha256Hex(secret),
       now + SETUP_LINK_MS,
     );
+    this.mustBeStored();
     return {
       url: `${origin}/setup/${secret}`,
       expires_at: new Date(now + SETUP_LINK_MS).toISOString(),
@@ -349,6 +357,7 @@ export class Relay {
     );
     this.#connections.set(backendId, connection);
     this.queue.sync(backendId, devices);
+    this.mustBeStored();
     return { ok: true, frames: devices.length };
   }
 
@@ -375,11 +384,14 @@ export class Relay {
       name,
       this.#clock.now(),
     );
+    this.mustBeStored();
     return key;
   }
 
   deleteApiKeys(): number {
-    return this.#sql.exec("DELETE FROM api_keys").rowsWritten;
+    const { rowsWritten } = this.#sql.exec("DELETE FROM api_keys");
+    this.mustBeStored();
+    return rowsWritten;
   }
 
   /** Whether something may be tried again: at most `max` times within `ms`. */
@@ -417,7 +429,8 @@ export class Relay {
     const known = read();
     if (known) return known;
     const { publicKey, privateKey } = await createKeyPair();
-    const stored = (await this.#host.vault?.put(publicKey, privateKey)) ?? privateKey;
+    const { vault } = this.#host;
+    const stored = vault ? await vault.put(publicKey, privateKey) : privateKey;
     // Another request may have made one in the meantime. The first one stays.
     this.#sql.exec(
       "INSERT OR IGNORE INTO key_pair (id, public_key, private_key) VALUES (1, ?, ?)",
