@@ -434,7 +434,7 @@ export class FrameQueue {
     this.#mustBeRested(frameId);
     try {
       const { online } = await this.#observe(row, "start");
-      if (!online) throw new BackendError("retry", "The frame is offline.");
+      if (online === false) throw new BackendError("retry", "The frame is offline.");
       // From here to the call nothing else can run, so two commands can't both find it rested.
       this.#mustBeRested(frameId);
       const { rested_from } = this.#frame(frameId);
@@ -749,7 +749,7 @@ export class FrameQueue {
     // The look may have shown a change made elsewhere, and then the frame rests first.
     const { rested_from, image_key } = this.#known(frame.frame_id);
     if ((rested_from ?? now) + this.#options.traits(frame.backend).restMs > now) return;
-    if (!status.online) return this.#retryLater(task, "The frame is offline.", "offline");
+    if (status.online === false) return this.#retryLater(task, "The frame is offline.", "offline");
     this.#setTask(task.task_id, {
       state: "sending",
       sent_at: now,
@@ -911,7 +911,7 @@ export class FrameQueue {
 
   #noteHealth(frame: FrameRow, { online, battery, firmware, extra }: DeviceStatus): void {
     this.#setFrame(frame.frame_id, {
-      online: online ? 1 : 0,
+      online: online === null ? null : Number(online),
       battery,
       firmware,
       status_extra: JSON.stringify(extra),

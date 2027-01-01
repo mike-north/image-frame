@@ -30,6 +30,8 @@ The numbers that start with S are in [SPEC.md](SPEC.md).
   a credential. A fingerprint of one is fine.
 - **A6.** `status` says `online: true` if a picture that is sent now would be taken, and only then. A TV that
   someone is watching is not online. A frame that sleeps is, if its maker keeps the picture until it wakes.
+  Null means that the maker doesn't say. The relay then sends, and `send` fails with the reason `offline` if the
+  maker refuses.
 - **A7.** Device ids and credentials are in nothing that it answers, and in no error message (S4, S5).
   `extraFields` takes ids out of an answer. Don't repeat a maker's own words, or only after `withoutSecrets`,
   which can't know the ids of other devices. The one exception is `image_url`, the maker's own link.

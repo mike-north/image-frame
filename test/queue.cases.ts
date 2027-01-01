@@ -19,7 +19,10 @@ const picture = (name: string) => ({
 
 type Context = Awaited<ReturnType<typeof create>>;
 
-async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: number }) {
+async function create(
+  sql: Sql,
+  options: { rested?: boolean; callsPerDay?: number; firstGeneration?: boolean },
+) {
   setUpTables(sql);
   const clock = { time: 1_800_000_000_000, now: () => clock.time };
   const fake = new FakeSwitchBot(
@@ -27,6 +30,7 @@ async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: numbe
       deviceId: `device-${name}`,
       name,
       imageUrl: `https://images.example/original-${name}.jpg?sig=1`,
+      firstGeneration: options.firstGeneration ?? false,
     })),
     clock.now,
   );
@@ -429,6 +433,53 @@ export function queueCases(withSql: WithSql): void {
       expect(t.state(id)).toBe("failed");
       expect(t.sent()).toEqual([]);
     });
+
+    test(
+      "sends to a frame that doesn't say whether it is online",
+      async (t) => {
+        expect(t.queue.frame("one")).toMatchObject({ online: null, battery: 100 });
+        const id = t.send("A");
+        await t.pass(2 * MINUTE);
+        expect(t.state(id)).toBe("probably_showing");
+        expect(t.sent()).toEqual(["A"]);
+        await t.pass(7 * MINUTE);
+        await t.queue.command("one", "next", "default");
+        expect(t.fake.commands).toHaveLength(1);
+      },
+      { firstGeneration: true },
+    );
+
+    test(
+      "waits when such a frame turns out to be offline",
+      async (t) => {
+        t.fake.setOnline("device-one", false);
+        await expect(t.queue.command("one", "next", "default")).rejects.toThrow(/offline/);
+        const id = t.send("A");
+        await t.pass(10 * MINUTE);
+        expect(t.queue.task(id)).toMatchObject({ state: "waiting" });
+        expect(t.queue.task(id).message).toMatch(/offline/);
+        t.fake.setOnline("device-one", true);
+        await t.pass(20 * MINUTE);
+        expect(t.state(id)).toBe("probably_showing");
+        expect(t.sent()).toEqual(["A"]);
+      },
+      { firstGeneration: true },
+    );
+
+    test(
+      "gives up after an hour when such a frame stays offline",
+      async (t) => {
+        t.fake.setOnline("device-one", false);
+        const id = t.send("A");
+        await t.pass(65 * MINUTE);
+        expect(t.queue.task(id)).toMatchObject({
+          state: "failed",
+          error_code: "offline",
+        });
+        expect(t.sent()).toEqual([]);
+      },
+      { firstGeneration: true },
+    );
 
     test("gives up at once when the maker can't open the link", async (t) => {
       t.behave("dead_link");

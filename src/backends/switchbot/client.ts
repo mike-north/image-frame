@@ -12,7 +12,8 @@ export interface ArtFrame {
 
 export interface ArtFrameStatus {
   deviceId: string;
-  online: boolean;
+  /** Null if SwitchBot doesn't say. Its documentation of the first AI Art Frame has no such field. */
+  online: boolean | null;
   /** 0 to 100. */
   battery: number | null;
   slideshow: boolean;
@@ -51,6 +52,8 @@ export const holdsAnId = (text: string): boolean =>
     (each.replace(UUID, "").match(ID) ?? []).some((found) => /[a-f]/i.test(found)),
   );
 
+const isArtFrame = (deviceType: string) => deviceType.startsWith("AI Art Frame");
+
 type Json = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null;
@@ -80,7 +83,7 @@ export class SwitchBotClient {
     return body.deviceList.filter(isObject).flatMap((device) => {
       const { deviceId, deviceName, deviceType } = device;
       if (typeof deviceId !== "string" || typeof deviceType !== "string") return [];
-      if (!deviceType.startsWith("AI Art Frame")) return [];
+      if (!isArtFrame(deviceType)) return [];
       const name = typeof deviceName === "string" ? deviceName : "";
       return [{ deviceId, deviceType, name, raw: device }];
     });
@@ -92,12 +95,16 @@ export class SwitchBotClient {
       `/v1.1/devices/${encodeURIComponent(deviceId)}/status`,
       deviceId,
     );
-    if (typeof body.onlineStatus !== "string") {
+    const { deviceType, onlineStatus } = body;
+    const isStatus =
+      typeof onlineStatus === "string" ||
+      (onlineStatus === undefined && typeof deviceType === "string" && isArtFrame(deviceType));
+    if (!isStatus) {
       throw new SwitchBotError("bad_response", "SwitchBot's answer had no frame status in it.");
     }
     return {
       deviceId,
-      online: body.onlineStatus === "online",
+      online: onlineStatus === undefined ? null : onlineStatus === "online",
       battery: typeof body.battery === "number" ? body.battery : null,
       slideshow: body.displayMode === 1,
       imageUrl: typeof body.imageUrl === "string" && body.imageUrl !== "" ? body.imageUrl : null,

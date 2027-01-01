@@ -919,7 +919,7 @@
           },
           "online": {
             "type": ["boolean", "null"],
-            "description": "Null until the maker has answered about this frame."
+            "description": "Null if the maker doesn't say, or hasn't answered about this frame yet."
           },
           "battery": {
             "type": ["number", "null"],
