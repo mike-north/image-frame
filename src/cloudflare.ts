@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { createBackends, createFetch } from "./backends/index.ts";
+import type { Checkup } from "./checkup.ts";
 import type { Env } from "./env.ts";
 import {
   type ApiKey,
@@ -46,6 +47,10 @@ export class RelayObject extends DurableObject<Env> {
     return this.#relay.version();
   }
 
+  checkup(): Checkup {
+    return this.#relay.checkup();
+  }
+
   makers(): string[] {
     return this.#relay.makers();
   }
@@ -70,8 +75,9 @@ export class RelayObject extends DurableObject<Env> {
     return this.#relay.setUp(secret, backend, sealed);
   }
 
-  createApiKey(name: string, rights: KeyRights): Promise<string> {
-    return this.#relay.createApiKey(name, rights);
+  /** Not the name it had in older versions: those knew no limits, and would make a full key. */
+  addApiKey(name: string, rights: KeyRights): Promise<string> {
+    return this.#relay.addApiKey(name, rights);
   }
 
   apiKeys(): ApiKey[] {

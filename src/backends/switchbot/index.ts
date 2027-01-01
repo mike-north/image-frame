@@ -30,6 +30,7 @@ export const SWITCHBOT_TRAITS: FrameTraits = {
   // Real changes took 57 seconds or more. A stuck frame's status changed after about 8.
   suspiciouslyFastMs: 20 * SECOND,
   imageUrlMs: 20 * MINUTE,
+  offlineIsNormal: false,
 };
 
 const PICTURE_COMMAND = "uploadImage";
@@ -73,6 +74,9 @@ export function switchbot(options: Pick<SwitchBotClientOptions, "now"> = {}): Ba
       "Tap App Version 10 times. Developer Options appears.",
       "Tap Developer Options, then Get Token, and copy both values.",
     ],
+    whenRefused:
+      "Either the token and secret were replaced, or something else has used up the 10,000 calls that SwitchBot allows in a day. If they were replaced, or it still happens tomorrow, connect again.",
+    oneKeyForAll: true,
     traits: SWITCHBOT_TRAITS,
     reach: SWITCHBOT_REACH,
     takes: ["url", "base64"],

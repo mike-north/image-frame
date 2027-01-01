@@ -12,6 +12,10 @@ export interface Backend {
   readonly fields: readonly CredentialField[];
   /** Where to find those, one step per line. */
   readonly help: readonly string[];
+  /** Why the maker may refuse the credentials, and what the owner can do, before connecting again. */
+  readonly whenRefused?: string;
+  /** Whether the same credentials open all frames, so that one answer shows that they work for all. */
+  readonly oneKeyForAll?: boolean;
   readonly traits: FrameTraits;
   /** What the maker takes: links that it opens itself, files, or both. */
   readonly takes: readonly Image["kind"][];
@@ -114,6 +118,8 @@ export interface FrameTraits {
   suspiciouslyFastMs: number;
   /** How long the link to the current picture works. */
   imageUrlMs: number;
+  /** Whether such a frame is often offline in daily use, as a TV is, so that it is no reason to worry. */
+  offlineIsNormal: boolean;
 }
 
 export type BackendFailure =

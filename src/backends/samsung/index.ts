@@ -34,6 +34,7 @@ export const SAMSUNG_TRAITS: FrameTraits = {
   suspiciouslyFastMs: 0,
   // It gives out no links, so this is never used.
   imageUrlMs: MINUTE,
+  offlineIsNormal: true,
 };
 
 /** Longer than the relay's side waits for a TV in the usual case. Nothing may hold up other frames. */
@@ -103,6 +104,8 @@ export function samsung(): Backend {
       "Enter it here and choose Connect. For several TVs, put commas between the addresses.",
       "The TV asks whether to allow Image Frame Relay. Choose Allow with its remote.",
     ],
+    whenRefused:
+      "The TV doesn't allow Image Frame Relay any more. Turn it on, connect it again, and choose Allow with its remote.",
     // A TV can't open a link.
     takes: ["base64"],
     traits: SAMSUNG_TRAITS,

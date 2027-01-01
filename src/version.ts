@@ -37,7 +37,7 @@ export interface VersionInfo {
   version: string;
   /** Null until it could be looked up. */
   latest_version: string | null;
-  /** Only there when a newer version is out. */
+  /** Only there when a newer version is out, and wasn't stopped itself. */
   upgrade_url?: string;
   /** Only there when this version was stopped: why. */
   stopped?: string;
@@ -73,8 +73,9 @@ export function whyStopped(latest: Latest | null, own = version): string | null 
   return `Version ${own} of this relay has a serious problem, so it was stopped. It sends nothing to the frames until it is upgraded. ${newKeys(latest, own)}`.trim();
 }
 
-const newKeys = (latest: Latest, own: string) =>
-  latest.leaked.includes(own)
+/** What to do about the credentials, if this version may have let them leak. Empty if it didn't. */
+export const newKeys = (latest: Latest | null, own = version): string =>
+  latest?.leaked.includes(own)
     ? "The credentials from the frames' maker may have leaked, so get new ones from the maker too."
     : "";
 
@@ -87,24 +88,24 @@ export function compare(
   return {
     version: own,
     latest_version: latest?.version ?? null,
-    ...(latest && isOlder(own, latest.version) && { upgrade_url: upgrade.url }),
+    ...(latest && canUpgrade(latest, own) && { upgrade_url: upgrade.url }),
     ...(stopped && { stopped }),
   };
 }
 
-const NO_FIX = "No fixed version is out yet, so try again later.";
-const isOut = (latest: Latest) => !latest.stopped.includes(latest.version);
+export const NO_FIX = "No fixed version is out yet, so try again later.";
+/** Whether a newer version is out that wasn't stopped itself. */
+const canUpgrade = (latest: Latest, own: string) =>
+  !latest.stopped.includes(latest.version) && isOlder(own, latest.version);
 
 /** What to do about a version that was stopped. */
 export const nextStep = (latest: Latest | null, upgrade: Upgrade, own = version): string =>
-  latest && !(isOut(latest) && isOlder(own, latest.version))
-    ? NO_FIX
-    : upgrade.nextStep(latest?.version ?? null);
+  latest && !canUpgrade(latest, own) ? NO_FIX : upgrade.nextStep(latest?.version ?? null);
 
 /** What to do about a newer version, or about a problem in this one. Null if there is nothing to do. */
 export function advice(latest: Latest | null, upgrade: Upgrade, own = version): string | null {
   if (!latest) return null;
-  if (isOut(latest) && isOlder(own, latest.version)) return upgrade.advice(latest.version);
+  if (canUpgrade(latest, own)) return upgrade.advice(latest.version);
   const hasProblem = latest.stopped.includes(own) || isOlder(own, latest.oldest_good);
   return hasProblem ? NO_FIX : null;
 }

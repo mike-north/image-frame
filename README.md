@@ -39,6 +39,9 @@ You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and a 
 
 You can also make that link yourself, at `https://<your relay>/owner`.
 
+**Something doesn't work?** Open that same page and choose "Check my relay". It says what is wrong and what to
+do about it. It asks your frames nothing, and shows no keys.
+
 <details>
 <summary>Deploying from the command line instead</summary>
 
@@ -247,8 +250,8 @@ means is up to you.
 ## Frames of several makers
 
 One relay can hold frames of more than one maker. Make a setup link for each maker, and fill in its form.
-They are all in one list. Each maker keeps its own limits. One that doesn't answer can delay
-the others' pictures by a few minutes, but doesn't stop them.
+They are all in one list. Each maker keeps its own limits. One that doesn't answer doesn't
+hold up the others.
 In REST, a frame's `maker` is the same as `backend` in `limits`. Elsewhere, its `model` tells them apart.
 
 Filling in a maker's form again replaces what the relay has for that maker, and leaves the others alone.
@@ -386,16 +389,19 @@ automation hall_frame:
 If you already have a `rest:` block, add the part from `- resource` on to that one. Where `online` is `null`,
 only the battery can lead to a reminder.
 
+A program of your own can also use three fields that REST adds to a frame: `offline_since`,
+`checks_failing_since` (the relay can't get its state from the maker) and `offline_is_normal` (true for a TV).
+
 Don't ask much more often than every 6 hours. Each time may cost a call to the maker for each frame, and a
 program that asks every 30 seconds can use up the day's calls for checking frames.
 
 ## Upgrading
 
-The relay never changes itself. When a newer version is out, its owner page has an **Upgrade** button. It
-opens the install page, which replaces only the code: your frames, apps and passphrase stay as they are.
+The relay never changes itself. When a newer version is out that wasn't stopped, its owner page has an
+**Upgrade** button. It opens the install page, which replaces only the code: your frames, apps and passphrase stay as they are.
 
 Any app can tell you too. `GET /health` needs no sign-in, and answers with the version, the newest one and,
-if yours is older, where to upgrade:
+if yours is older, where to upgrade. That address is left out while the newest version is itself stopped:
 
 ```json
 { "status": "ok", "version": "0.3.0", "latest_version": "0.4.0", "upgrade_url": "https://onboarding.image-frame.com" }

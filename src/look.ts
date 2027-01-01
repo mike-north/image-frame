@@ -20,6 +20,7 @@ export const STYLE = `
   h1, h2 { font-family: var(--serif); font-weight: 400; text-wrap: balance; }
   h1 { margin: 0 0 1rem; font-size: clamp(2rem, 1.5rem + 2vw, 3rem); line-height: 1.08; letter-spacing: -.01em; }
   h2 { margin: 2.25rem 0 .5rem; font-size: 1.5rem; line-height: 1.2; }
+  h3 { margin: 1.25rem 0 .2rem; font-size: 1.05rem; font-weight: 600; line-height: 1.35; }
   p, form { margin: 0 0 1rem; }
   a { color: inherit; text-underline-offset: .2em; }
   a:hover { text-decoration-thickness: 2px; }
@@ -48,6 +49,9 @@ export const STYLE = `
   .small { color: var(--soft); font-size: .92rem; }
   .problem { padding: .8rem 1rem; border: 1px solid var(--alert); border-radius: 8px; background: var(--tint); }
   .done { padding: .8rem 1rem; border: 1px solid transparent; border-radius: 8px; background: var(--tint); }
+  div.problem { margin-bottom: 1rem; }
+  div.problem > :first-child { margin-top: 0; }
+  div.problem > :last-child { margin-bottom: 0; }
   .problem:focus, .done:focus { outline: none; }
   .links a { display: inline-block; margin-right: 1.5rem; padding: .7rem 0; }
   [role="alert"]:empty, [hidden] { display: none; }
