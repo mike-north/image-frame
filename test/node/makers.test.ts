@@ -68,6 +68,7 @@ async function connect(relay: Relay, backend: string, values: Record<string, str
 }
 
 const SWITCHBOT = ["switchbot", { token: "fake-token", secret: "fake-secret" }] as const;
+const DEMO = ["demo", SWITCHBOT[1]] as const;
 const SAMSUNG = ["samsung", { address: "127.0.0.1" }] as const;
 
 /** Lets the clock run, and leaves real time for the connections to the TV, until something is true. */
@@ -88,6 +89,18 @@ it("says on the setup page which maker is connected, and how to add another", as
   expect(wrong.status).toBe(422);
   expect(wrong.after).toContain("SwitchBot: ");
   expect(wrong.before).not.toContain("Connected now");
+  // An address isn't secret, so a mistake can be seen. Without a name, a browser never sends it unsealed.
+  const inputs = wrong.before.match(/<input [^>]*data-field=[^>]*>/g) ?? [];
+  const shown = inputs.map((input) => [
+    /data-field="(\w+)"/.exec(input)?.[1],
+    /type="(\w+)"/.exec(input)?.[1],
+  ]);
+  expect(Object.fromEntries(shown)).toEqual({
+    token: "password",
+    secret: "password",
+    address: "text",
+  });
+  expect(inputs.join()).not.toContain(" name=");
 
   const first = await connect(relay, ...SWITCHBOT);
   expect(first.after).toContain("SwitchBot: Found 1 frame.");
@@ -325,4 +338,35 @@ it("doesn't store a TV's token when its link then connects another maker", async
   expect((await attempt("samsung", { address: "127.0.0.1, 127.0.0.2" })).ok).toBe(false);
   expect((await attempt(...SWITCHBOT)).ok).toBe(true);
   expect(sql.exec("SELECT * FROM secrets").toArray()).toEqual([]);
+});
+
+it("goes on with made-up frames after a restart, and keeps them apart from real ones", async () => {
+  const { open, fake } = await home();
+  const tryOut = () => open({ demo: true });
+  const first = tryOut();
+  const page = await connect(first.relay, ...DEMO);
+  expect(page.before).toContain("made up");
+  expect(page.before).not.toContain("Samsung");
+  const { frame_id } = of((await first.relay.listFrames()).frames, "demo");
+  const { task_id } = await first.relay.send({ frame_id, image_base64 });
+  await until(() => first.relay.queue.task(task_id).state === "sent");
+  await first.close();
+
+  const second = tryOut();
+  await until(() => second.relay.queue.task(task_id).finished);
+  expect(second.relay.queue.task(task_id)).toMatchObject({
+    state: "probably_showing",
+    attempts: 1,
+  });
+  await second.close();
+
+  const real = open();
+  await expect(real.relay.listFrames()).rejects.toThrow("isn't connected");
+  for (const table of ["tasks", "frames", "connections", "demo"]) {
+    expect(real.sql.exec(`SELECT * FROM ${table}`).toArray()).toEqual([]);
+  }
+  await connect(real.relay, ...SWITCHBOT);
+  const { frames } = await real.relay.listFrames();
+  expect(frames.map((frame) => [frame.frame_id, frame.maker])).toEqual([["hall", "switchbot"]]);
+  expect(fake.uploads).toHaveLength(0);
 });

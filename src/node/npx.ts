@@ -6,7 +6,6 @@
 import { join } from "node:path";
 import { StdioServerTransport, serveStdio } from "@modelcontextprotocol/server/stdio";
 import { version } from "../../package.json";
-import { createBackends, createFetch } from "../backends/index.ts";
 import { callTools, createServer } from "../mcp.ts";
 import type { Upgrade } from "../version.ts";
 import { check } from "./check.ts";
@@ -19,6 +18,7 @@ import { MAX_MESSAGE } from "./share.ts";
 import { readVersionCheck } from "./version-check.ts";
 
 const GUIDE = "https://github.com/mike-north/image-frame#on-your-own-computer";
+const STEPS = "https://github.com/mike-north/image-frame/blob/main/guides/own-computer.md";
 /** AI apps end a program that takes longer. */
 const MAX_CLOSE_MS = 6_000;
 
@@ -32,6 +32,8 @@ const UPGRADE: Upgrade = {
 };
 const ABOUT = `- This relay runs on the owner's own computer, and only while an AI app there keeps it running. A picture that still waits when the last one closes is sent the next time one starts it.
 - A setup link opens only in a browser on that same computer.`;
+const DEMO =
+  "- The frames are made up, to try the relay, so there is no wall to look at, and links aren't opened. Tell the owner so. On the setup page, the token is fake-token and the secret key is fake-secret.";
 const WHILE_WAITING =
   "Keep an AI app that uses Image Frame open until then. If none is, the picture is sent the next time one starts it.";
 
@@ -44,7 +46,7 @@ Gets finished pictures onto digital picture frames, gently.
 
 An AI app starts this program and talks to it with MCP over standard input and
 output, so there is nothing to start here by hand. How to add it to an app:
-${GUIDE}
+${STEPS}
 
   --check    Say what works, what doesn't, and what to do about it
   --help     Show this
@@ -57,8 +59,16 @@ Settings, as environment variables:
                       problem can't be stopped here
 `;
 
+/** Anything else may be meant as a yes, and real frames would be a bad surprise then. */
+function readDemo(text = ""): boolean {
+  if (text !== "" && text !== "true" && text !== "false") {
+    throw new Error('DEMO_FRAMES must be "true" or "false".');
+  }
+  return text === "true";
+}
+
 function settings(): { options: OpenOptions; isMac: boolean } {
-  const demo = process.env.DEMO_FRAMES === "true";
+  const demo = readDemo(process.env.DEMO_FRAMES);
   const base = dataFolder(process.env);
   // Apart, so that trying it out never touches the real frames' data.
   const folder = demo ? join(base, "demo") : base;
@@ -70,9 +80,7 @@ function settings(): { options: OpenOptions; isMac: boolean } {
       upgrade: UPGRADE,
       runsAs: "npx",
       lookUpVersions: readVersionCheck(process.env),
-      // The makers that are reached only from home have no made-up frames.
-      ...(demo && { backends: [...createBackends().values()] }),
-      fetch: createFetch(demo),
+      demo,
       vault: isMac ? keychain : noKeychain,
       whileWaiting: WHILE_WAITING,
     },
@@ -110,10 +118,13 @@ function run(): void {
       stop();
     }
   }
-  const serving = serveStdio(() => createServer(member.call, ABOUT), {
-    transport: new Connection(process.stdin, process.stdout, { maxBufferSize: MAX_MESSAGE }),
-    onerror: (error) => console.error("A message could not be read.", error.message),
-  });
+  const serving = serveStdio(
+    () => createServer(member.call, options.demo ? `${ABOUT}\n${DEMO}` : ABOUT),
+    {
+      transport: new Connection(process.stdin, process.stdout, { maxBufferSize: MAX_MESSAGE }),
+      onerror: (error) => console.error("A message could not be read.", error.message),
+    },
+  );
   let stopping = false;
   const stop = () => {
     if (stopping) return;

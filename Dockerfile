@@ -1,4 +1,4 @@
-# The relay for any computer that runs Docker. See "Run it with Docker" in the README.
+# The relay for any computer that runs Docker. See guides/docker.md.
 
 # The result is the same JavaScript for every processor, so this part always runs on the builder's own.
 FROM --platform=$BUILDPLATFORM node:24-alpine AS build

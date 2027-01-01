@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
-import { createBackends, createFetch } from "./backends/index.ts";
+import { demoFetch, switchDemo } from "./backends/demo.ts";
+import { createBackends } from "./backends/index.ts";
 import type { Checkup } from "./checkup.ts";
 import type { Env } from "./env.ts";
 import {
@@ -12,29 +13,41 @@ import {
 } from "./relay.ts";
 import { INSTALL_PAGE, type VersionInfo } from "./version.ts";
 
+const DEMO_LOOK_MS = 60 * 60_000;
+
 /**
  * The relay on Cloudflare: one object, so that every way in shares the credentials, the queue and the
  * limits. Only the Worker in front of it can reach it, after checking who asks.
  */
 export class RelayObject extends DurableObject<Env> {
   readonly #relay: Relay;
+  readonly #isDemo: boolean;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    const demo = env.DEMO_FRAMES === "true";
+    this.#isDemo = demo;
+    const isSwitched = switchDemo(ctx.storage.sql, demo);
     this.#relay = new Relay({
       sql: ctx.storage.sql,
       wakeAt: (time) => ctx.waitUntil(ctx.storage.setAlarm(time)),
       background: (work) => ctx.waitUntil(work),
-      backends: createBackends(),
-      fetch: createFetch(env.DEMO_FRAMES === "true"),
+      backends: createBackends(demo),
+      fetch: demo ? demoFetch(ctx.storage.sql) : (input, init) => fetch(input, init),
       // No maker that it can reach takes files alone.
       openLink: null,
       upgrade: INSTALL_PAGE,
     });
+    // Pictures for frames that weren't there until now may have waited for long, and without an alarm.
+    if (isSwitched) this.#relay.resume();
   }
 
-  override alarm(): Promise<void> {
-    return this.#relay.alarm();
+  override async alarm(): Promise<void> {
+    await this.#relay.alarm();
+    // So that pictures for real frames go on once the made-up ones are off, even if nobody asks.
+    if (this.#isDemo && (await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(Date.now() + DEMO_LOOK_MS);
+    }
   }
 
   // ---- What the Worker may call

@@ -839,7 +839,7 @@
           "sends_at": {
             "type": ["string", "null"],
             "format": "date-time",
-            "description": "While it waits: when it will probably be sent. Otherwise null. If this isn't before `send_before`, the picture will probably expire."
+            "description": "While it waits: when it will probably be sent. If the frame is offline (see `online` and `offline_since` of the frame), this is only when the relay next tries. Otherwise null. If this isn't before `send_before`, the picture will probably expire."
           },
           "sent_at": {
             "type": ["string", "null"],
