@@ -1387,8 +1387,9 @@ export class FrameQueue {
       : at > now
         ? `The relay tries in about ${inMinutes(at - now)}`
         : "The relay tries now";
-    // A look since the last try found it back.
-    if (frame.online === 1) return `The frame was offline, and is back online. ${next}.`;
+    // It may be back since the last try, or its maker may say so and still refuse pictures for it.
+    if (frame.online === 1)
+      return `The frame was offline at the last try, but its maker reports it as online now. ${next}.`;
 
     const { offline_since } = frame;
     const seen =

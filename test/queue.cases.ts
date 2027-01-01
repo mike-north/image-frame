@@ -834,7 +834,7 @@ export function queueCases(withSql: WithSql): void {
         t.fake.setOnline("device-one", true);
         await t.queue.currentPicture("one");
         expect(t.queue.task(id).message).toMatch(
-          /^The frame was offline, and is back online\. The relay tries in about \d+ minutes\.$/,
+          /^The frame was offline at the last try, but its maker reports it as online now\. The relay tries in about \d+ minutes\.$/,
         );
       });
 
