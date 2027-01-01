@@ -1030,7 +1030,7 @@
           "offline_since": {
             "type": ["string", "null"],
             "format": "date-time",
-            "description": "When the relay first found the frame offline, if the maker has said so in every answer since. The relay looks about every 12 hours when nobody asks, so the frame may have gone offline earlier. Null if the last answer didn't say that it is offline."
+            "description": "When the relay first found the frame offline, if the maker has said so in every answer since. The relay looks about every 12 hours when nobody asks, so the frame may have gone offline earlier. Null if the last answer didn't say that it is offline, and for a frame that came back to the account, until the next answer."
           },
           "checks_failing_since": {
             "type": ["string", "null"],

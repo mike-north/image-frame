@@ -488,7 +488,12 @@ export function queueCases(withSql: WithSql): void {
       await look(t);
       t.clock.time -= 5 * HOUR;
       await t.queue.currentPicture("one").catch(() => {});
-      expect(health(t)).toMatchObject({ offline_since: new Date(t.clock.time).toISOString() });
+      const now = new Date(t.clock.time).toISOString();
+      expect(health(t)).toMatchObject({ offline_since: now });
+      t.clock.time -= 5 * HOUR;
+      t.unreachable = true;
+      await t.queue.currentPicture("one").catch(() => {});
+      expect(health(t).checks_failing_since).toBe(new Date(t.clock.time).toISOString());
     });
 
     test("knows a frame that was offline before the relay kept the time", async (t) => {

@@ -981,7 +981,7 @@ export class FrameQueue {
     connection: LimitedConnection,
     purpose: CallPurpose,
   ): Promise<DeviceStatus> {
-    const start = this.#options.clock.now();
+    const before = this.#known(frame.frame_id).seen_at;
     try {
       const status = await connection.status(frame.device_id, purpose);
       this.#noteHealth(frame, status);
@@ -989,7 +989,7 @@ export class FrameQueue {
     } catch (error) {
       const { failing_since, seen_at } = this.#known(frame.frame_id);
       // Without a call left, the maker wasn't asked. And a newer look may have worked meanwhile.
-      if (!(error instanceof CallLimitError) && (seen_at ?? 0) <= start) {
+      if (!(error instanceof CallLimitError) && seen_at === before) {
         const now = this.#options.clock.now();
         this.#setFrame(frame.frame_id, { failing_since: Math.min(failing_since ?? now, now) });
       }
