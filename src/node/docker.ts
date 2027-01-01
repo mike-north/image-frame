@@ -131,17 +131,21 @@ async function start(): Promise<void> {
   console.log(
     `The relay is ready${frames}. Open ${origin ?? `http://localhost:${PORT}`}/owner to set it up.`,
   );
-  for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    process.on(signal, () => {
-      serving.stop().then(
-        () => process.exit(0),
-        (error: unknown) => {
-          console.error("The relay didn't stop cleanly.", error);
-          process.exit(1);
-        },
-      );
-    });
-  }
+  const stop = (code: number) =>
+    serving.stop().then(
+      () => process.exit(code),
+      (error: unknown) => {
+        console.error("The relay didn't stop cleanly.", error);
+        process.exit(1);
+      },
+    );
+  for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => stop(0));
+  void serving.broken.then(() => {
+    console.error(
+      `The relay stops, because it can't store its data in ${FOLDER} any more. Is the disk full? With a restart policy, as in the guide, Docker starts it again.`,
+    );
+    return stop(1);
+  });
 }
 
 if (process.argv[2] === "health") {
