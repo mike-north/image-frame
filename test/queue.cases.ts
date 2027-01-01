@@ -529,6 +529,20 @@ export function queueCases(withSql: WithSql): void {
       expect(t.sent()).toEqual(["A", "C"]);
     });
 
+    test("is followed as usual when a try was refused after the computer slept", async (t) => {
+      t.maker().hang(only("send"));
+      const id = t.send("A");
+      await t.pass(SECOND);
+      t.clock.time += HOUR;
+      t.queue.resume();
+      t.maker().hang(() => false);
+      t.maker().held[0]?.fail(new BackendError("retry", "The frame is offline."));
+      await moment();
+      await t.pass(10 * MINUTE);
+      expect(t.sent()).toEqual(["A"]);
+      expect(t.state(id)).toBe("probably_showing");
+    });
+
     test("is asked again after a restart, and the picture isn't sent again blindly", async (t) => {
       t.maker().hang(only("send"));
       const id = t.send("A");

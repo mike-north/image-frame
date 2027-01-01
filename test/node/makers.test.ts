@@ -71,11 +71,11 @@ const SWITCHBOT = ["switchbot", { token: "fake-token", secret: "fake-secret" }] 
 const SAMSUNG = ["samsung", { address: "127.0.0.1" }] as const;
 
 /** Lets the clock run, and leaves real time for the connections to the TV, until something is true. */
-async function until(done: () => boolean | Promise<boolean>, step = 1000) {
+async function until(done: () => boolean | Promise<boolean>, step = 1000, real = 2) {
   for (let steps = 0; !(await done()); steps++) {
     if (steps > 1500) throw new Error("It never happened.");
     await vi.advanceTimersByTimeAsync(step);
-    await new Promise((resolve) => realTimeout(resolve, 2));
+    await new Promise((resolve) => realTimeout(resolve, real));
   }
 }
 
@@ -204,6 +204,7 @@ it("sends to one maker's frame on time while the other doesn't answer", async ()
   const gone = new Promise<never>((_, reject) => {
     hangUp = () => reject(new TypeError("connection reset"));
   });
+  onTestFinished(() => hangUp());
   ways.fetch = () => {
     hanging++;
     return gone;
@@ -215,12 +216,12 @@ it("sends to one maker's frame on time while the other doesn't answer", async ()
     image_base64,
   });
   const from = Date.now();
-  await until(() => tv.pictures.size > 0);
+  // The TV's connections are real, so they need some real time.
+  await until(() => tv.pictures.size > 0, 1000, 25);
   expect(Date.now() - from).toBeLessThan(15_000);
   await until(() => relay.queue.task(task_id).finished);
   expect(relay.queue.task(task_id).state).toBe("probably_showing");
   expect(hanging).toBe(1);
-  hangUp();
 });
 
 it("doesn't let an old list undo a new setup", async () => {

@@ -770,6 +770,8 @@ export class FrameQueue {
     const { rested_from, image_key } = this.#known(frame.frame_id);
     if ((rested_from ?? now) + this.#options.traits(frame.backend).restMs > now) return;
     if (!status.online) return this.#retryLater(task, "The frame is offline.", "offline");
+    // An earlier try may have been under way while the computer slept. This one is new.
+    this.#interrupted.delete(task.task_id);
     this.#setTask(task.task_id, {
       state: "sending",
       sent_at: now,
