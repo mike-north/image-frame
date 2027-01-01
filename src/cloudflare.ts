@@ -70,8 +70,9 @@ export class RelayObject extends DurableObject<Env> {
     return this.#relay.setUp(secret, backend, sealed);
   }
 
-  createApiKey(name: string, rights: KeyRights): Promise<string> {
-    return this.#relay.createApiKey(name, rights);
+  /** Not the name it had in older versions: those knew no limits, and would make a full key. */
+  addApiKey(name: string, rights: KeyRights): Promise<string> {
+    return this.#relay.addApiKey(name, rights);
   }
 
   apiKeys(): ApiKey[] {

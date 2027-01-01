@@ -529,21 +529,25 @@ describe("API keys", () => {
     }
   });
 
-  it("S15: from an older version may still do everything", async () => {
+  it("S15: work after an upgrade, and limited ones don't work in a version that doesn't know the limit", async () => {
     await connect();
-    const [old, later] = [await apiKey("Old", "pictures"), await apiKey("Later", "pictures")];
-    const set = (rights: string | null, name: string) =>
-      runInDurableObject(relay(), (_, { storage }) => {
-        storage.sql.exec("UPDATE api_keys SET rights = ? WHERE name = ?", rights, name);
-      });
-    await set(null, "Old");
-    // A limit that only a newer version knows never turns into no limit.
-    await set("something new", "Later");
-    expect(await status(old, "POST", "setup-links")).toBe(201);
-    expect(await status(later, "POST", "setup-links")).toBe(403);
+    const [full, limited] = [await apiKey("Full"), await apiKey("Limited", "pictures")];
+    const hashes = await Promise.all([full, limited].map(sha256Hex));
+    await runInDurableObject(relay(), (_, { storage }) => {
+      // Versions up to 0.3.3 look for the plain hash, and let every key that they find do everything.
+      const found = (hash: string | undefined) =>
+        storage.sql.exec("SELECT 1 FROM api_keys WHERE hash = ?", hash).toArray().length;
+      expect(hashes.map(found)).toEqual([1, 0]);
+      storage.sql.exec("UPDATE api_keys SET hash = ? WHERE name = 'Limited'", `new:${hashes[1]}`);
+    });
+    expect(await status(full, "POST", "setup-links")).toBe(201);
+    expect(await status(limited)).toBe(401);
     const list = (await owner({ action: "keys" })).html;
-    expect(list).toMatch(/Old<\/strong><br>Made on [\d-]{10}\. Everything/);
-    expect(list).toMatch(/Later<\/strong><br>Made on [\d-]{10}\. See frames, send/);
+    expect(list).toMatch(/Full<\/strong><br>Made on [\d-]{10}\. Everything/);
+    expect(list).toMatch(/Limited<\/strong><br>Made on [\d-]{10}\. See frames, send/);
+    // The owner can still withdraw it.
+    const id = hashes[1]?.slice(0, 16) ?? "";
+    expect((await owner({ action: "withdraw", key: id })).html).toContain("has lost its access");
   });
 
   it("are limited unless the owner chooses otherwise", async () => {

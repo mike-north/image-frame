@@ -35,7 +35,7 @@ describeApi(async ({ connected, ready, rights }) => {
   }
   return {
     fake,
-    key: await relay.createApiKey("test", rights),
+    key: await relay.addApiKey("test", rights),
     fetch: (path, init) =>
       ready
         ? SELF.fetch(`${ORIGIN}${path}`, init)

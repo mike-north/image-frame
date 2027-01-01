@@ -323,6 +323,19 @@ export function queueCases(withSql: WithSql): void {
       expect(t.queue.frame("two")).toMatchObject({ last_changed_at: null, last_sent: null });
     });
 
+    test("remembers what was last sent, however long ago and whatever failed since", async (t) => {
+      const shown = t.send("A");
+      await t.pass(10 * MINUTE);
+      t.behave("dead_link");
+      const refused = t.send("B");
+      await t.pass(2 * HOUR);
+      expect(t.state(refused)).toBe("failed");
+      await t.pass(31 * 24 * HOUR);
+      t.send("C");
+      expect(t.queue.task(shown).state).toBe("probably_showing");
+      expect(t.queue.frame("one").last_sent).toMatchObject({ task_id: shown });
+    });
+
     test("S6: rests 6 minutes between pictures and says when it will send", async (t) => {
       t.send("A");
       await t.pass(80 * SECOND);
@@ -1091,11 +1104,8 @@ export function queueCases(withSql: WithSql): void {
         t.sql.exec(`ALTER TABLE tasks DROP COLUMN ${column}`);
       }
       t.sql.exec("ALTER TABLE frames DROP COLUMN salt");
-      t.sql.exec("ALTER TABLE api_keys DROP COLUMN rights");
-      t.sql.exec("INSERT INTO api_keys (hash, name, created_at) VALUES ('h', 'old', 1)");
       setUpTables(t.sql);
       setUpTables(t.sql);
-      expect(t.sql.exec("SELECT rights FROM api_keys").toArray()).toEqual([{ rights: null }]);
       await t.pass(2 * MINUTE);
       expect(t.state(id)).toBe("probably_showing");
       expect(t.queue.frame("one").maker_fields).toEqual({ displayMode: 0 });

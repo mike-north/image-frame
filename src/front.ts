@@ -32,7 +32,7 @@ const SCOPE = "frames";
 type Asked =
   | "allow"
   | "apiKeys"
-  | "createApiKey"
+  | "addApiKey"
   | "createSetupLink"
   | "deleteApiKey"
   | "deleteApiKeys"
@@ -345,7 +345,7 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
       if (rights !== "everything" && rights !== "pictures") {
         return showKeys("Choose what the key may do.", "rights");
       }
-      return keyPage(name, await relay.createApiKey(name, rights));
+      return keyPage(name, await relay.addApiKey(name, rights));
     }
     case "withdraw": {
       const gone = await relay.deleteApiKey(String(form.get("key") ?? ""));
@@ -364,6 +364,8 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
         cursor = grants.cursor;
         if (!cursor) break;
       }
+      // Again, because an app that wasn't signed out yet can have made a setup link.
+      await relay.deleteApiKeys();
       return messagePage(
         "Signed out",
         `Every app and API key has lost its access. If you think someone knows your passphrase, change OWNER_PASSPHRASE ${front.passphraseIsIn} too.`,

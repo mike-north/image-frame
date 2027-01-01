@@ -97,13 +97,16 @@ export type SetupForm = Pick<Backend, "id" | "title" | "fields" | "help"> & {
 
 export type SetupResult = { ok: true; frames: number } | { ok: false; message: string };
 
-type KeyRow = { hash: string; name: string; created_at: number; rights: string | null };
+/**
+ * The hash of a limited key has its limit in front: `pictures:<hash>`. A version that doesn't know a limit
+ * doesn't find the key at all, so going back to an older version never turns a limited key into a full one.
+ */
+type KeyRow = { hash: string; name: string; created_at: number };
+const LIMITED = "pictures:";
 
-/** A key from before there were limits may do everything. Limits that this version doesn't know stay limits. */
-const rightsOf = ({ rights }: KeyRow): KeyRights =>
-  rights === null || rights === "everything" ? "everything" : "pictures";
+const rightsOf = ({ hash }: KeyRow): KeyRights => (hash.includes(":") ? "pictures" : "everything");
 
-const idOf = ({ hash }: KeyRow): string => hash.slice(0, 16);
+const idOf = ({ hash }: KeyRow): string => hash.slice(hash.lastIndexOf(":") + 1).slice(0, 16);
 
 const newSecret = (): string =>
   btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
@@ -294,8 +297,9 @@ export class Relay {
   async handleApi(request: Request): Promise<Response | null> {
     const key = /^Bearer (.+)$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
     if (!key) return null;
+    const hash = await sha256Hex(key);
     const known = this.#sql
-      .exec<KeyRow>("SELECT * FROM api_keys WHERE hash = ?", await sha256Hex(key))
+      .exec<KeyRow>("SELECT * FROM api_keys WHERE hash IN (?, ?)", hash, LIMITED + hash)
       .toArray()[0];
     return known ? handleApi(this, request, rightsOf(known)) : null;
   }
@@ -475,13 +479,13 @@ export class Relay {
   // ---- API keys and limits on tries
 
   /** Shown once. Only its fingerprint is kept. */
-  async createApiKey(name: string, rights: KeyRights): Promise<string> {
+  async addApiKey(name: string, rights: KeyRights): Promise<string> {
     const key = `ifr_${newSecret()}`;
+    const hash = await sha256Hex(key);
     this.#sql.exec(
-      "INSERT INTO api_keys (hash, name, rights, created_at) VALUES (?, ?, ?, ?)",
-      await sha256Hex(key),
+      "INSERT INTO api_keys (hash, name, created_at) VALUES (?, ?, ?)",
+      rights === "everything" ? hash : LIMITED + hash,
       name,
-      rights,
       this.#clock.now(),
     );
     this.mustBeStored();
