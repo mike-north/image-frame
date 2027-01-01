@@ -101,8 +101,9 @@ two days. Then revoke it with `npm trust revoke`, and run the script again.
 
 ## Adding a maker
 
-Write an adapter that is a `Backend` (`src/backends/backend.ts`) and add it to
-`src/backends/index.ts`. In `reach`, list the exact calls it makes. `src/fence.ts` stops all others. The setup page builds its form from the adapter's `fields`. For
+[ADAPTERS.md](ADAPTERS.md) says what an adapter must do. Write one that is a `Backend`
+(`src/backends/backend.ts`) and a pretend maker for it, run the checks in `test/backend.checks.ts` on them, and
+add the adapter to `src/backends/index.ts`. In `reach`, list the exact calls it makes. `src/fence.ts` stops all others. The setup page builds its form from the adapter's `fields`. For
 a device that does more than display art, let `refusal` and `reach` pass only a list of art commands.
 
 ## The spec

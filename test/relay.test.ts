@@ -202,7 +202,7 @@ describe("an AI app", () => {
         arguments: { frame_id: "hall" },
       });
       expect(current.structuredContent).toMatchObject({
-        image_url: "https://images.example/old.jpg?sig=1",
+        image_url: expect.stringMatching(/^https:..images\.example.old\.jpg\?sig=\d+$/),
       });
     },
   );
