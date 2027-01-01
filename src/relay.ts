@@ -218,14 +218,14 @@ export class Relay {
     return [...this.#backends.values()].map(({ title }) => title);
   }
 
-  /** What the relay knows about itself, for its owner. It asks no maker anything. */
-  checkup(): Checkup {
+  /** What the relay knows about itself, for its owner. It asks no maker anything. `own` is the version to judge, if not this one. */
+  checkup(own?: string): Checkup {
     const latest = this.#latest();
     return {
-      version: this.version(),
-      advice: this.upgradeAdvice(),
-      has_problem: notice(latest, this.#host.upgrade) !== null,
-      new_keys: newKeys(latest),
+      version: compare(latest, this.#host.upgrade, own),
+      advice: advice(latest, this.#host.upgrade, own),
+      has_problem: notice(latest, this.#host.upgrade, own) !== null,
+      new_keys: newKeys(latest, own),
       makers: [...this.#connections].map(([id, { calls }]) => ({
         id,
         title: calls.maker,
@@ -251,6 +251,7 @@ export class Relay {
           state: frame.task.state,
           message: frame.task.message,
           error_code: frame.task.error_code,
+          sends_at: frame.task.sends_at,
           sent_at: frame.task.sent_at,
           finished_at: frame.task.finished_at,
         },

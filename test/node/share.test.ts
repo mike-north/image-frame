@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
+import type { Checkup } from "../../src/checkup.ts";
 import { RelayError } from "../../src/errors.ts";
 import type { CallTool } from "../../src/mcp.ts";
 import { FolderInUseError } from "../../src/node/database.ts";
@@ -11,12 +12,14 @@ import { type OwnRelay, takePart } from "../../src/node/member.ts";
 import { GoneError, joinRelay, share } from "../../src/node/share.ts";
 import { tempFolder } from "./temp.ts";
 
+/** No test here looks at it. */
+const nothing = () => ({}) as Checkup;
 const echo: CallTool = async (name, input) => ({ name, input });
 
 async function setting(call: CallTool = echo) {
   const folder = tempFolder();
   await mkdir(folder);
-  const sharing = await share(folder, call);
+  const sharing = await share(folder, call, nothing);
   onTestFinished(() => sharing.close());
   const file = join(folder, "share.json");
   const meeting = JSON.parse(readFileSync(file, "utf8")) as { address: string; secret: string };
@@ -113,6 +116,7 @@ it("goes on with the relay when the other process ends, and hands a picture over
         seen.push({ by, id: (input as { request_id?: string }).request_id });
         return answers ? { by } : new Promise(() => {});
       },
+      checkup: nothing,
       broken: new Promise(() => {}),
       close: async () => {
         taken = false;
@@ -136,7 +140,7 @@ it.skipIf(process.platform === "win32")(
   async () => {
     const folder = tempFolder();
     await mkdir(join(folder, "share.json.new"), { recursive: true });
-    await expect(share(folder, echo)).rejects.toThrow("EISDIR");
+    await expect(share(folder, echo, nothing)).rejects.toThrow("EISDIR");
     expect(readdirSync(folder)).toEqual(["share.json.new"]);
   },
 );
@@ -144,7 +148,7 @@ it.skipIf(process.platform === "win32")(
 it("never repeats a command that may have been done", async () => {
   const folder = tempFolder();
   await mkdir(folder);
-  const sharing = await share(folder, () => new Promise(() => {}));
+  const sharing = await share(folder, () => new Promise(() => {}), nothing);
   const member = takePart(folder, () => {
     throw new FolderInUseError();
   });
@@ -178,6 +182,7 @@ it("starts the relay again when its data could not be stored", async () => {
     const number = events.push("start");
     return {
       call: async () => ({ number }),
+      checkup: nothing,
       broken: new Promise<void>((resolve) => {
         fail = resolve;
       }),

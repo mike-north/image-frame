@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Checkup } from "../checkup.ts";
 import { asRelayError, RelayError, type RelayErrorCode } from "../errors.ts";
 import { type CallTool, isTool } from "../mcp.ts";
 
@@ -33,6 +34,9 @@ interface Answer {
   error?: { code: RelayErrorCode; message: string; nextStep: string };
 }
 
+/** Beside the tools, for the owner. */
+const CHECKUP = "checkup";
+
 /** The process with the relay went away before it answered. */
 export class GoneError extends Error {
   override readonly name = "GoneError";
@@ -40,6 +44,8 @@ export class GoneError extends Error {
 
 export interface Shared {
   call: CallTool;
+  /** What the relay knows about itself. */
+  checkup(): Promise<Checkup>;
   /** Resolves when the other process is gone. */
   gone: Promise<void>;
   close(): void;
@@ -54,7 +60,11 @@ const same = (a: unknown, b: string): boolean =>
 const newNonce = () => randomBytes(32).toString("hex");
 
 /** Call it only in the process that has the relay. */
-export async function share(folder: string, call: CallTool): Promise<{ close(): void }> {
+export async function share(
+  folder: string,
+  call: CallTool,
+  checkup: () => Checkup,
+): Promise<{ close(): void }> {
   const { address, clean } = newAddress(folder);
   const secret = newNonce();
   const guests = new Set<Socket>();
@@ -62,7 +72,7 @@ export async function share(folder: string, call: CallTool): Promise<{ close(): 
     guests.add(socket);
     socket.on("close", () => guests.delete(socket));
     socket.on("error", () => socket.destroy());
-    serveGuest(socket, secret, call).catch(() => socket.destroy());
+    serveGuest(socket, secret, call, checkup).catch(() => socket.destroy());
   });
   const close = () => {
     server.close();
@@ -104,7 +114,12 @@ function newAddress(folder: string): { address: string; clean(): void } {
   };
 }
 
-async function serveGuest(socket: Socket, secret: string, call: CallTool): Promise<void> {
+async function serveGuest(
+  socket: Socket,
+  secret: string,
+  call: CallTool,
+  checkup: () => Checkup,
+): Promise<void> {
   const lines = readLines(socket);
   const theirs = await lines.next();
   const nonces = `${theirs.nonce} ${newNonce()}`;
@@ -113,9 +128,9 @@ async function serveGuest(socket: Socket, secret: string, call: CallTool): Promi
   if (!same(answer.proof, proof(secret, "guest", nonces))) throw new Error("Not a guest of ours.");
   write(socket, { welcome: true });
   lines.each(async ({ id, name, input }) => {
-    if (!isTool(name)) return socket.destroy();
+    if (name !== CHECKUP && !isTool(name)) return socket.destroy();
     try {
-      write(socket, { id, data: await call(name, input) });
+      write(socket, { id, data: name === CHECKUP ? checkup() : await call(name, input) });
     } catch (error) {
       const { code, message, nextStep } = asRelayError(error);
       write(socket, { id, error: { code, message, nextStep } });
@@ -154,21 +169,23 @@ export async function joinRelay(folder: string): Promise<Shared> {
     waiting.clear();
   });
   let count = 0;
+  const ask = async (name: string, input?: unknown) => {
+    if (socket.destroyed) throw new GoneError();
+    const id = ++count;
+    const answer = await new Promise<Answer | null>((resolve) => {
+      waiting.set(id, resolve);
+      write(socket, { id, name, input });
+    });
+    if (!answer) throw new GoneError();
+    const { data, error } = answer;
+    if (error) throw new RelayError(error.code, error.message, error.nextStep);
+    return data ?? {};
+  };
   return {
     gone,
     close: () => socket.destroy(),
-    call: async (name, input) => {
-      if (socket.destroyed) throw new GoneError();
-      const id = ++count;
-      const answer = await new Promise<Answer | null>((resolve) => {
-        waiting.set(id, resolve);
-        write(socket, { id, name, input });
-      });
-      if (!answer) throw new GoneError();
-      const { data, error } = answer;
-      if (error) throw new RelayError(error.code, error.message, error.nextStep);
-      return data ?? {};
-    },
+    call: ask,
+    checkup: async () => (await ask(CHECKUP)) as unknown as Checkup,
   };
 }
 

@@ -9,10 +9,11 @@ import { version } from "../../package.json";
 import { createBackends, createFetch } from "../backends/index.ts";
 import { callTools, createServer } from "../mcp.ts";
 import type { Upgrade } from "../version.ts";
+import { check } from "./check.ts";
 import { dataFolder } from "./folder.ts";
 import { keychain, noKeychain } from "./keychain.ts";
 import { type OwnRelay, takePart } from "./member.ts";
-import { openRelay } from "./open.ts";
+import { type OpenOptions, openRelay } from "./open.ts";
 import { createSetupPage } from "./setup-page.ts";
 import { MAX_MESSAGE } from "./share.ts";
 import { readVersionCheck } from "./version-check.ts";
@@ -32,15 +33,20 @@ const UPGRADE: Upgrade = {
 const ABOUT = `- This relay runs on the owner's own computer, and only while an AI app there keeps it running. A picture that still waits when the last one closes is sent the next time one starts it.
 - A setup link opens only in a browser on that same computer.`;
 const WHILE_WAITING =
-  "Keep this app open until then. If no AI app on this computer keeps the relay running, the picture is sent the next time one starts it.";
+  "Keep an AI app that uses Image Frame open until then. If none is, the picture is sent the next time one starts it.";
+
+const PLACE = {
+  connect: "Ask your AI app for a setup link, and open it in a browser on this computer.",
+};
 
 const HELP = `image-frame ${version}
 Gets finished pictures onto digital picture frames, gently.
 
 An AI app starts this program and talks to it with MCP over standard input and
-output, so there is nothing to do here by hand. How to add it to an app:
+output, so there is nothing to start here by hand. How to add it to an app:
 ${GUIDE}
 
+  --check    Say what works, what doesn't, and what to do about it
   --help     Show this
   --version  Show the version
 
@@ -51,26 +57,34 @@ Settings, as environment variables:
                       problem can't be stopped here
 `;
 
-function run(): void {
+function settings(): { options: OpenOptions; isMac: boolean } {
   const demo = process.env.DEMO_FRAMES === "true";
   const base = dataFolder(process.env);
   // Apart, so that trying it out never touches the real frames' data.
   const folder = demo ? join(base, "demo") : base;
-  const lookUpVersions = readVersionCheck(process.env);
   const isMac = process.platform === "darwin";
-
-  const start = (): OwnRelay => {
-    const open = openRelay({
+  return {
+    isMac,
+    options: {
       folder,
       upgrade: UPGRADE,
       runsAs: "npx",
-      lookUpVersions,
+      lookUpVersions: readVersionCheck(process.env),
       // The makers that are reached only from home have no made-up frames.
       ...(demo && { backends: [...createBackends().values()] }),
       fetch: createFetch(demo),
       vault: isMac ? keychain : noKeychain,
       whileWaiting: WHILE_WAITING,
-    });
+    },
+  };
+}
+
+function run(): void {
+  const { options, isMac } = settings();
+  const { folder } = options;
+
+  const start = (): OwnRelay => {
+    const open = openRelay(options);
     const page = createSetupPage(open.relay, {
       again: "Ask your AI app for a new one.",
       kept: isMac
@@ -79,6 +93,7 @@ function run(): void {
     });
     return {
       call: callTools(open.relay, page.createLink),
+      checkup: () => open.relay.checkup(),
       broken: open.broken,
       close: () => {
         page.close();
@@ -114,7 +129,17 @@ function run(): void {
 const [option] = process.argv.slice(2);
 if (option === "--version") process.stdout.write(`${version}\n`);
 else if (option === "--help") process.stdout.write(HELP);
-else if (option !== undefined) {
+else if (option === "--check") {
+  try {
+    const { options } = settings();
+    // No app is open now that could keep the relay running.
+    const look = () => openRelay({ ...options, whileWaiting: "", still: true });
+    process.stdout.write(await check(options.folder, look, PLACE));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+} else if (option !== undefined) {
   process.stderr.write(`There is no option ${option}.\n\n${HELP}`);
   process.exitCode = 2;
 } else if (process.stdin.isTTY) process.stderr.write(HELP);
