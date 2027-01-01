@@ -124,6 +124,8 @@ export const BACKEND_REASONS = {
   /** The frame can't take a picture now. */
   offline: "retry",
   rate_limited: "retry",
+  /** The picture's link can't be opened right now. */
+  link_unreachable: "retry",
   /** No answer came, or none that says whether it was done. */
   no_answer: "unknown",
   /** The picture can't be opened or read. */
@@ -157,39 +159,42 @@ export class BackendError extends Error {
   }
 }
 
-/** Only letters and digits, also where they were encoded as in a link. */
-const plain = (text: string) =>
-  text
-    .replace(/%([0-9a-f]{2})/gi, (_, code: string) =>
-      String.fromCharCode(Number.parseInt(code, 16)),
-    )
-    .replace(/[^a-z0-9]/gi, "")
-    .toLowerCase();
+/** Whether a text holds a secret, however that is written, also encoded as in a link. */
+function holds(text: string, secret: string): boolean {
+  const plain = (from: string) => from.replace(/[^a-z0-9]/gi, "").toLowerCase();
+  const decoded = text.replace(/%([0-9a-f]{2})/gi, (_, code: string) =>
+    String.fromCharCode(Number.parseInt(code, 16)),
+  );
+  const wanted = plain(secret);
+  return wanted !== "" && [text, decoded].some((each) => plain(each).includes(wanted));
+}
 
 /**
  * A maker's own words, for a message to people. Left out altogether if they hold one of the secrets, a
  * credential or a device id, however it is written. It can't know the ids of other devices.
  */
 export function withoutSecrets(text: string, secrets: readonly string[]): string {
-  const said = plain(text);
-  return secrets.map(plain).some((secret) => secret !== "" && said.includes(secret)) ? "" : text;
+  return secrets.some((secret) => holds(text, secret)) ? "" : text;
 }
 
 /**
  * What the maker says beyond the fields the adapter reads. Device ids are taken out at any depth: a
- * field named like one, and any text that holds the id of this device, however it is written.
+ * field named like one, and any text that holds the id of this device, however it is written, or that
+ * looks like an id of this maker.
  */
 export function extraFields(
   answer: MakerFields,
   read: readonly string[],
   deviceId: string,
+  likeAnId?: RegExp,
 ): MakerFields {
-  const id = plain(deviceId);
+  const isPrivate = (text: string) => holds(text, deviceId) || likeAnId?.test(text) === true;
   const rest = Object.entries(answer).filter(([name]) => !read.includes(name));
-  return JSON.parse(JSON.stringify(Object.fromEntries(rest)), (name, value) => {
-    const isId = /device_?ids?$/i.test(name) || (id !== "" && plain(`${name}`).includes(id));
-    return isId || (typeof value === "string" && id !== "" && plain(value).includes(id))
+  return JSON.parse(JSON.stringify(Object.fromEntries(rest)), (name, value) =>
+    /device_?ids?$/i.test(name) ||
+    isPrivate(name) ||
+    (typeof value === "string" && isPrivate(value))
       ? undefined
-      : value;
-  });
+      : value,
+  );
 }

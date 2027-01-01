@@ -74,6 +74,20 @@ describe("the SwitchBot adapter", () => {
   for (const { name, run } of backendChecks(pretendSwitchBot)) it(name, run);
 });
 
+it("S5: takes the ids of other devices out of SwitchBot's answers", async () => {
+  const { backend, credentials, fetch, frames, report } = pretendSwitchBot();
+  const connection = backend.connect(async () => credentials, fetch);
+  report(frames[0], {
+    hub: "0A1B2C9D0E1F",
+    note: "via 0a:1b:2c:9d:0e:1f",
+    share: `50%${frames[0]}`,
+    sha: "0a1b2c9d0e1f0a1b2c9d0e1f",
+  });
+  const { extra } = await connection.status(frames[0]);
+  expect(Object.keys(extra)).toEqual(expect.arrayContaining(["sha"]));
+  for (const name of ["hub", "note", "share"]) expect(extra).not.toHaveProperty(name);
+});
+
 describe("an adapter that works differently", () => {
   for (const { name, run } of backendChecks(() => pretendTvs())) it(name, run);
 });
@@ -174,6 +188,23 @@ const faults: [line: string, fault: string, Backend][] = [
           rethrow(
             ({ failure, reason }) =>
               new BackendError(failure, `${id} failed.`, reason ? { reason } : {}),
+          ),
+        ),
+    })),
+  ],
+  [
+    "A7",
+    "names a device as it is written in a link",
+    broken(({ status }) => ({
+      status: (id) =>
+        status(id).catch(
+          rethrow(
+            ({ failure, reason }) =>
+              new BackendError(
+                failure,
+                `There is no ${encodeURIComponent(id)}.`,
+                reason ? { reason } : {},
+              ),
           ),
         ),
     })),

@@ -44,7 +44,8 @@ The numbers that start with S are in [SPEC.md](SPEC.md).
 - **A10.** After a picture was sent, the key changes once the maker reports the new one, also if the same
   picture was sent before. The relay then calls the picture `probably_showing`.
 - **A11.** While a frame is off, the key is either the one from before or null. Null means that the maker
-  doesn't say. It never means that the picture changed.
+  doesn't say. It never means that the picture changed. If it is still null `confirmMs` after a picture was sent,
+  the task ends as `unconfirmed`, and a few later looks can still find the picture showing.
 
 ## Sending
 

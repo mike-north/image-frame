@@ -40,7 +40,7 @@ export interface SwitchBotClientOptions {
 export const MAX_IMAGE_BYTES = 750_000;
 
 /** SwitchBot's ids are 12 hexadecimal digits. Its words may name another device, such as a hub. */
-const LIKE_AN_ID = /([0-9a-f]{2}[:-]?){6}/i;
+export const LIKE_AN_ID = /(?<![0-9a-z])([0-9a-f]{2}[:-]?){5}[0-9a-f]{2}(?![0-9a-z])/i;
 
 type Json = Record<string, unknown>;
 

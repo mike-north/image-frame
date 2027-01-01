@@ -9,7 +9,12 @@ import {
   type FrameTraits,
   type OpenCredentials,
 } from "../backend.ts";
-import { MAX_IMAGE_BYTES, SwitchBotClient, type SwitchBotClientOptions } from "./client.ts";
+import {
+  LIKE_AN_ID,
+  MAX_IMAGE_BYTES,
+  SwitchBotClient,
+  type SwitchBotClientOptions,
+} from "./client.ts";
 import { SwitchBotError } from "./errors.ts";
 
 const SECOND = 1000;
@@ -102,7 +107,7 @@ function connect(
           device_id: deviceId,
           name,
           model: deviceType,
-          extra: extraFields(raw, LIST_FIELDS, deviceId),
+          extra: extraFields(raw, LIST_FIELDS, deviceId, LIKE_AN_ID),
         })),
       ),
     status: (deviceId) =>
@@ -114,7 +119,7 @@ function connect(
           firmware,
           image_url: imageUrl,
           image_key: imageUrl && withoutSignature(imageUrl),
-          extra: extraFields(raw, STATUS_FIELDS, deviceId),
+          extra: extraFields(raw, STATUS_FIELDS, deviceId, LIKE_AN_ID),
         };
       }),
     send: (deviceId, { kind, value }, extra) =>
@@ -127,7 +132,12 @@ function connect(
       ),
     command: (deviceId, command, parameter) =>
       translated(async () =>
-        extraFields(await client.sendCommand(deviceId, command, parameter), [], deviceId),
+        extraFields(
+          await client.sendCommand(deviceId, command, parameter),
+          [],
+          deviceId,
+          LIKE_AN_ID,
+        ),
       ),
   };
 }
