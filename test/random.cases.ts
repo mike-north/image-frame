@@ -159,7 +159,6 @@ interface Given {
 
 interface Look {
   asked: number;
-  askedWall: number;
   key: string | null;
 }
 
@@ -385,7 +384,7 @@ class World {
             .map(({ id, device }) => ({ device_id: device, name: id, model: "M", extra: {} })),
         ),
       status: async (device) => {
-        const [asked, askedWall] = [this.#now, this.wall()];
+        const asked = this.#now;
         const status = await call(
           device,
           (frame): DeviceStatus => ({
@@ -397,7 +396,7 @@ class World {
             extra: {},
           }),
         );
-        this.#frame(device).looks.push({ asked, askedWall, key: status.image_key });
+        this.#frame(device).looks.push({ asked, key: status.image_key });
         return status;
       },
       send: async (device, { value }) => {
@@ -567,11 +566,7 @@ class World {
     const look = frame.looks.at(-1);
     if (!look || look.key === null) return;
     const seen = frame.changes.filter(({ at }) => at <= look.asked).at(-1);
-    // The relay counts from when it asked, and the change may have come just before the answer (#90).
-    const first = frame.looks.find(({ key }) => key === seen?.key);
-    const early = first && seen && first.asked < seen.at;
-    const since = early ? { at: first.asked, wall: first.askedWall } : seen;
-    if (since && this.#tooSoon(since, restMs)) {
+    if (seen && this.#tooSoon(seen, restMs)) {
       this.#broken("S6: no rest since the last change, which the relay had seen");
     }
   }

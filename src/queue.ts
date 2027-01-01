@@ -723,14 +723,16 @@ export class FrameQueue {
   }
 
   async #readStatus(frame: FrameRow, purpose: "look" | "start"): Promise<DeviceStatus> {
-    const now = this.#clock.now();
+    const asked = this.#clock.now();
     const connection = this.#connection(frame);
     // Reading the frame's current link during a change must not count as one of its checks.
-    if (!this.#active(frame.frame_id)) this.#setFrame(frame.frame_id, { polled_at: now });
+    if (!this.#active(frame.frame_id)) this.#setFrame(frame.frame_id, { polled_at: asked });
     const status = await this.#status(frame, connection, purpose);
     // A picture was sent while this look was under way. The change may be ours, so #follow judges it.
     if (this.#active(frame.frame_id)) return status;
-    this.#lastLook.set(frame.frame_id, { at: now, status });
+    this.#lastLook.set(frame.frame_id, { at: asked, status });
+    // The answer may have taken a while, and the frame may have changed just before it.
+    const now = this.#clock.now();
     const row = this.#known(frame.frame_id);
     if (row.rested_from === null) {
       // It can't be known when this picture was drawn, so the rest counts from now.
