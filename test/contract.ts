@@ -58,7 +58,8 @@ export class Contract {
     if (!operation) {
       // Any other address still answers in the way that the introduction describes.
       const { code } = given.error ?? {};
-      if (!["unauthorized", "not_found"].includes(code)) throw new Error(`${what}: ${code}`);
+      if (!["unauthorized", "not_allowed", "not_found"].includes(code))
+        throw new Error(`${what}: ${code}`);
       mustMatch(given, { $ref: "#/components/schemas/Error" }, what);
       this.#seen.add(code);
       return;

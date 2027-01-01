@@ -7,7 +7,16 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { RelayError } from "./errors.ts";
 import { tooManyTries } from "./guesses.ts";
-import { consentPage, homePage, keyPage, messagePage, ownerPage, savePage } from "./pages.ts";
+import {
+  consentPage,
+  homePage,
+  keyPage,
+  keysPage,
+  MAX_KEY_NAME,
+  messagePage,
+  ownerPage,
+  savePage,
+} from "./pages.ts";
 import { sha256Hex } from "./picture.ts";
 import type { Relay } from "./relay.ts";
 import { sealScript, setUp } from "./setup.ts";
@@ -27,8 +36,10 @@ export const isPrivateAddress = ({ protocol, hostname }: URL): boolean =>
 /** What the front asks of the relay. On Cloudflare each of these is a call to another object. */
 type Asked =
   | "allow"
+  | "apiKeys"
   | "createApiKey"
   | "createSetupLink"
+  | "deleteApiKey"
   | "deleteApiKeys"
   | "handleApi"
   | "handleMcp"
@@ -313,6 +324,8 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
       status,
       front.upgradeAdvice?.(),
     );
+  const showKeys = async (message?: string, status = 200) =>
+    keysPage(await relay.apiKeys(), message, status);
   if (request.method !== "POST") return show();
   const form = await request.formData();
   if (isFromAnotherSite(request) && form.get("action") !== "save") return fromAnotherSite();
@@ -327,8 +340,23 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
       const { url } = await relay.createSetupLink(new URL(request.url).origin);
       return Response.redirect(url, 303);
     }
-    case "key":
-      return keyPage(await relay.createApiKey("made on the owner page"));
+    case "keys":
+      return showKeys();
+    case "key": {
+      const name = String(form.get("name") ?? "").trim();
+      const rights = form.get("rights");
+      if (!name || name.length > MAX_KEY_NAME) return showKeys("Give the key a short name.", 400);
+      if (rights !== "everything" && rights !== "pictures") {
+        return showKeys("Choose what the key may do.", 400);
+      }
+      return keyPage(name, await relay.createApiKey(name, rights));
+    }
+    case "withdraw": {
+      const gone = await relay.deleteApiKey(String(form.get("key") ?? ""));
+      return gone === null
+        ? showKeys("Choose the key to withdraw.", 400)
+        : showKeys(`The key "${gone}" has lost its access.`);
+    }
     case "reset": {
       await relay.deleteApiKeys();
       const oauth = front.OAUTH_PROVIDER;

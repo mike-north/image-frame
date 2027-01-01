@@ -193,7 +193,8 @@ router, so that it stays the same.
 
 ## REST
 
-Make a key at `https://<your relay>/owner`, and send it as `Authorization: Bearer <key>`. All
+Make a key for each app at `https://<your relay>/owner`, and send it as `Authorization: Bearer <key>`. A key can be
+limited to looking at frames and sending pictures, and you can withdraw one without the others. All
 addresses start with `/api/v1`. [openapi.json](openapi.json) describes every request and answer, for people and for
 tools that write clients.
 

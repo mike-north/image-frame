@@ -24,6 +24,10 @@ export const STYLE = `
   label { display: block; margin: 1.25rem 0; font-weight: 600; }
   input { display: block; width: 100%; min-height: 3rem; margin-top: .4rem; padding: .6rem .8rem; border: 1px solid var(--soft);
     border-radius: 6px; background: var(--field); color: inherit; font: inherit; font-weight: 400; }
+  fieldset { margin: 1.25rem 0; padding: 0; border: 0; }
+  legend { padding: 0; font-weight: 600; }
+  .choice { display: flex; gap: .7rem; min-height: 2.75rem; margin: 0; padding: .6rem 0; font-weight: 400; }
+  input[type="radio"] { flex: none; width: 1.2rem; min-height: 0; height: 1.2rem; margin: .2rem 0 0; accent-color: var(--go); }
   button, .button { display: inline-block; min-height: 3rem; margin: .25rem .5rem .5rem 0; padding: .7rem 1.4rem;
     border: 1px solid var(--go); border-radius: 6px; background: var(--go); color: var(--on-go); font: inherit;
     font-weight: 600; line-height: 1.5; text-decoration: none; cursor: pointer; }

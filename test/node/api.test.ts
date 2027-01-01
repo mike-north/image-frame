@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 /** The server that the Docker image runs, asked over HTTP. */
-describeApi(async ({ connected, ready }) => {
+describeApi(async ({ connected, ready, rights }) => {
   // The relay finds no newer version, and must not open anything else.
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 503 }));
   const fake = new FakeSwitchBot([
@@ -42,7 +42,7 @@ describeApi(async ({ connected, ready }) => {
   }
   return {
     fake,
-    key: await relay.createApiKey("test"),
+    key: await relay.createApiKey("test", rights),
     fetch: (path, init) => realFetch(`${origin}${path}`, init),
     sql: async (query, ...values) => {
       sql.exec(query, ...values);
