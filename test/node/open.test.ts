@@ -165,6 +165,31 @@ it("S11: sends nothing once its data can't be stored, and doesn't spin", async (
   await opened.close();
 });
 
+it("accepts no picture that it can't store, and survives waking up after that", async () => {
+  const { folder, fake, open } = setting();
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const opened = open();
+  await connect(opened, fake);
+  await pass(10_000);
+  // Only the end of the transaction fails, as on a full disk.
+  opened.sql.exec("CREATE TABLE parents (id INTEGER PRIMARY KEY)");
+  opened.sql.exec(
+    "CREATE TABLE children (id INTEGER REFERENCES parents (id) DEFERRABLE INITIALLY DEFERRED)",
+  );
+  opened.sql.exec(
+    "CREATE TRIGGER full AFTER INSERT ON tasks BEGIN INSERT INTO children VALUES (1); END",
+  );
+  await expect(opened.relay.send(picture)).rejects.toThrow();
+  vi.setSystemTime(Date.now() + 60 * MINUTE);
+  await pass(5 * MINUTE);
+  expect(fake.uploads).toEqual([]);
+  expect(errors).toHaveBeenCalled();
+  await opened.close();
+  const { sql, close } = openDatabase(folder);
+  expect(sql.exec("SELECT * FROM tasks").toArray()).toEqual([]);
+  close();
+});
+
 it("S10: stores what belongs together at once, so a crash leaves no half of it", async () => {
   const folder = tempFolder();
   const write = (name: string) =>

@@ -71,8 +71,18 @@ class Writes {
     this.#database = database;
   }
 
-  /** Call it before each write. */
-  begin(): void {
+  run<Result>(write: () => Result): Result {
+    this.#begin();
+    try {
+      return write();
+    } catch (error) {
+      // A full disk also undoes what was written just before.
+      if (!this.#database.isTransaction) this.#failure = error;
+      throw error;
+    }
+  }
+
+  #begin(): void {
     this.mustWork();
     if (this.#open) return;
     this.#database.exec("BEGIN IMMEDIATE");
@@ -112,16 +122,14 @@ function toSql(database: DatabaseSync, writes: Writes): Sql {
     exec<Row extends SqlRow>(query: string, ...values: unknown[]): SqlRows<Row> {
       // Node runs only the first of several statements when it prepares them.
       if (values.length === 0 && /;\s*\S/.test(query)) {
-        writes.begin();
-        database.exec(query);
+        writes.run(() => database.exec(query));
         return toRows<Row>([], 0);
       }
       writes.mustWork();
       const statement = database.prepare(query);
       const given = values as SQLInputValue[];
       if (statement.columns().length > 0) return toRows(statement.all(...given) as Row[], 0);
-      writes.begin();
-      return toRows<Row>([], Number(statement.run(...given).changes));
+      return toRows<Row>([], Number(writes.run(() => statement.run(...given).changes)));
     },
   };
 }

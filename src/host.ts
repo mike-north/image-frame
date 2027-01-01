@@ -30,6 +30,11 @@ export interface Vault {
 /** What the relay needs from wherever it runs. It is the only one that uses the database. */
 export interface Host {
   sql: Sql;
+  /**
+   * Throws if something written so far couldn't be stored. The relay calls it before it answers. Left
+   * out on Cloudflare, which holds back an answer by itself until everything is stored.
+   */
+  store?(): void;
   /** Calls the relay's `alarm` at this time, in milliseconds since 1970. A later call replaces it. */
   wakeAt(time: number): void;
   /** Lets work go on after an answer was given. */
