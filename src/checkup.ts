@@ -168,7 +168,7 @@ function versionFinding({ version, has_problem, new_keys, ...rest }: Checkup): F
     title: `Version ${own}`,
     text: latest_version
       ? "No newer version is out."
-      : "The relay doesn't know whether a newer version is out. It looks once a day, unless that is turned off.",
+      : "The relay doesn't know whether a newer version is out. It looks once an hour at most, unless that is turned off.",
   };
 }
 
