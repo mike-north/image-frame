@@ -39,7 +39,10 @@ function pretendSwitchBot({ firstGeneration = false } = {}): PretendMaker {
     },
     setOnline: (id, online) => fake.setOnline(id, online),
     silentAboutOnline: firstGeneration,
-    setBattery: (id, battery) => fake.learn(id, { reported: { battery } }),
+    setBattery: (id, battery) => {
+      fake.learn(id, { reported: { battery } });
+      return battery;
+    },
     cutList: null,
     report: (id, fields) => fake.learn(id, { listed: { ...fields }, reported: { ...fields } }),
     arrived: () => fake.uploads.map(({ deviceId, image, extra }) => ({ deviceId, image, extra })),
@@ -65,7 +68,10 @@ function pretendTvs(backend: Backend = pretendTv): PretendMaker {
       tvs.time += ms;
     },
     setOnline: (id, on) => tvs.change(id, { on }),
-    setBattery: (id, percent) => tvs.change(id, { charge: percent / 100 }),
+    setBattery: (id, percent) => {
+      tvs.change(id, { charge: percent / 100 });
+      return percent;
+    },
     cutList: () => {
       tvs.next = "/tvs/more";
     },
@@ -198,8 +204,8 @@ const faults: [line: string, fault: string, Backend][] = [
     "A5",
     "takes a part of the list for all of it",
     asking((fetch) => async (input, init) => {
-      const text = await (await fetch(input, init)).text();
-      return new Response(text.replace('"/tvs/more"', "null"));
+      const answer = await fetch(input, init);
+      return new Response((await answer.text()).replace('"/tvs/more"', "null"), answer);
     }),
   ],
   [
@@ -226,8 +232,13 @@ const faults: [line: string, fault: string, Backend][] = [
     "A7",
     "keeps the maker's answer as the cause, which is logged",
     asking((fetch) => async (input, init) => {
-      const text = await (await fetch(input, init)).text();
-      return new Response(JSON.stringify(JSON.parse(text)));
+      const answer = await fetch(input, init);
+      if (!answer.ok) return answer;
+      try {
+        return Response.json(await answer.json());
+      } catch (cause) {
+        throw new TypeError("It can't be read.", { cause });
+      }
     }),
   ],
   [
@@ -279,6 +290,16 @@ const faults: [line: string, fault: string, Backend][] = [
       const text = await (await fetch(input, init)).text();
       return new Response(text.replace('"shown":false', '"shown":true'));
     }),
+  ],
+  [
+    "A9",
+    "links to a picture that isn't showing yet",
+    broken(({ status }) => ({
+      status: async (id) => ({
+        ...(await status(id)),
+        image_url: "https://pretend-tv.invalid/new",
+      }),
+    })),
   ],
   [
     "A10",
@@ -349,6 +370,31 @@ const faults: [line: string, fault: string, Backend][] = [
           rethrow(({ message }) => new BackendError("permanent", message, { reason: "refused" })),
         ),
     })),
+  ],
+  [
+    "A14",
+    "takes the relay's own error for the maker's",
+    {
+      ...pretendTv,
+      connect: (open, fetch) =>
+        pretendTv.connect(
+          () =>
+            open().catch(() => {
+              throw new BackendError("unknown", "The TV didn't answer.", { reason: "no_answer" });
+            }),
+          fetch,
+        ),
+    },
+  ],
+  [
+    "A15",
+    "takes an error 500 in JSON for a refusal",
+    asking((fetch) => async (input, init) => {
+      const answer = await fetch(input, init);
+      const text = await answer.text();
+      const isRefusal = answer.status === 500 && text.startsWith("{");
+      return new Response(text, { status: isRefusal ? 400 : answer.status });
+    }),
   ],
   [
     "A15",

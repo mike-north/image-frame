@@ -29,8 +29,11 @@ export interface PretendMaker {
   /** Lets time pass for the pretend maker and the adapter. */
   advance(ms: number): void;
   setOnline(deviceId: string, online: boolean): void;
-  /** Sets how full a frame's battery is, from 0 to 100. Null if the adapter never says. */
-  setBattery: ((deviceId: string, percent: number) => void) | null;
+  /**
+   * Sets how full a frame's battery is, from 0 to 100, and gives what the adapter should then say. That
+   * differs if the maker reports it in steps. Null if the adapter never says.
+   */
+  setBattery: ((deviceId: string, percent: number) => number) | null;
   /**
    * Makes the maker give only a part of its list, and say so in its own way, such as with the address of
    * the next page. Null if it can't happen.
@@ -169,15 +172,15 @@ function expectNoSecrets(what: string, said: unknown, { maker }: Started): void 
   }
 }
 
-/** The names under which the picture stands in a request, where the sender's field `beside` is next to it. */
+/** The names that hold the picture, in the part of a request where the sender's field `beside` stands. */
 function namesOfPicture(request: unknown, picture: string, beside: string): string[] {
   if (typeof request !== "object" || request === null) return [];
-  const entries = Object.entries(request);
-  const here = entries.filter(([, value]) => typeof value === "string" && value.includes(picture));
-  return [
-    ...(beside in request ? here.map(([name]) => name) : []),
-    ...entries.flatMap(([, value]) => namesOfPicture(value, picture, beside)),
-  ];
+  if (!(beside in request)) {
+    return Object.values(request).flatMap((value) => namesOfPicture(value, picture, beside));
+  }
+  return Object.entries(request)
+    .filter(([, value]) => JSON.stringify(value).includes(picture))
+    .map(([name]) => name);
 }
 
 /** What the relay writes into its log about an error, as in src/queue.ts. */
@@ -259,7 +262,6 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       }
     }),
     checkEach("A4: ends every call after a minute at most", async (what, act) => {
-      // Sees only the usual way to make one.
       const { timeout } = AbortSignal;
       const given: number[] = [];
       AbortSignal.timeout = (ms) => {
@@ -271,6 +273,7 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       } finally {
         AbortSignal.timeout = timeout;
       }
+      expect(given.length, `${what} doesn't use AbortSignal.timeout`).toBeGreaterThan(0);
       for (const ms of given) expect(ms, what).toBeLessThanOrEqual(MINUTE);
     }),
     check("A5: lists the frames and nothing else", async ({ maker, connection, frame }) => {
@@ -304,11 +307,15 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       await failure("listFrames with a part of the list", connection.listFrames());
     }),
     check("A6: gives the battery in percent", async ({ maker, connection, frame }) => {
-      if (!maker.setBattery) return;
+      const battery = async () => (await connection.status(frame)).battery;
+      if (!maker.setBattery) {
+        expect(await battery(), "a battery that setBattery can't set").toBeNull();
+        return;
+      }
       // 1 tells a percentage from a share of 1.
       for (const percent of [100, 41, 1, 0]) {
-        maker.setBattery(frame, percent);
-        expect((await connection.status(frame)).battery).toBe(percent);
+        const expected = maker.setBattery(frame, percent);
+        expect(await battery()).toBe(expected);
       }
     }),
     check("A6: says whether a frame can take a picture", async ({ maker, connection, frame }) => {
@@ -356,12 +363,13 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
               );
             }
           }
-          // Too short to hide the secret, because some errors quote only the start of a text.
+          // An error of JSON.parse quotes only about ten characters, so a longer secret isn't found in it.
           meddle(async () => new Response(said.replace(/^about /, "")));
           expectNoSecrets(`${what}, unreadable`, logged(await failure(what, act())), started);
           meddle(async () => {
             throw new TypeError(said);
           });
+          // Not its cause, because what the real fetch throws never quotes an answer.
           const { message } = await failure(what, act());
           expectNoSecrets(`${what}, no answer`, message, started);
         }
@@ -404,6 +412,7 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       await connection.send(frame, picture, {});
       const { image_key, image_url } = await connection.status(frame);
       expect([before, null]).toContain(image_key);
+      // With the old key, nobody can tell which of the two a link leads to.
       if (image_key === null) expect(image_url, "a link to a picture that isn't named").toBeNull();
     }),
     check("A10: gives a new key for each picture, also the same one again", async (started) => {
@@ -504,6 +513,18 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       for (const answer of answers) {
         meddle(async () => answer());
         await failure(what, act());
+      }
+    }),
+    check("A14: lets through what opening the credentials rejects with", async (started) => {
+      const own = new Error("The credentials could not be opened.");
+      const { backend, maker, frame, picture } = started;
+      const connection = backend.connect(() => Promise.reject(own), maker.fetch);
+      for (const ask of [
+        () => connection.listFrames(),
+        () => connection.status(frame),
+        () => connection.send(frame, picture, {}),
+      ]) {
+        expect(await ask().catch((error: unknown) => error)).toBe(own);
       }
     }),
     check("A14: says so when the maker refuses the credentials", async ({ maker, backend }) => {
