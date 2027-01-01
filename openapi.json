@@ -254,7 +254,7 @@
         "operationId": "sendPicture",
         "tags": ["Frames"],
         "summary": "Send a picture",
-        "description": "Queues a finished picture for the frame. It is passed on unchanged when the frame has rested. A picture that is still waiting for that frame is replaced, and its task ends as `replaced`.\n\nA call with a `request_id` that was used before, for the same frame, picture and `maker_fields`, sends nothing. It answers 202 with the task of the first call as it is now, which may be finished. The relay forgets a `request_id` together with its task.",
+        "description": "Queues a finished picture for the frame. It is passed on unchanged when the frame has rested. A picture that is still waiting for that frame is replaced, and its task ends as `replaced`.\n\nA call with a `request_id` that was used before, for the same frame, picture and `maker_fields`, sends nothing. It answers 202 with the task of the first call as it is now, which may be finished. The relay forgets a `request_id` together with its task. Another `send_before` in the repeated call changes nothing.",
         "requestBody": {
           "required": true,
           "content": {
@@ -682,6 +682,12 @@
             "minLength": 1,
             "maxLength": 200,
             "description": "Any text of your own. Repeating a call with the same one never sends twice."
+          },
+          "send_before": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2027-01-01T18:00:00Z",
+            "description": "From this time on, the relay doesn't start to send the picture, and doesn't send it a second time. If it still waits then, its task ends as `failed` with the `error_code` `expired`. It must be in the future. Left out: it waits for as long as it takes."
           }
         }
       },
@@ -759,7 +765,10 @@
           "created_at",
           "sends_at",
           "sent_at",
-          "finished_at"
+          "finished_at",
+          "send_before",
+          "error_code",
+          "attempts"
         ],
         "properties": {
           "task_id": {
@@ -811,7 +820,7 @@
           "sends_at": {
             "type": ["string", "null"],
             "format": "date-time",
-            "description": "While it waits: when it will probably be sent. Otherwise null."
+            "description": "While it waits: when it will probably be sent. Otherwise null. If this isn't before `send_before`, the picture will probably expire."
           },
           "sent_at": {
             "type": ["string", "null"],
@@ -822,6 +831,34 @@
             "type": ["string", "null"],
             "format": "date-time",
             "description": "When `finished` became true, or when an `unconfirmed` picture turned out to be showing. Null until then."
+          },
+          "send_before": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "From when it isn't sent any more, as the sender asked. Null if it doesn't expire."
+          },
+          "error_code": {
+            "type": ["string", "null"],
+            "enum": [
+              "offline",
+              "rate_limited",
+              "link_unreachable",
+              "no_answer",
+              "bad_picture",
+              "file_too_large",
+              "frame_full",
+              "not_authorized",
+              "frame_unknown",
+              "refused",
+              "limit_reached",
+              "expired",
+              null
+            ],
+            "description": "Why it is `failed`. Null in every other state, and when the reason has no name. More may be added.\n\nThe relay tries again for an hour before it fails with one of these. The code is the reason of the last try:\n- `offline`: the frame was offline.\n- `rate_limited`: the maker asked for fewer requests.\n- `link_unreachable`: the picture's link could not be opened.\n- `no_answer`: the maker could not be reached.\n- `limit_reached`: the relay's calls for the day were used up.\n\nIt also fails with these, at once if the maker says so when the picture is sent, and otherwise after an hour:\n- `bad_picture`: the picture can't be opened or read.\n- `file_too_large`: the file is too large for the maker.\n- `frame_full`: the frame has no room for more pictures.\n- `not_authorized`: the maker refused the owner's credentials.\n- `frame_unknown`: the frame is no longer in the maker's account.\n- `refused`: the maker refused for another reason.\n\nAnd with this one when its time is over:\n- `expired`: its `send_before` came before it could be sent."
+          },
+          "attempts": {
+            "type": "number",
+            "description": "How many tries may have reached the frame. 2 means that it was sent again, because the first try changed nothing. A try that the maker refused doesn't count."
           }
         }
       },
@@ -845,7 +882,8 @@
           "last_sent",
           "maker_fields",
           "max_file_bytes",
-          "task"
+          "task",
+          "picture_key"
         ],
         "properties": {
           "frame_id": {
@@ -956,6 +994,10 @@
               }
             ],
             "description": "The picture waiting or being sent, or else the last one. If one waits while another is being sent, this is the one that waits."
+          },
+          "picture_key": {
+            "type": ["string", "null"],
+            "description": "A name for the picture that the maker reports as current. It stays the same for as long as that picture does, and another picture has another one. The same picture on another frame has another one too. Null when the maker doesn't say. It doesn't say which task the picture came from. While a picture is being sent, this can be behind the one of the current picture."
           }
         }
       },
@@ -1009,7 +1051,8 @@
           "image_url",
           "image_url_expires_at",
           "last_changed_at",
-          "last_changed_by"
+          "last_changed_by",
+          "picture_key"
         ],
         "properties": {
           "frame_id": {
@@ -1019,7 +1062,7 @@
           },
           "image_url": {
             "type": ["string", "null"],
-            "description": "The maker's own copy of the picture."
+            "description": "The maker's own link to its copy of the picture, as it is. Anyone who has it can open the picture until it expires. It may contain the maker's own id for the frame, so treat it as private."
           },
           "image_url_expires_at": {
             "type": ["string", "null"],
@@ -1035,6 +1078,10 @@
             "type": ["string", "null"],
             "enum": ["relay", "elsewhere", null],
             "description": "Who made that change: the relay, or something else such as the maker's app."
+          },
+          "picture_key": {
+            "type": ["string", "null"],
+            "description": "A name for the picture that the maker reports as current. It stays the same for as long as that picture does, and another picture has another one. The same picture on another frame has another one too. Null when the maker doesn't say. It doesn't say which task the picture came from. It is the same as the frame's `picture_key`, except while a picture is being sent, when the frame's can be behind."
           }
         }
       },

@@ -31,6 +31,7 @@ async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: numbe
     clock.now,
   );
   const backend = switchbot({ now: clock.now });
+  let slowness = 0;
   const makeQueue = () => {
     const calls: CallLimit = new CallLimit({
       sql,
@@ -42,7 +43,14 @@ async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: numbe
     const connection = new LimitedConnection(
       backend.connect(
         async () => ({ token: fake.token, secret: fake.secret }),
-        fenced(backend.reach, (id) => id.startsWith("device-"), fake.fetch),
+        fenced(
+          backend.reach,
+          (id) => id.startsWith("device-"),
+          async (input, init) => {
+            clock.time += slowness;
+            return fake.fetch(input, init);
+          },
+        ),
       ),
       backend.traits,
       calls,
@@ -78,6 +86,10 @@ async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: numbe
     send: (name: string, input: Partial<Parameters<FrameQueue["add"]>[0]> = {}) =>
       context.queue.add({ frame_id: "one", picture: picture(name), ...input }).task_id,
     sent: () => fake.uploads.map(({ image }) => image),
+    /** Every answer of the maker takes this long from now on. */
+    behaveSlowly: (ms: number) => {
+      slowness = ms;
+    },
     behave: (...behaviors: FakeUploadBehavior[]) => fake.nextUploads.push(...behaviors),
     storedPictures: () =>
       sql.exec("SELECT count(*) AS count FROM tasks WHERE image IS NOT NULL").one().count,
@@ -101,6 +113,159 @@ export function queueCases(withSql: WithSql): void {
     run: (t: Context) => Promise<void>,
     options: Parameters<typeof create>[1] = {},
   ) => it(name, () => withSql(async (sql) => run(await create(sql, options))));
+
+  describe("a picture with send_before", () => {
+    const soon = (t: Context, ms: number) => ({ send_before: t.clock.time + ms });
+    const expired = { state: "failed", error_code: "expired", sent_at: null, attempts: 0 };
+
+    test("isn't sent from then on, whatever kept it waiting", async (t) => {
+      t.send("A");
+      await t.pass(2 * MINUTE);
+      // The frame rests for longer than this.
+      const resting = t.send("B", soon(t, 3 * MINUTE));
+      await t.pass(3 * MINUTE - 1);
+      expect(t.state(resting)).toBe("waiting");
+      await t.pass(1);
+      expect(t.queue.task(resting)).toMatchObject(expired);
+
+      await t.pass(7 * MINUTE);
+      t.fake.setOnline("device-one", false);
+      const offline = t.send("C", soon(t, 10 * MINUTE));
+      await t.pass(11 * MINUTE);
+      expect(t.queue.task(offline)).toMatchObject(expired);
+      expect(t.storedPictures()).toBe(0);
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("isn't sent when the relay wakes up too late", async (t) => {
+      const id = t.send("A", soon(t, MINUTE));
+      t.clock.time += MINUTE;
+      await t.queue.tick();
+      expect(t.queue.task(id)).toMatchObject(expired);
+      expect(t.sent()).toEqual([]);
+    });
+
+    test("isn't sent a second time from then on", async (t) => {
+      t.behave("ignored", "ignored");
+      const id = t.send("A", soon(t, 2 * MINUTE));
+      await t.pass(10 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({
+        state: "unconfirmed",
+        error_code: null,
+        attempts: 1,
+        message: expect.stringContaining("send_before"),
+      });
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("isn't sent a second time when the maker takes long to answer", async (t) => {
+      t.behave("ignored", "ignored");
+      const id = t.send("A", soon(t, 3 * MINUTE + 10 * SECOND));
+      await t.pass(2 * MINUTE);
+      t.behaveSlowly(20 * SECOND);
+      await t.pass(5 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("ends on time while another picture is on its way", async (t) => {
+      t.behave("ignored", "ignored");
+      t.send("A");
+      await t.pass(MINUTE);
+      const id = t.send("B", soon(t, MINUTE));
+      expect(t.queue.task(id).message).toContain("probably not be sent");
+      await t.pass(MINUTE);
+      expect(t.queue.task(id)).toMatchObject(expired);
+    });
+
+    test("is followed to the end once it was sent", async (t) => {
+      const id = t.send("A", soon(t, 30 * SECOND));
+      await t.pass(2 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({ state: "probably_showing", attempts: 1 });
+    });
+
+    test("can't come from the past, but a repeated call still gets its task", async (t) => {
+      const waiting = t.send("A", { request_id: "r1", ...soon(t, MINUTE) });
+      expect(() => t.send("B", soon(t, 0))).toThrow("already over");
+      expect(t.state(waiting)).toBe("waiting");
+      await t.pass(2 * MINUTE);
+      expect(t.send("A", { request_id: "r1", ...soon(t, -MINUTE) })).toBe(waiting);
+    });
+  });
+
+  describe("a failed task", () => {
+    const failed = (code: string) => ({ state: "failed", error_code: code });
+
+    test("says why in a code", async (t) => {
+      for (const [behavior, code] of [
+        ["dead_link", "bad_picture"],
+        ["too_large", "file_too_large"],
+        ["upload_limit", "frame_full"],
+      ] as const) {
+        t.behave(behavior);
+        const id = t.send(code);
+        await t.pass(MINUTE);
+        expect(t.queue.task(id)).toMatchObject(failed(code));
+      }
+      t.fake.setOnline("device-one", false);
+      const offline = t.send("A");
+      await t.pass(MINUTE);
+      expect(t.queue.task(offline)).toMatchObject({ state: "waiting", error_code: null });
+      await t.pass(HOUR + MINUTE);
+      expect(t.queue.task(offline)).toMatchObject({ ...failed("offline"), attempts: 0 });
+      const left = t.send("B");
+      t.queue.sync("switchbot", []);
+      expect(t.queue.task(left)).toMatchObject(failed("frame_unknown"));
+    });
+
+    test("names a refusal that came while the frame was looked at", async (t) => {
+      const id = t.send("A");
+      t.sql.exec("UPDATE frames SET device_id = 'device-gone' WHERE frame_id = 'one'");
+      await t.pass(HOUR + 20 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject(failed("frame_unknown"));
+    });
+  });
+
+  describe("a picture's key", () => {
+    const key = (t: Context, frame = "one") => t.queue.frame(frame).picture_key;
+
+    test("stays while the picture does, and is the same wherever it is given", async (t) => {
+      const first = key(t);
+      expect(first).toMatch(/^[0-9a-f]{64}$/);
+      expect(await t.queue.currentPicture("one")).toMatchObject({ picture_key: first });
+      await t.pass(HOUR);
+      t.restart();
+      expect(key(t)).toBe(first);
+      t.send("A");
+      await t.pass(3 * MINUTE);
+      expect(key(t)).not.toBe(first);
+      expect(await t.queue.currentPicture("one")).toMatchObject({ picture_key: key(t) });
+    });
+
+    test("differs between frames that show the same", async (t) => {
+      for (const one of ["one", "two"]) {
+        t.fake.changeElsewhere(`device-${one}`, "https://images.example/same.jpg");
+        await t.queue.currentPicture(one);
+      }
+      expect(key(t)).not.toBe(key(t, "two"));
+    });
+
+    it("can't be worked out without the relay's own secret", async () => {
+      const keys = new Set<string | null>();
+      for (let relays = 0; relays < 2; relays++) {
+        await withSql(async (sql) => {
+          keys.add(key(await create(sql, {})));
+        });
+      }
+      expect(keys.size).toBe(2);
+    });
+
+    test("is null while the maker doesn't say", async (t) => {
+      t.fake.learn("device-one", { reported: { imageUrl: "" } });
+      expect(await t.queue.currentPicture("one")).toMatchObject({ picture_key: null });
+      expect(key(t)).toBeNull();
+    });
+  });
 
   describe("sending", () => {
     test("sends the exact file and reports it once the status changes", async (t) => {
@@ -313,6 +478,7 @@ export function queueCases(withSql: WithSql): void {
       await t.pass(10 * MINUTE);
       expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed" });
       expect(t.queue.task(id).message).toMatch(/doesn't say which picture/);
+      expect(t.queue.frame("one").picture_key).toBeNull();
       silent(t, false);
       await t.pass(20 * MINUTE);
       expect(t.state(id)).toBe("probably_showing");
@@ -342,6 +508,7 @@ export function queueCases(withSql: WithSql): void {
       await t.pass(MINUTE);
       expect(t.queue.task(id).state).toBe("unconfirmed");
       expect(t.queue.task(id).message).toMatch(/wasn't running.*doesn't say which picture/);
+      expect(t.queue.frame("one").picture_key).toBeNull();
     });
 
     test("counts as unchanged before, meanwhile and after", async (t) => {
@@ -500,11 +667,16 @@ export function queueCases(withSql: WithSql): void {
       const id = t.send("A");
       t.sql.exec("ALTER TABLE frames DROP COLUMN status_extra");
       t.sql.exec("ALTER TABLE tasks DROP COLUMN extra");
+      for (const column of ["send_before", "error_code"]) {
+        t.sql.exec(`ALTER TABLE tasks DROP COLUMN ${column}`);
+      }
+      t.sql.exec("ALTER TABLE frames DROP COLUMN salt");
       setUpTables(t.sql);
       setUpTables(t.sql);
       await t.pass(2 * MINUTE);
       expect(t.state(id)).toBe("probably_showing");
       expect(t.queue.frame("one").maker_fields).toEqual({ displayMode: 0 });
+      expect(t.queue.frame("one").picture_key).toMatch(/^[0-9a-f]{64}$/);
     });
 
     test("S5: never show a device id", async (t) => {

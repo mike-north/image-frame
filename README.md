@@ -130,7 +130,7 @@ stopped until you upgrade.
 | `send_picture` | Queues a picture and returns a task at once |
 | `wait_for_task` | Answers when a task is finished, or after up to 50 seconds |
 | `cancel_task` | Cancels a picture that hasn't been sent |
-| `get_current_picture` | A temporary link to what the maker believes is showing |
+| `get_current_picture` | A temporary link to what the maker believes is showing. It is the maker's own, and may contain its id for the frame |
 | `describe_frame` | Notes a frame's room and picture size, which SwitchBot doesn't report |
 | `create_setup_link` | A link for connecting the frames, or replacing the credentials |
 
@@ -210,7 +210,8 @@ tools that write clients.
 | `DELETE /tasks/{id}` | Cancels a task |
 | `POST /setup-links` | A setup link |
 
-A picture is JSON with `image_url` or `image_base64`, and if you like a `reference` and a `request_id`:
+A picture is JSON with `image_url` or `image_base64`, and if you like a `reference`, a `request_id`, and a
+`send_before`, such as `2027-01-01T18:00:00Z`, from when it isn't sent any more:
 
 ```sh
 curl "https://<your relay>/api/v1/frames/hall/pictures" -H "Authorization: Bearer $RELAY_KEY" \
