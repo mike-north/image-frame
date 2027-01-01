@@ -65,7 +65,7 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS calls_by_time ON calls (backend, at);
   CREATE TABLE IF NOT EXISTS setup_links (hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
   CREATE TABLE IF NOT EXISTS api_keys (
-    hash TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL
+    hash TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, rights TEXT
   ) STRICT;
   CREATE TABLE IF NOT EXISTS latest (
     id INTEGER PRIMARY KEY CHECK (id = 1), asked_at INTEGER NOT NULL, answer TEXT
@@ -87,6 +87,8 @@ const ADDED = [
   ["tasks", "extra_etag TEXT"],
   ["tasks", "send_before INTEGER"],
   ["tasks", "error_code TEXT"],
+  // Null in a key that was made before there were any limits.
+  ["api_keys", "rights TEXT"],
 ] as const;
 
 /** Makes the tables, or brings those of an older version up to date without touching what they hold. */

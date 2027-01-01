@@ -14,7 +14,7 @@ afterEach(async () => {
   await reset();
 });
 
-describeApi(async ({ connected, ready }) => {
+describeApi(async ({ connected, ready, rights }) => {
   const fake = new FakeSwitchBot([
     { deviceId: "SECRET-DEVICE", name: "Hall", imageUrl: "https://images.example/old.jpg?sig=1" },
   ]);
@@ -35,7 +35,7 @@ describeApi(async ({ connected, ready }) => {
   }
   return {
     fake,
-    key: await relay.createApiKey("test"),
+    key: await relay.createApiKey("test", rights),
     fetch: (path, init) =>
       ready
         ? SELF.fetch(`${ORIGIN}${path}`, init)

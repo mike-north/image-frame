@@ -177,6 +177,19 @@ export function queueCases(withSql: WithSql): void {
       expect(t.sent()).toEqual(["A"]);
     });
 
+    test("isn't called failed when it ends after a refused second try", async (t) => {
+      t.behave("ignored", "rate_limited", "ignored");
+      const id = t.send("A", soon(t, 4 * MINUTE));
+      await t.pass(20 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({
+        state: "unconfirmed",
+        error_code: null,
+        attempts: 1,
+        message: expect.stringContaining("send_before"),
+      });
+      expect(t.sent()).toEqual(["A", "A"]);
+    });
+
     test("ends on time while another picture is on its way", async (t) => {
       t.behave("ignored", "ignored");
       t.send("A");
@@ -214,8 +227,13 @@ export function queueCases(withSql: WithSql): void {
         t.behave(behavior);
         const id = t.send(code);
         await t.pass(MINUTE);
-        expect(t.queue.task(id)).toMatchObject(failed(code));
+        expect(t.queue.task(id)).toMatchObject({ ...failed(code), attempts: 0 });
       }
+      t.behave(...Array<"rate_limited">(20).fill("rate_limited"));
+      const refused = t.send("A");
+      await t.pass(HOUR + MINUTE);
+      expect(t.queue.task(refused)).toMatchObject({ ...failed("rate_limited"), attempts: 0 });
+      t.fake.nextUploads.length = 0;
       t.fake.setOnline("device-one", false);
       const offline = t.send("A");
       await t.pass(MINUTE);
@@ -500,6 +518,109 @@ export function queueCases(withSql: WithSql): void {
       await t.pass(5 * SECOND);
       expect(t.queue.task(id)).toMatchObject({ state: "failed" });
       expect(t.queue.task(id).message).toMatch(/upload limit/);
+    });
+
+    /** Those that may have reached the frame. */
+    const taken = (t: Context) =>
+      t.fake.uploads.filter(({ behavior }) => /ignored|normal|network_error/.test(behavior));
+
+    test("S11: counts a try from before a refused one, and sends at most twice", async (t) => {
+      t.behave("ignored", "rate_limited", "ignored", "ignored");
+      const id = t.send("A");
+      await t.pass(4 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({ state: "sent" });
+      expect(t.queue.task(id).message).toMatch(/second was refused.*tried again/);
+      await t.pass(2 * HOUR);
+      expect(t.state(id)).toBe("unconfirmed");
+      expect(t.fake.uploads).toHaveLength(3);
+      expect(taken(t)).toHaveLength(2);
+    });
+
+    test("S11: sends the second try once the maker takes it again", async (t) => {
+      t.behave("ignored", "rate_limited", "offline");
+      const id = t.send("A");
+      await t.pass(25 * MINUTE);
+      expect(t.state(id)).toBe("probably_showing");
+      expect(taken(t)).toHaveLength(2);
+    });
+
+    test("never says that nothing was changed once a try was accepted", async (t) => {
+      for (const last of ["upload_limit", "rate_limited"] as const) {
+        t.behave("ignored", ...Array<typeof last>(20).fill(last));
+        const start = t.clock.time;
+        const id = t.send("A");
+        await t.pass(50 * MINUTE);
+        expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+        expect(Date.parse(t.queue.task(id).sent_at ?? "")).toBe(start);
+        expect(t.queue.task(id).message).toMatch(/second was refused/);
+        expect(t.queue.task(id).message).not.toMatch(/not changed|not sent/);
+        t.fake.nextUploads.length = 0;
+      }
+    });
+
+    test("doesn't send an older picture again while a newer one waits", async (t) => {
+      t.behave("ignored");
+      const old = t.send("A");
+      await t.pass(MINUTE);
+      const id = t.send("B");
+      await t.pass(15 * MINUTE);
+      expect(t.queue.task(old)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+      expect(t.queue.task(old).message).toMatch(/newer picture/);
+      expect(t.state(id)).toBe("probably_showing");
+      expect(t.sent()).toEqual(["A", "B"]);
+    });
+
+    test("doesn't send a picture again to a frame that has left", async (t) => {
+      t.behave("ignored");
+      const id = t.send("A");
+      await t.pass(MINUTE);
+      t.queue.sync("switchbot", []);
+      await t.pass(10 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("S11: sends only once if the maker never says what is showing", async (t) => {
+      t.sql.exec("UPDATE frames SET image_key = NULL");
+      t.fake.learn("device-one", { reported: { imageUrl: "" } });
+      t.behave("ignored", "ignored");
+      const id = t.send("A");
+      await t.pass(HOUR);
+      expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("S6: takes no command while a refused second try may still go out", async (t) => {
+      t.behave("ignored", ...Array<"rate_limited">(20).fill("rate_limited"));
+      const id = t.send("A");
+      await t.pass(13 * MINUTE);
+      expect(t.state(id)).toBe("sent");
+      await expect(t.queue.command("one", "next", {})).rejects.toThrow("resting");
+      const next = t.send("B");
+      const promised = Date.parse(t.queue.task(next).sends_at ?? "");
+      expect(promised).toBeGreaterThanOrEqual(t.clock.time + 6 * MINUTE);
+    });
+
+    test("lets a newer picture go first even if the maker stops answering", async (t) => {
+      t.behave("ignored", "rate_limited");
+      const old = t.send("A");
+      await t.pass(4 * MINUTE);
+      t.sql.exec("UPDATE frames SET device_id = 'device-gone' WHERE frame_id = 'one'");
+      t.send("B");
+      await t.pass(2 * MINUTE);
+      expect(t.queue.task(old)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+    });
+
+    test("lets a newer picture go first when the second try is refused", async (t) => {
+      t.behave("ignored", "rate_limited");
+      const old = t.send("A");
+      await t.pass(4 * MINUTE);
+      const id = t.send("B");
+      await t.pass(2 * MINUTE);
+      expect(t.state(old)).toBe("unconfirmed");
+      await t.pass(9 * MINUTE);
+      expect(t.state(id)).toBe("probably_showing");
+      expect(t.sent()).toEqual(["A", "A", "B"]);
     });
 
     test("tries again after a rate limit", async (t) => {
@@ -808,8 +929,11 @@ export function queueCases(withSql: WithSql): void {
         t.sql.exec(`ALTER TABLE tasks DROP COLUMN ${column}`);
       }
       t.sql.exec("ALTER TABLE frames DROP COLUMN salt");
+      t.sql.exec("ALTER TABLE api_keys DROP COLUMN rights");
+      t.sql.exec("INSERT INTO api_keys (hash, name, created_at) VALUES ('h', 'old', 1)");
       setUpTables(t.sql);
       setUpTables(t.sql);
+      expect(t.sql.exec("SELECT rights FROM api_keys").toArray()).toEqual([{ rights: null }]);
       await t.pass(2 * MINUTE);
       expect(t.state(id)).toBe("probably_showing");
       expect(t.queue.frame("one").maker_fields).toEqual({ displayMode: 0 });
