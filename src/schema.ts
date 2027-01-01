@@ -31,6 +31,7 @@ const SCHEMA = `
     listed_extra TEXT,
     status_extra TEXT,
     silent INTEGER,
+    salt TEXT,
     UNIQUE (backend, device_id)
   ) STRICT;
   CREATE TABLE IF NOT EXISTS tasks (
@@ -52,7 +53,9 @@ const SCHEMA = `
     attempts INTEGER NOT NULL DEFAULT 0,
     baseline_key TEXT,
     extra TEXT,
-    extra_etag TEXT
+    extra_etag TEXT,
+    send_before INTEGER,
+    error_code TEXT
   ) STRICT;
   CREATE INDEX IF NOT EXISTS tasks_by_frame ON tasks (frame_id, seq);
   CREATE TABLE IF NOT EXISTS calls (backend TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
@@ -74,8 +77,11 @@ const ADDED = [
   ["frames", "listed_extra TEXT"],
   ["frames", "status_extra TEXT"],
   ["frames", "silent INTEGER"],
+  ["frames", "salt TEXT"],
   ["tasks", "extra TEXT"],
   ["tasks", "extra_etag TEXT"],
+  ["tasks", "send_before INTEGER"],
+  ["tasks", "error_code TEXT"],
 ] as const;
 
 /** Makes the tables, or brings those of an older version up to date without touching what they hold. */

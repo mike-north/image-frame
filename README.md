@@ -183,7 +183,8 @@ tools that write clients.
 | `DELETE /tasks/{id}` | Cancels a task |
 | `POST /setup-links` | A setup link |
 
-A picture is JSON with `image_url` or `image_base64`, and if you like a `reference` and a `request_id`:
+A picture is JSON with `image_url` or `image_base64`, and if you like a `reference`, a `request_id`, and a
+`send_before`, such as `2027-01-01T18:00:00Z`, from when it isn't sent any more:
 
 ```sh
 curl "https://<your relay>/api/v1/frames/hall/pictures" -H "Authorization: Bearer $RELAY_KEY" \
