@@ -28,7 +28,8 @@ The numbers that start with S are in [SPEC.md](SPEC.md).
   its `device_id` never changes. If the list can't be read, or not all of it, it rejects, because a frame that
   isn't in the list loses the picture that waits for it. The `device_id` is stored as it is, so it never holds
   a credential. A fingerprint of one is fine.
-  The `model` makes clear whose frame it is, because frames of other makers can be in the same list.
+  In a new adapter, the `model` names the maker, because frames of others can be in the same list. No check
+  looks at that.
 - **A6.** `status` says `online: true` if a picture that is sent now would be taken, and only then. A TV that
   someone is watching is not online. A frame that sleeps is, if its maker keeps the picture until it wakes.
 - **A7.** Device ids and credentials are in nothing that it answers, and in no error message (S4, S5).

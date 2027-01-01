@@ -192,6 +192,56 @@ it("lists the frames of one maker while the other doesn't answer", async () => {
   hangUp();
 });
 
+it("doesn't let an old list undo a new setup", async () => {
+  const { open, ways, fake } = await home();
+  const { relay } = open();
+  await connect(relay, ...SWITCHBOT);
+  await vi.advanceTimersByTimeAsync(61 * MINUTE);
+  let answer = () => {};
+  const slow = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let arrived = 0;
+  ways.fetch = async (...call) => {
+    await slow;
+    const response = await fake.fetch(...call);
+    arrived++;
+    return response;
+  };
+  let isListed = false;
+  void relay.listFrames().then(() => {
+    isListed = true;
+  });
+  await until(() => isListed, 250);
+
+  // Another account, while the list of the first one is still on its way.
+  const other = new FakeSwitchBot([
+    { deviceId: "OTHER-DEVICE", name: "New", imageUrl: "https://images.example/new.jpg?sig=1" },
+  ]);
+  ways.fetch = other.fetch;
+  await connect(relay, ...SWITCHBOT);
+  const { task_id } = await relay.send({ frame_id: "new", image_base64 });
+  answer();
+  await until(() => arrived > 0, 10);
+  await new Promise((resolve) => realTimeout(resolve, 50));
+  expect(relay.queue.frames().map(({ frame_id }) => frame_id)).toEqual(["new"]);
+  expect(relay.queue.task(task_id).finished).toBe(false);
+});
+
+it("lets a picture run out of time while its maker isn't offered", async () => {
+  const { open } = await home();
+  const first = open();
+  await connect(first.relay, ...SWITCHBOT);
+  await connect(first.relay, ...SAMSUNG);
+  const { frame_id } = of((await first.relay.listFrames()).frames, "samsung");
+  const send_before = Date.now() + 20_000;
+  const { task_id } = await first.relay.send({ frame_id, image_base64, send_before });
+  await first.close();
+  const { relay } = open({ backends: [...createBackends().values()] });
+  await until(() => relay.queue.task(task_id).finished);
+  expect(relay.queue.task(task_id).state).toBe("failed");
+});
+
 it("leaves out frames of a maker that it doesn't offer, and has them again later", async () => {
   const { open } = await home();
   const first = open();

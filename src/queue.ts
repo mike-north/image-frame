@@ -604,7 +604,10 @@ export class FrameQueue {
   #plan(frame: FrameRow): Plan | null {
     const plan = this.#planFor(frame);
     const end = this.#waiting(frame.frame_id)?.send_before ?? null;
-    if (!plan || end === null || plan.at < end) return plan;
+    if (end === null) return plan;
+    // Without its maker, a picture can still run out of time.
+    const mayEnd = plan ? plan.at >= end : !this.#options.offers(frame.backend);
+    if (!mayEnd) return plan;
     return { what: "expire", at: end };
   }
 

@@ -582,7 +582,9 @@ export class Relay {
       this.#clock.now(),
       backend,
     );
-    this.queue.sync(backend, await connection.listFrames());
+    const devices = await connection.listFrames();
+    // Meanwhile the owner may have connected another account, whose frames these aren't.
+    if (this.#connections.get(backend) === connection) this.queue.sync(backend, devices);
   }
 
   #schedule(): void {
