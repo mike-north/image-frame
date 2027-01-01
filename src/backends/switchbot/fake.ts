@@ -39,6 +39,20 @@ export interface FakeUpload {
   extra: Record<string, unknown>;
 }
 
+interface Pending {
+  deviceId: string;
+  imageUrl: string;
+  showAt: number;
+  image: string | null;
+}
+
+/** What it takes to go on after a restart. Without the pictures themselves, which nobody needs then. */
+export interface FakeState {
+  shown: [deviceId: string, imageUrl: string][];
+  pending: Pending[];
+  uploadCount: number;
+}
+
 /**
  * An in-memory SwitchBot v1.1 API that behaves the way the real one was observed to. It checks
  * signatures. Use `fetch` directly in tests, or put it behind an HTTP server for local runs.
@@ -76,17 +90,27 @@ export class FakeSwitchBot {
     if (frame) frame.online = online;
   }
 
-  readonly #pending: {
-    deviceId: string;
-    imageUrl: string;
-    showAt: number;
-    image: string | null;
-  }[] = [];
+  readonly #pending: Pending[] = [];
+  #uploadCount = 0;
   readonly #now: () => number;
 
   constructor(frames: FakeFrame[], now: () => number = Date.now) {
     this.#frames = new Map(frames.map((frame) => [frame.deviceId, { ...frame }]));
     this.#now = now;
+  }
+
+  state(): FakeState {
+    return {
+      shown: [...this.#frames.values()].map(({ deviceId, imageUrl }) => [deviceId, imageUrl]),
+      pending: this.#pending.map((change) => ({ ...change, image: null })),
+      uploadCount: this.#uploadCount,
+    };
+  }
+
+  restore({ shown, pending, uploadCount }: FakeState): void {
+    for (const [deviceId, imageUrl] of shown) this.changeElsewhere(deviceId, imageUrl);
+    this.#pending.push(...pending);
+    this.#uploadCount = uploadCount;
   }
 
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -159,6 +183,7 @@ export class FakeSwitchBot {
       return Response.json({ statusCode: 160, body: {}, message: "command not supported" });
     }
     const behavior = this.nextUploads.shift() ?? "normal";
+    this.#uploadCount++;
     this.uploads.push({ deviceId: frame.deviceId, image, at: this.#now(), behavior, extra });
     switch (behavior) {
       case "network_error":
@@ -185,7 +210,7 @@ export class FakeSwitchBot {
       case "stuck":
         this.#pending.push({
           deviceId: frame.deviceId,
-          imageUrl: `https://images.example/${frame.deviceId}/${this.uploads.length}.jpg?sig=${this.requestCount}`,
+          imageUrl: `https://images.example/${frame.deviceId}/${this.#uploadCount}.jpg?sig=${this.requestCount}`,
           showAt:
             this.#now() +
             (behavior === "stuck" ? 8_000 : this.drawMs * (behavior === "slow" ? 5 : 1)),

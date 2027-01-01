@@ -173,8 +173,8 @@ describe("the container", () => {
     const path = new URL(link).pathname;
     const key = /data-key="([\w-]+)"/.exec(await (await fetch(origin + path)).text())?.[1] ?? "";
     const values = JSON.stringify({ token: "fake-token", secret: "fake-secret" });
-    const sealed = await sealFor(key, "switchbot", values);
-    const done = await post(path, { backend: "switchbot", sealed });
+    const sealed = await sealFor(key, "demo", values);
+    const done = await post(path, { backend: "demo", sealed });
     assert.match(await done.text(), /Found 2 frames/);
   });
 

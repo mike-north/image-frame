@@ -110,7 +110,7 @@ ${
     ? "<p><strong>This gives access to an app on your computer.</strong> Continue only if you just started signing in from it.</p>"
     : ""
 }
-<p>It will be able to list your frames, send pictures to them, and make links for setting up the relay. It can't see your maker's token or reach any other device.</p>
+<p>It will be able to list your frames, send pictures and other commands to them, and make links for setting up the relay. It can't see your maker's token or reach any other device.</p>
 <form method="post">
   <input type="hidden" name="handle" value="${escapeHtml(handle)}">
   ${passphrase(message)}
@@ -324,7 +324,7 @@ ${
   )
   .join("\n")}
 <noscript><p class="problem">This page needs JavaScript, to seal the values before they are sent.</p></noscript>
-<p class="small">Your browser seals these so that only your own relay can open them. The relay does so only to list your frames, check them and send pictures.${kept && ` ${escapeHtml(kept)}`}</p>
+<p class="small">Your browser seals these so that only your own relay can open them. The relay uses them only for your frames.${kept && ` ${escapeHtml(kept)}`}</p>
 <script src="/seal.js" defer></script>`,
     {
       status,
