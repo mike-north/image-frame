@@ -487,6 +487,9 @@ describe("API keys", () => {
     expect(await status(first)).toBe(200);
     const after = await owner({ action: "withdraw", key: id });
     expect(after.html).toContain("has lost its access");
+    // Good news, so it must not look or sound like a mistake.
+    expect(after.html).toContain('<p class="done" role="status" tabindex="-1" autofocus>');
+    expect(after.html).not.toContain('id="problem"');
     expect(after.html).not.toContain("<strong>First");
     expect(await status(first)).toBe(401);
     expect(await status(second)).toBe(200);
