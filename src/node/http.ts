@@ -61,7 +61,7 @@ async function respond(
   incoming: IncomingMessage,
   outgoing: ServerResponse,
 ): Promise<void> {
-  const url = addressOf(address, incoming);
+  const url = addressOf(address.origin, incoming);
   if (!url) return plain(outgoing, 400, "This request has no valid address.");
   if (Number(incoming.headers["content-length"] ?? 0) > MAX_IGNORED_BYTES)
     return tooLarge(outgoing);
@@ -110,11 +110,10 @@ async function respond(
   });
 }
 
-function addressOf({ origin, behindProxy }: Address, { url = "/", headers }: IncomingMessage) {
+function addressOf(origin: string | null, { url = "/", headers }: IncomingMessage) {
   // "//elsewhere/path" would otherwise be read as the address of another server.
   if (!url.startsWith("/")) return null;
-  const scheme = behindProxy && last(headers["x-forwarded-proto"]) === "https" ? "https" : "http";
-  const base = origin ?? `${scheme}://${headers.host ?? ""}`;
+  const base = origin ?? `http://${headers.host ?? ""}`;
   try {
     const { origin: clean, username } = new URL(base);
     return username ? null : new URL(clean + url);
@@ -127,15 +126,12 @@ function addressOf({ origin, behindProxy }: Address, { url = "/", headers }: Inc
  * With a public address set, the relay may still be open to the home network too, without https. Then the
  * Host header tells which way a request took.
  */
-function isPrivate(address: Address, incoming: IncomingMessage): boolean {
-  const { origin } = address;
-  if (!origin) {
-    const asked = addressOf(address, incoming);
-    return asked !== null && isPrivateAddress(asked);
-  }
-  // Nothing else that the request says counts here, because a web page could make it say so.
-  const asked = addressOf({ origin: null, behindProxy: false }, incoming);
-  return asked !== null && (isPrivateAddress(asked) || asked.hostname === new URL(origin).hostname);
+function isPrivate({ origin, behindProxy }: Address, incoming: IncomingMessage): boolean {
+  // Believed only when it speaks against the request, because a web page could send it too.
+  if (behindProxy && last(incoming.headers["x-forwarded-proto"]) === "http") return false;
+  const asked = addressOf(null, incoming);
+  if (!asked) return false;
+  return isPrivateAddress(asked) || (!!origin && asked.hostname === new URL(origin).hostname);
 }
 
 /**

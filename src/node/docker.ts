@@ -19,10 +19,15 @@ class SettingError extends Error {}
 
 /** Exported for the tests. */
 export function readSettings(env: NodeJS.ProcessEnv) {
+  const origin = originFrom(env.PUBLIC_URL);
+  const behindProxy = yesOrNo(env, "BEHIND_PROXY");
+  if (behindProxy && !origin) {
+    throw new SettingError("BEHIND_PROXY needs PUBLIC_URL too: the https address of your proxy.");
+  }
   return {
     passphrase: passphraseFrom(env),
-    origin: originFrom(env.PUBLIC_URL),
-    behindProxy: yesOrNo(env, "BEHIND_PROXY"),
+    origin,
+    behindProxy,
     demo: yesOrNo(env, "DEMO_FRAMES"),
   };
 }

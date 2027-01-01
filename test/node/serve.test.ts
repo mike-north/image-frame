@@ -80,10 +80,11 @@ it.each([null, "https://relay.example"])(
   },
 );
 
-it("believes a proxy about https only when there is one", async () => {
-  const { port } = await start({ behindProxy: true });
-  const headers = { Host: "relay.example", "X-Forwarded-Proto": "https" };
-  expect(await setupLink(port, headers)).toMatch(/^https:\/\/relay\.example\/setup\//);
+it("refuses its pages when the proxy says that a visitor came without https (S3)", async () => {
+  const { port } = await start({ origin: "https://relay.example", behindProxy: true });
+  const from = (scheme: string) => ({ Host: "relay.example", "X-Forwarded-Proto": scheme });
+  expect((await ask(port, "/owner", from("https"))).status).toBe(200);
+  expect((await ask(port, "/owner", from("http"))).status).toBe(403);
 });
 
 it("uses the address that the owner set, whatever the request says", async () => {
@@ -94,7 +95,7 @@ it("uses the address that the owner set, whatever the request says", async () =>
 });
 
 it("counts tries behind a proxy by the address that the proxy adds (S3)", async () => {
-  const { port } = await start({ behindProxy: true });
+  const { port } = await start({ origin: "https://relay.example", behindProxy: true });
   const from = (address: string, claimed: number) => ({
     "X-Forwarded-For": `203.0.113.${claimed}, ${address}`,
   });
@@ -228,6 +229,8 @@ it("reads the settings, and says what is wrong with them", () => {
   expect(() => readSettings({ ...good, OWNER_PASSPHRASE_FILE: "/x" })).toThrow("not both");
   expect(() => readSettings({ OWNER_PASSPHRASE_FILE: "/nowhere" })).toThrow("can't be read");
   expect(() => readSettings({ ...good, BEHIND_PROXY: "yes" })).toThrow('"true" or "false"');
+  const { OWNER_PASSPHRASE } = good;
+  expect(() => readSettings({ OWNER_PASSPHRASE, BEHIND_PROXY: "true" })).toThrow("PUBLIC_URL");
   for (const PUBLIC_URL of ["relay.example", "https://relay.example/mcp", "http://relay.example"]) {
     expect(() => readSettings({ ...good, PUBLIC_URL })).toThrow("PUBLIC_URL");
   }
