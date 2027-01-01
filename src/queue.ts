@@ -301,6 +301,8 @@ export class FrameQueue {
   readonly #waiters = new Map<string, Set<() => void>>();
   /** Tasks whose picture was sent so long before a start that a change no longer proves anything. */
   readonly #interrupted = new Set<string>();
+  /** When the clock was last read for a plan. Before the first time it may have been set back unseen. */
+  #clockAt = Number.POSITIVE_INFINITY;
 
   constructor(options: QueueOptions) {
     this.#options = options;
@@ -462,13 +464,19 @@ export class FrameQueue {
       // From here to the call nothing else can run, so two commands can't both find it rested.
       this.#mustBeRested(frameId);
       const { rested_from } = this.#frame(frameId);
-      this.#setFrame(frameId, { rested_from: this.#options.clock.now() });
+      const sentAt = this.#options.clock.now();
+      this.#setFrame(frameId, { rested_from: sentAt });
       this.#lastLook.delete(frameId);
       try {
         return await this.#connection(row).command(row.device_id, command, parameter);
       } catch (error) {
         const nothingDone = !(error instanceof BackendError) || error.failure !== "unknown";
-        if (nothingDone) this.#setFrame(frameId, { rested_from });
+        // A look in the meantime may have shown a change, and then the frame rests from that.
+        if (nothingDone && this.#known(frameId).rested_from === sentAt) {
+          this.#setFrame(frameId, { rested_from });
+          // A picture given in the meantime doesn't have to wait for that rest.
+          this.#options.wake();
+        }
         throw error;
       }
     } catch (error) {
@@ -596,6 +604,7 @@ export class FrameQueue {
 
   /** When `tick` next has something to do. Null when there are no frames. */
   nextAt(): number | null {
+    this.#checkClock();
     const times = this.#rows<FrameRow>("SELECT * FROM frames")
       .map((row) =>
         // It calls `wake` when it is done. If the relay stops before that, this is when it goes on.
@@ -628,6 +637,28 @@ export class FrameQueue {
       );
     }
     await Promise.all(steps);
+  }
+
+  /**
+   * A clock that was set back leaves times that are still to come. Waiting for those could take days, so
+   * they become now. Rests and the day's calls then count from now, which is never too soon.
+   */
+  #checkClock(): void {
+    const now = this.#options.clock.now();
+    const before = this.#clockAt;
+    this.#clockAt = now;
+    if (before <= now) return;
+    for (const [table, column] of [
+      ["frames", "rested_from"],
+      ["frames", "polled_at"],
+      ["tasks", "sent_at"],
+      ["tasks", "failing_since"],
+      ["calls", "at"],
+    ]) {
+      this.#sql.exec(`UPDATE ${table} SET ${column} = ? WHERE ${column} > ?`, now, now);
+    }
+    this.#sql.exec("UPDATE tasks SET not_before = ? WHERE not_before > ?", now, now + MAX_RETRY_MS);
+    this.#lastLook.clear();
   }
 
   /** The next thing to do for a frame, and when. */

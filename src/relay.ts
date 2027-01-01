@@ -308,7 +308,8 @@ export class Relay {
       const { listed_at } = this.#sql
         .exec<{ listed_at: number }>("SELECT listed_at FROM connections WHERE backend = ?", id)
         .one();
-      return this.#clock.now() - listed_at >= LIST_AGE_MS;
+      // A list from hours ahead is one from before the clock was set back.
+      return Math.abs(this.#clock.now() - listed_at) >= LIST_AGE_MS;
     });
     if (old.length > 0) {
       // All at once, so that no maker holds up the others. The list we have still serves when one

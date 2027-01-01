@@ -391,3 +391,14 @@ it.skipIf(process.platform === "win32")("keeps its folder to its owner", () => {
   expect(statSync(folder).mode & 0o777).toBe(0o700);
   expect(statSync(join(folder, "relay.db")).mode & 0o777).toBe(0o600);
 });
+
+it("plans again when the clock was set back", async () => {
+  const { fake, open } = setting();
+  const { relay, close } = open();
+  await connect({ relay } as ReturnType<typeof openRelay>, fake);
+  await relay.send(picture);
+  vi.setSystemTime(Date.now() - 48 * 60 * MINUTE);
+  await pass(8 * MINUTE, () => fake.uploads.length > 0);
+  expect(fake.uploads).toHaveLength(1);
+  await close();
+});
