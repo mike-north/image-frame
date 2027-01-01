@@ -10,7 +10,7 @@ import {
   type OpenCredentials,
 } from "../backend.ts";
 import {
-  LIKE_AN_ID,
+  holdsAnId,
   MAX_IMAGE_BYTES,
   SwitchBotClient,
   type SwitchBotClientOptions,
@@ -107,7 +107,7 @@ function connect(
           device_id: deviceId,
           name,
           model: deviceType,
-          extra: extraFields(raw, LIST_FIELDS, deviceId, LIKE_AN_ID),
+          extra: extraFields(raw, LIST_FIELDS, deviceId, holdsAnId),
         })),
       ),
     status: (deviceId) =>
@@ -119,7 +119,7 @@ function connect(
           firmware,
           image_url: imageUrl,
           image_key: imageUrl && withoutSignature(imageUrl),
-          extra: extraFields(raw, STATUS_FIELDS, deviceId, LIKE_AN_ID),
+          extra: extraFields(raw, STATUS_FIELDS, deviceId, holdsAnId),
         };
       }),
     send: (deviceId, { kind, value }, extra) =>
@@ -136,7 +136,7 @@ function connect(
           await client.sendCommand(deviceId, command, parameter),
           [],
           deviceId,
-          LIKE_AN_ID,
+          holdsAnId,
         ),
       ),
   };

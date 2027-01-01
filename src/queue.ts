@@ -38,6 +38,7 @@ const STUCK_MS = 10 * MINUTE;
 /** Follows the problem in a message, so that #giveUp can find the problem again. */
 const UNSURE = "It isn't known yet whether the frame got it.";
 const SILENT = "The frame's maker doesn't say which picture is showing.";
+const LEFT = "The frame is no longer in the account.";
 const REPLACED = "A newer picture for this frame took its place, so this one was not sent.";
 
 export const TASK_STATES = [
@@ -148,6 +149,8 @@ type FrameRow = {
   /** JSON: what the maker's list and status say beyond the fields above. */
   listed_extra: string | null;
   status_extra: string | null;
+  /** 1 if the maker stopped saying which picture is showing. */
+  silent: number | null;
 };
 
 type TaskRow = {
@@ -242,8 +245,6 @@ export class FrameQueue {
   readonly #observing = new Map<string, Promise<DeviceStatus>>();
   readonly #lastLook = new Map<string, { at: number; status: DeviceStatus }>();
   readonly #waiters = new Map<string, Set<() => void>>();
-  /** Frames whose maker stopped saying which picture is showing. */
-  readonly #silent = new Set<string>();
   /** Tasks whose picture was sent so long before a start that a change no longer proves anything. */
   readonly #interrupted = new Set<string>();
 
@@ -289,7 +290,7 @@ export class FrameQueue {
       `SELECT ${TASK_COLUMNS} FROM tasks WHERE state = 'waiting'
        AND frame_id IN (SELECT frame_id FROM frames WHERE present = 0)`,
     )) {
-      this.#finishTask(row, "failed", "The frame is no longer in the account. Nothing was sent.");
+      this.#finishTask(row, "failed", `${LEFT} Nothing was sent.`);
     }
     this.#options.wake();
   }
@@ -617,7 +618,7 @@ export class FrameQueue {
     // A picture was sent while this look was under way. The change may be ours, so #follow judges it.
     if (this.#active(frame.frame_id)) return status;
     this.#lastLook.set(frame.frame_id, { at: now, status });
-    const row = this.#frame(frame.frame_id);
+    const row = this.#known(frame.frame_id);
     if (row.rested_from === null) {
       // It can't be known when this picture was drawn, so the rest counts from now.
       this.#setFrame(frame.frame_id, { image_key: status.image_key, rested_from: now });
@@ -625,13 +626,12 @@ export class FrameQueue {
     }
     if (status.image_key === null) {
       // The maker doesn't say. That is no change, but one may be under way, so the frame rests once.
-      if (row.image_key !== null && !this.#silent.has(frame.frame_id)) {
-        this.#silent.add(frame.frame_id);
-        this.#setFrame(frame.frame_id, { rested_from: now });
+      if (row.image_key !== null && !row.silent) {
+        this.#setFrame(frame.frame_id, { silent: 1, rested_from: now });
       }
       return status;
     }
-    this.#silent.delete(frame.frame_id);
+    if (row.silent) this.#setFrame(frame.frame_id, { silent: 0 });
     if (status.image_key === row.image_key) return status;
 
     const late = this.#lastSent(frame.frame_id);
@@ -679,7 +679,7 @@ export class FrameQueue {
     if (!task) return;
     const now = this.#options.clock.now();
     // The look may have shown a change made elsewhere, and then the frame rests first.
-    const { rested_from, image_key } = this.#frame(frame.frame_id);
+    const { rested_from, image_key } = this.#known(frame.frame_id);
     if ((rested_from ?? now) + this.#options.traits(frame.backend).restMs > now) return;
     if (!status.online) return this.#retryLater(task, "The frame is offline.");
     this.#setTask(task.task_id, {
@@ -820,10 +820,10 @@ export class FrameQueue {
 
   #noteShowing(frame: FrameRow, task: TaskRow, status: DeviceStatus, message: string): void {
     const now = this.#options.clock.now();
-    this.#silent.delete(frame.frame_id);
     this.#finishTask(task, "probably_showing", message);
     this.#setFrame(frame.frame_id, {
       image_key: status.image_key,
+      silent: 0,
       rested_from: now,
       changed_at: now,
       changed_by: "relay",
@@ -849,6 +849,10 @@ export class FrameQueue {
         "failed",
         `${reason} It was tried for an hour. The frame was not changed.`,
       );
+      return;
+    }
+    if (!this.#known(task.frame_id).present) {
+      this.#finishTask(task, "failed", `${reason} ${LEFT}`);
       return;
     }
     const newer = this.#waiting(task.frame_id);
@@ -898,10 +902,13 @@ export class FrameQueue {
     return this.#rows<TaskRow>(`SELECT ${TASK_COLUMNS} FROM tasks WHERE ${where}`, ...values);
   }
 
+  /** A frame that someone asks for. One that has left the account is gone for them. */
   #frame(frameId: string): FrameRow {
-    const row = this.#rows<FrameRow>("SELECT * FROM frames WHERE frame_id = ?", frameId)[0];
-    // One that has left the account is still followed until its last picture is settled.
-    if (!row || (!row.present && !this.#active(frameId))) {
+    const row = this.#rows<FrameRow>(
+      "SELECT * FROM frames WHERE frame_id = ? AND present = 1",
+      frameId,
+    )[0];
+    if (!row) {
       const known = this.#rows<{ frame_id: string }>(
         "SELECT frame_id FROM frames WHERE present = 1 ORDER BY frame_id",
       );
@@ -911,6 +918,13 @@ export class FrameQueue {
         `The frames are: ${known.map(({ frame_id }) => frame_id).join(", ") || "none yet"}.`,
       );
     }
+    return row;
+  }
+
+  /** A frame that the relay works on. One that has left is followed until its last picture is settled. */
+  #known(frameId: string): FrameRow {
+    const row = this.#rows<FrameRow>("SELECT * FROM frames WHERE frame_id = ?", frameId)[0];
+    if (!row) throw new Error(`There is no frame ${frameId}.`);
     return row;
   }
 
@@ -986,12 +1000,17 @@ export class FrameQueue {
   }
 
   #mustBeRested(frameId: string): void {
-    const at = this.#nextSendAt(this.#frame(frameId));
+    const frame = this.#known(frameId);
+    const at = this.#nextSendAt(frame);
     if (at <= this.#options.clock.now()) return;
+    const calls = this.#options.connection(frame.backend)?.calls;
+    const cause = calls?.freeAt("start") === at ? calls.reached() : undefined;
     throw new RelayError(
       "resting",
       "The frame is still resting after its last change.",
       `Try again at ${iso(at)}.`,
+      // The tools are frozen, so they say "resting" here too. REST looks at the cause.
+      { cause },
     );
   }
 
@@ -1065,7 +1084,7 @@ export class FrameQueue {
     if (row.state !== "waiting") return task;
 
     const now = this.#options.clock.now();
-    const frame = this.#frame(row.frame_id);
+    const frame = this.#known(row.frame_id);
     const calls = this.#options.connection(frame.backend)?.calls;
     const callsFrom = calls?.freeAt("start") ?? 0;
     const at = Math.max(this.#nextSendAt(frame), row.not_before);

@@ -164,14 +164,17 @@ export class BackendError extends Error {
   }
 }
 
+/** Undoes the encoding of a link, and leaves everything else as it is. */
+export const decoded = (text: string): string =>
+  text.replace(/%([0-9a-f]{2})/gi, (_, code: string) =>
+    String.fromCharCode(Number.parseInt(code, 16)),
+  );
+
 /** Whether a text holds a secret, however that is written, also encoded as in a link. */
 function holds(text: string, secret: string): boolean {
   const plain = (from: string) => from.replace(/[^a-z0-9]/gi, "").toLowerCase();
-  const decoded = text.replace(/%([0-9a-f]{2})/gi, (_, code: string) =>
-    String.fromCharCode(Number.parseInt(code, 16)),
-  );
   const wanted = plain(secret);
-  return wanted !== "" && [text, decoded].some((each) => plain(each).includes(wanted));
+  return wanted !== "" && [text, decoded(text)].some((each) => plain(each).includes(wanted));
 }
 
 /**
@@ -184,16 +187,16 @@ export function withoutSecrets(text: string, secrets: readonly string[]): string
 
 /**
  * What the maker says beyond the fields the adapter reads. Device ids are taken out at any depth: a
- * field named like one, and any text that holds the id of this device, however it is written, or that
- * looks like an id of this maker.
+ * field named like one, and any text that holds the id of this device, however it is written, or in
+ * which the adapter recognises one.
  */
 export function extraFields(
   answer: MakerFields,
   read: readonly string[],
   deviceId: string,
-  likeAnId?: RegExp,
+  holdsAnId: (text: string) => boolean = () => false,
 ): MakerFields {
-  const isPrivate = (text: string) => holds(text, deviceId) || likeAnId?.test(text) === true;
+  const isPrivate = (text: string) => holds(text, deviceId) || holdsAnId(text);
   const rest = Object.entries(answer).filter(([name]) => !read.includes(name));
   return JSON.parse(JSON.stringify(Object.fromEntries(rest)), (name, value) =>
     /device_?ids?$/i.test(name) ||

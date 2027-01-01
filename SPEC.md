@@ -51,11 +51,13 @@ has to keep that key to art. It reaches only devices that display art, and only 
   still hold.
 - **S15.** An update keeps the relay's address, the apps that are signed in, the credentials and the queue.
 - **S16.** An app stays signed in until the owner signs it out, however long it isn't used.
-- **S17.** It never updates itself. Once an hour at most, it looks up which version is the newest. The
-  health check and the owner's page say when it is behind, and AI apps are told only when its version has a
-  known problem. Being behind never makes it unhealthy.
+- **S17.** It never updates itself. Once an hour at most, or every five minutes after a failure, it looks
+  up which version is the newest. At home, it tries again sooner before it calls a maker, and the owner
+  can turn the look-up off. The health check and the owner's page say when it is behind, and AI apps are
+  told only when its version has a known problem. Being behind never makes it unhealthy.
 - **S18.** A version with a serious problem can be stopped. It then makes no more calls to a maker, says why,
   and loses nothing: after an upgrade it carries on. When the look-up fails, the relay just keeps working.
+  Turning the look-up off doesn't undo a stop that the relay already knows about.
 
 ## Reasons to change it
 

@@ -4,7 +4,7 @@
     "title": "Image Frame Relay",
     "version": "v1",
     "summary": "Gets finished pictures onto digital picture frames, gently.",
-    "description": "The REST API of a relay that its owner runs. It passes finished pictures on to the maker of the frames, and never resizes, crops or recolours one.\n\n**Sending.** `POST /frames/{frame_id}/pictures` answers at once with a task. The relay sends the picture when the frame has rested, and nothing can skip that rest. Only the newest waiting picture for a frame is kept. Follow the task with `GET /tasks/{task_id}?wait=50`.\n\n**Errors.** Every error is JSON with a `code` for programs, and a `message` and a `next_step` for people. An address or method that isn't described here answers 404 with the code `not_found`, if the key is right. Where the relay runs has limits of its own, such as on the size of a request, and so has a proxy in front of it. Their errors may not be JSON. Neither is the answer of a relay whose owner hasn't set a passphrase yet: it answers every request with 503 and a web page.\n\n**What may be added.** Ignore fields and codes you don't know. The relay ignores fields it doesn't know in a request.\n\n**Times** are ISO 8601 in UTC."
+    "description": "The REST API of a relay that its owner runs. It passes finished pictures on to the maker of the frames, and never resizes, crops or recolours one.\n\n**Sending.** `POST /frames/{frame_id}/pictures` answers at once with a task. The relay sends the picture when the frame has rested, and nothing can skip that rest. Only the newest waiting picture for a frame is kept. Follow the task with `GET /tasks/{task_id}?wait=50`.\n\n**Errors.** Every error is JSON with a `code` for programs, and a `message` and a `next_step` for people. An address or method that isn't described here answers 404 with the code `not_found`, if the key is right. Where the relay runs has limits of its own, such as on the size of a request, and so has a proxy in front of it. Their errors may not be JSON.\n\n**What may be added.** Ignore fields and codes you don't know. The relay ignores fields it doesn't know in a request.\n\n**Times** are ISO 8601 in UTC."
   },
   "servers": [
     {
@@ -69,7 +69,7 @@
             "$ref": "#/components/responses/Internal"
           },
           "503": {
-            "$ref": "#/components/responses/Stopped"
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -113,7 +113,7 @@
             "$ref": "#/components/responses/Internal"
           },
           "503": {
-            "$ref": "#/components/responses/Stopped"
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       },
@@ -175,7 +175,7 @@
             "$ref": "#/components/responses/Internal"
           },
           "503": {
-            "$ref": "#/components/responses/Stopped"
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -239,7 +239,7 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Stopped"
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -338,7 +338,7 @@
             "$ref": "#/components/responses/Internal"
           },
           "503": {
-            "$ref": "#/components/responses/Stopped"
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -402,7 +402,17 @@
             }
           },
           "409": {
-            "description": "`not_set_up`: no maker is connected yet. `resting`: the frame rests until its `next_send_at`. This is also the answer when the day's calls to the maker are used up, apart from some that are kept for pictures already sent.",
+            "description": "`not_set_up`: no maker is connected yet. `resting`: the frame rests until its `next_send_at`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`limit_reached`: the day's calls to the maker are used up, apart from some that are kept for pictures already sent. `next_step` says when to try again at the earliest.",
             "content": {
               "application/json": {
                 "schema": {
@@ -425,7 +435,7 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Stopped"
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -481,7 +491,7 @@
             "$ref": "#/components/responses/Internal"
           },
           "503": {
-            "$ref": "#/components/responses/Stopped"
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       },
@@ -528,7 +538,7 @@
             "$ref": "#/components/responses/Internal"
           },
           "503": {
-            "$ref": "#/components/responses/Stopped"
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -557,7 +567,7 @@
             "$ref": "#/components/responses/Internal"
           },
           "503": {
-            "$ref": "#/components/responses/Stopped"
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -623,8 +633,8 @@
           }
         }
       },
-      "Stopped": {
-        "description": "`stopped`: this version of the relay has a serious problem, so it does nothing until the owner upgrades it. Nothing that waits is lost.",
+      "Unavailable": {
+        "description": "`stopped`: this version of the relay has a serious problem, so it does nothing until the owner upgrades it. Nothing that waits is lost. `not_ready`: the owner hasn't set a passphrase of at least 16 characters yet.",
         "content": {
           "application/json": {
             "schema": {
@@ -1067,6 +1077,7 @@
                   "limit_reached",
                   "backend_failed",
                   "stopped",
+                  "not_ready",
                   "internal"
                 ],
                 "description": "For programs. The answers of each request say which ones it gives. More may be added."

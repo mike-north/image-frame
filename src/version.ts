@@ -9,17 +9,17 @@ export const LATEST_URL = `${UPGRADE_URL}/latest.json`;
 /** How the owner gets a newer version, which depends on where the relay runs. */
 export interface Upgrade {
   url: string;
-  /** What to do when this version was stopped. */
-  nextStep: string;
-  /** What to do when this version has a known problem. */
-  advice: string;
+  /** What to do when this version was stopped. `newest` is null while it isn't known. */
+  nextStep(newest: string | null): string;
+  /** What to do when a newer version is out. */
+  advice(newest: string): string;
 }
 
 /** For a relay on Cloudflare. */
 export const INSTALL_PAGE: Upgrade = {
   url: UPGRADE_URL,
-  nextStep: `The owner can upgrade it at ${UPGRADE_URL} .`,
-  advice: `It takes a minute at ${UPGRADE_URL} , and the apps stay connected.`,
+  nextStep: () => `The owner can upgrade it at ${UPGRADE_URL} .`,
+  advice: () => `It takes a minute at ${UPGRADE_URL} , and the apps stay connected.`,
 };
 
 /** What `LATEST_URL` answers. Relays of every version read it, so fields are only ever added. */
@@ -50,9 +50,14 @@ const isVersion = (value: unknown): value is string =>
 const versionsIn = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter(isVersion) : [];
 
-/** Takes only plain version numbers, because what is read here is shown to people and AI apps. */
-export function readLatest(value: unknown): Latest | null {
-  const { version: latest, oldest_good, stopped, leaked } = (value ?? {}) as Partial<Latest>;
+/**
+ * Takes only plain version numbers, because what is read here is shown to people and AI apps. The
+ * answer may have a part for one way of running the relay, and then only that part counts.
+ */
+export function readLatest(value: unknown, part?: "npx" | "docker"): Latest | null {
+  const all = (value ?? {}) as Partial<Latest> & { npx?: unknown; docker?: unknown };
+  const own = ((part && all[part]) ?? all) as Partial<Latest>;
+  const { version: latest, oldest_good, stopped, leaked } = own;
   if (!isVersion(latest) || !isVersion(oldest_good)) return null;
   return {
     version: latest,
@@ -87,8 +92,25 @@ export function compare(
   };
 }
 
+const NO_FIX = "No fixed version is out yet, so try again later.";
+const isOut = (latest: Latest) => !latest.stopped.includes(latest.version);
+
+/** What to do about a version that was stopped. */
+export const nextStep = (latest: Latest | null, upgrade: Upgrade, own = version): string =>
+  latest && !(isOut(latest) && isOlder(own, latest.version))
+    ? NO_FIX
+    : upgrade.nextStep(latest?.version ?? null);
+
+/** What to do about a newer version, or about a problem in this one. Null if there is nothing to do. */
+export function advice(latest: Latest | null, upgrade: Upgrade, own = version): string | null {
+  if (!latest) return null;
+  if (isOut(latest) && isOlder(own, latest.version)) return upgrade.advice(latest.version);
+  const hasProblem = latest.stopped.includes(own) || isOlder(own, latest.oldest_good);
+  return hasProblem ? NO_FIX : null;
+}
+
 /** What AI apps tell the owner. Null unless this version has a problem. */
 export function notice(latest: Latest | null, upgrade: Upgrade, own = version): string | null {
   if (!latest || !isOlder(own, latest.oldest_good)) return null;
-  return `Tell the owner that this relay needs an upgrade, because its version ${own} has a known problem. ${upgrade.advice} ${newKeys(latest, own)}`.trim();
+  return `Tell the owner that this relay needs an upgrade, because its version ${own} has a known problem. ${advice(latest, upgrade, own) ?? NO_FIX} ${newKeys(latest, own)}`.trim();
 }

@@ -1,4 +1,4 @@
-import { withoutSecrets } from "../backend.ts";
+import { decoded, withoutSecrets } from "../backend.ts";
 import { kindForHttpStatus, kindForStatusCode, linkStatusIn, SwitchBotError } from "./errors.ts";
 import { type SwitchBotCredentials, signedHeaders } from "./sign.ts";
 
@@ -39,8 +39,17 @@ export interface SwitchBotClientOptions {
  */
 export const MAX_IMAGE_BYTES = 750_000;
 
-/** SwitchBot's ids are 12 hexadecimal digits. Its words may name another device, such as a hub. */
-export const LIKE_AN_ID = /(?<![0-9a-z])([0-9a-f]{2}[:-]?){5}[0-9a-f]{2}(?![0-9a-z])/i;
+const UUID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi;
+const ID = /(?<![0-9a-z])([0-9a-f]{2}[:-]?){5}[0-9a-f]{2}(?![0-9a-z])/gi;
+
+/**
+ * Whether a text seems to name a device, perhaps another one, such as a hub. SwitchBot's ids are 12
+ * hexadecimal digits. With only 0 to 9 it is more likely a time.
+ */
+export const holdsAnId = (text: string): boolean =>
+  [text, decoded(text)].some((each) =>
+    (each.replace(UUID, "").match(ID) ?? []).some((found) => /[a-f]/i.test(found)),
+  );
 
 type Json = Record<string, unknown>;
 
@@ -150,7 +159,7 @@ export class SwitchBotClient {
     const { token, secret } = credentials;
     // Without a device to look for, such as in the list, nothing is quoted.
     const quoted =
-      deviceId === "" || LIKE_AN_ID.test(message)
+      deviceId === "" || holdsAnId(message)
         ? ""
         : withoutSecrets(message, [token, secret, deviceId]);
     const said = quoted && `: ${quoted}`;

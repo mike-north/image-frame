@@ -54,7 +54,7 @@ export class Contract {
       new RegExp(`^${name.replace(/\{\w+\}/g, "[^/]+")}$`).test(pathname),
     );
     const operation = template && (openapi.paths as Json)[template][method.toLowerCase()];
-    const given = await answer.clone().json<Json>();
+    const given = (await answer.clone().json()) as Json;
     if (!operation) {
       // Any other address still answers in the way that the introduction describes.
       const { code } = given.error ?? {};

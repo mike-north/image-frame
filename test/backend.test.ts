@@ -81,11 +81,14 @@ it("S5: takes the ids of other devices out of SwitchBot's answers", async () => 
     hub: "0A1B2C9D0E1F",
     note: "via 0a:1b:2c:9d:0e:1f",
     share: `50%${frames[0]}`,
+    link: "/x%2F0A1B2C9D0E1F/status",
     sha: "0a1b2c9d0e1f0a1b2c9d0e1f",
+    album: "550e8400-e29b-41d4-a716-44665544000a",
+    updated: "202701011230",
   });
   const { extra } = await connection.status(frames[0]);
-  expect(Object.keys(extra)).toEqual(expect.arrayContaining(["sha"]));
-  for (const name of ["hub", "note", "share"]) expect(extra).not.toHaveProperty(name);
+  expect(Object.keys(extra)).toEqual(expect.arrayContaining(["sha", "album", "updated"]));
+  for (const name of ["hub", "note", "share", "link"]) expect(extra).not.toHaveProperty(name);
 });
 
 describe("an adapter that works differently", () => {

@@ -105,6 +105,8 @@ export const ownerPage = (
   makers: string[],
   message?: string,
   status = 200,
+  /** In place of the button, for a relay that no page can upgrade. */
+  advice?: string | null,
 ) =>
   page(
     "Your relay",
@@ -119,8 +121,14 @@ ${problem(message)}
 <p class="small">An API key is for your own programs. Signing everything out cancels every API key and every app's access. Your frames stay connected.</p>
 <h2>Version ${escapeHtml(version)}</h2>
 <p>It works with frames from ${escapeHtml(makers.join(", "))}.</p>
+${advice ? `<p>${escapeHtml(advice)}</p>` : ""}
 ${
-  upgrade_url && latest_version
+  advice && upgrade_url
+    ? `<p><a href="${escapeHtml(upgrade_url)}">More about upgrading</a></p>`
+    : ""
+}
+${
+  advice === undefined && upgrade_url && latest_version
     ? `<p>Version ${escapeHtml(latest_version)} is out. Your frames, apps and passphrase stay as they are.</p>
 <p><a class="button" href="${escapeHtml(upgrade_url)}">Upgrade</a></p>`
     : ""

@@ -1,8 +1,9 @@
 import { request } from "node:http";
-import { connect } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { version } from "../../package.json" with { type: "json" };
-import { readSettings } from "../../src/node/docker.ts";
+import { readSettings, UPGRADE } from "../../src/node/docker.ts";
+import { createHttpServer } from "../../src/node/http.ts";
 import { type ServeOptions, serve } from "../../src/node/serve.ts";
 import { LATEST_URL } from "../../src/version.ts";
 import { tempFolder } from "./temp.ts";
@@ -19,7 +20,8 @@ async function start(options: Partial<ServeOptions> = {}) {
     origin: null,
     behindProxy: false,
     demo: true,
-    upgrade: { url: "https://upgrade.example", nextStep: "", advice: "" },
+    upgrade: { url: "https://upgrade.example", nextStep: () => "", advice: () => "" },
+    runsAs: "docker",
     ...options,
   });
   onTestFinished(() => serving.stop());
@@ -172,29 +174,38 @@ it("takes a large upload only with a key or token", async () => {
 });
 
 it("still takes small requests while large uploads hold all the memory there is for them", async () => {
-  const { port } = await start();
+  const held = { bytes: 0 };
+  const address = { origin: null, behindProxy: false };
+  const server = createHttpServer(address, async () => new Response("taken"), held);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => void server.close());
+  const { port } = server.address() as AddressInfo;
+
+  const headers = { Authorization: "Bearer any" };
   const body = Buffer.alloc(8 * 1024 * 1024 - 1);
-  const stalled = Array.from({ length: 9 }, () => {
-    const path = "/api/v1/frames/hall/pictures";
+  const stalled = Array.from({ length: 8 }, () => {
     const asking = request({
-      ...{ port, host: "127.0.0.1", path, method: "POST" },
-      headers: { Authorization: "Bearer wrong", "Content-Length": body.length + 1 },
+      ...{ port, host: "127.0.0.1", path: "/mcp", method: "POST" },
+      headers: { ...headers, "Content-Length": body.length + 1 },
     });
     asking.on("error", () => {});
-    return new Promise<typeof asking>((resolve) => asking.write(body, () => resolve(asking)));
+    asking.write(body);
+    return asking;
   });
-  const uploads = await Promise.all(stalled);
-  const upload = (size: number) =>
-    fetch(`http://127.0.0.1:${port}/mcp/`, {
-      method: "POST",
-      body: new Uint8Array(size),
-      headers: { Authorization: "Bearer wrong" },
-    });
-  await vi.waitFor(async () => expect((await upload(1024 * 1024)).status).toBe(503));
-  expect((await upload(1000)).status).toBe(401);
-  for (const asking of uploads) asking.destroy();
-  await vi.waitFor(async () => expect((await upload(1024 * 1024)).status).toBe(401));
-});
+  const settle = { timeout: 20_000 };
+  // Nothing else may arrive before they all have, because it could take the place of one of them.
+  await vi.waitFor(() => expect(held.bytes).toBe(8 * body.length), settle);
+
+  const upload = async (size: number) => {
+    const sent = { method: "POST", body: new Uint8Array(size), headers };
+    return (await fetch(`http://127.0.0.1:${port}/mcp/`, sent)).status;
+  };
+  expect(await upload(1024 * 1024)).toBe(503);
+  expect(await upload(1000)).toBe(200);
+  for (const asking of stalled) asking.destroy();
+  await vi.waitFor(() => expect(held.bytes).toBe(0), settle);
+  expect(await upload(1024 * 1024)).toBe(200);
+}, 60_000);
 
 it("takes its forms only from its own pages (S3)", async () => {
   const { port } = await start();
@@ -222,19 +233,21 @@ it("S18: a stopped version still serves the owner page, and says so", async () =
   onTestFinished(() => {
     vi.restoreAllMocks();
   });
-  const { port } = await start();
+  const { port } = await start({ upgrade: UPGRADE });
   await ask(port, "/health");
   await vi.waitFor(async () => {
     const health = await ask(port, "/health");
     expect(health.status).toBe(503);
     expect(JSON.parse(health.text)).toMatchObject({
       status: "stopped",
-      upgrade_url: "https://upgrade.example",
+      upgrade_url: UPGRADE.url,
     });
   });
   const page = await ask(port, "/owner");
   expect(page.status).toBe(200);
   expect(page.text).toContain("has a serious problem");
+  expect(page.text).toContain("Change the version in compose.yaml to v0.99.0");
+  expect(page.text).not.toContain(">Upgrade</a>");
 });
 
 it("can be stopped while an app waits for an answer, and started again", async () => {
@@ -266,7 +279,9 @@ it("reads the settings, and says what is wrong with them", () => {
     origin: "https://relay.example",
     behindProxy: false,
     demo: false,
+    lookUpVersions: true,
   });
+  expect(readSettings({ ...good, VERSION_CHECK: "off" }).lookUpVersions).toBe(false);
   expect(() => readSettings({})).toThrow("at least 16 characters");
   expect(() => readSettings({ ...good, OWNER_PASSPHRASE_FILE: "/x" })).toThrow("not both");
   expect(() => readSettings({ OWNER_PASSPHRASE_FILE: "/nowhere" })).toThrow("can't be read");

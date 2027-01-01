@@ -110,6 +110,13 @@ Relays that are running stop within the hour. One that wasn't running finds out 
 It can't stop a relay whose code someone has changed, one that can't reach the install page, or one whose
 owner turned the look-up off. It says nothing about who is affected.
 
+## The home page
+
+`home/` is the page at image-frame.com: plain files and no code of ours on the server. The paintings are
+in the public domain, and the fonts (Young Serif and Instrument Sans) are under the SIL Open Font License.
+Until anyone can finish the install, its buttons say "Opening soon". Deploy it with
+`pnpm exec wrangler deploy -c home/wrangler.jsonc`.
+
 ## Releases
 
 [Changesets](https://github.com/changesets/changesets) keeps the version and the changelog.
@@ -156,9 +163,9 @@ a device that does more than display art, let `refusal` and `reach` pass only a 
 that proves it. The tools are frozen in `test/tools.json`: apps keep a copy of them until a person
 refreshes it by hand, so don't change that file to make a test pass.
 
-[openapi.json](openapi.json) describes the REST API. `test/api.cases.ts` checks every answer against it, and
-fails when the description promises an answer or an error code that no test has seen. So a change to the API
-comes with a change to both.
+[openapi.json](openapi.json) describes the REST API. `test/api.cases.ts` checks every answer against it, on
+Cloudflare and on the server that the Docker image runs. It fails when the description promises an answer or
+an error code that no test has seen. So a change to the API comes with a change to both.
 
 ## Conventions
 
