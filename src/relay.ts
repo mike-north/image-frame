@@ -625,6 +625,16 @@ export class Relay {
     return true;
   }
 
+  /** Takes back the newest try of each name, for a try that turned out to be fine. */
+  takeBackTries(names: string[]): void {
+    for (const name of names) {
+      this.#sql.exec(
+        "DELETE FROM tries WHERE rowid = (SELECT rowid FROM tries WHERE name = ? ORDER BY at DESC LIMIT 1)",
+        name,
+      );
+    }
+  }
+
   // ---- What the owner's check-up shows
 
   #usedAt(what: string): number | null {

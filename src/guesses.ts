@@ -10,7 +10,7 @@ type Allow = (name: string, max: number, ms: number) => boolean | Promise<boolea
 const MADE_UP_BY_US = /^(?:[a-km-np-z2-9]{4}-){4}[a-km-np-z2-9]{4}$/;
 
 /**
- * One address gets ten tries in 15 minutes. That alone is enough for a random passphrase. One that
+ * One address gets ten wrong tries in 15 minutes. That alone is enough for a random passphrase. One that
  * the owner made up may be easier to guess, so for that there are limits for the whole day too.
  * Gives null if this try is fine, or else what to tell the person.
  */

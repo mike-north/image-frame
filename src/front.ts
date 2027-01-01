@@ -45,6 +45,7 @@ type Asked =
   | "makers"
   | "setUp"
   | "setupForms"
+  | "takeBackTries"
   | "version";
 export type RelayCalls = {
   [Name in Asked]: (
@@ -244,12 +245,21 @@ async function handlePages(request: Request, front: FrontWithOAuth): Promise<Res
 /** Null if the passphrase is right, or else what to tell the person. */
 async function refusal(request: Request, front: Front, given: string): Promise<string | null> {
   const passphrase = front.OWNER_PASSPHRASE ?? "";
-  const allow = (name: string, max: number, ms: number) => front.relay.allow(name, max, ms);
+  // Counted before the passphrase is compared, so that many tries at once don't get past the limit.
+  const counted: string[] = [];
+  const allow = async (name: string, max: number, ms: number) => {
+    const allowed = await front.relay.allow(name, max, ms);
+    if (allowed) counted.push(name);
+    return allowed;
+  };
   const tooMany = await tooManyTries(allow, front.caller(request), passphrase);
   if (tooMany) return tooMany;
   const [a, b] = await Promise.all([sha256Hex(given), sha256Hex(passphrase)]);
   const right = sameText(a, b);
-  return right && isReady(front) ? null : "That isn't the passphrase.";
+  if (!right || !isReady(front)) return "That isn't the passphrase.";
+  // The owner may do as much as they like, so only wrong tries stay counted.
+  await front.relay.takeBackTries(counted);
+  return null;
 }
 
 /** For two texts of the same length. It takes the same time wherever the first difference is. */
