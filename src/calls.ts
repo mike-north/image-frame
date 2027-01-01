@@ -7,6 +7,7 @@ import type {
   MakerFields,
 } from "./backends/backend.ts";
 import type { Clock } from "./clock.ts";
+import type { Sql } from "./host.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** One picture that has to be sent twice takes about this many calls after the look before it. */
@@ -25,13 +26,13 @@ export class CallLimitError extends Error {
 /** Counts every call to one maker, and stops them at a daily limit. */
 export class CallLimit {
   readonly limit: number;
-  readonly #sql: SqlStorage;
+  readonly #sql: Sql;
   readonly #backend: string;
   readonly #clock: Clock;
   readonly #frames: () => number;
 
   constructor(options: {
-    sql: SqlStorage;
+    sql: Sql;
     backend: string;
     clock: Clock;
     limit: number;
