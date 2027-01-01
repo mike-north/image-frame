@@ -14,7 +14,8 @@ function pretendSwitchBot({ firstGeneration = false } = {}): PretendMaker {
   const fake = new FakeSwitchBot(
     frames.map((deviceId, index) => ({
       deviceId,
-      name: `Frame ${index + 1}`,
+      // The owner gave the second one no name.
+      name: index === 0 ? "Hall" : "",
       imageUrl: `https://images.example/before-${index}.jpg?sig=0`,
       firstGeneration,
     })),
@@ -199,6 +200,13 @@ const faults: [line: string, fault: string, Backend][] = [
     asking(
       (fetch) => (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(300_000) }),
     ),
+  ],
+  [
+    "A5",
+    "leaves a frame without a name",
+    broken(({ listFrames }) => ({
+      listFrames: async () => (await listFrames()).map((device) => ({ ...device, name: "" })),
+    })),
   ],
   [
     "A5",
