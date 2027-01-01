@@ -55,9 +55,11 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
     /** The status and the code, such as "409 resting". */
     const refused = async (...asked: Parameters<typeof call>) => {
       const answer = await call(...asked);
-      return `${answer.status} ${(await answer.json<{ error: { code: string } }>()).error.code}`;
+      return `${answer.status} ${((await answer.json()) as { error: { code: string } }).error.code}`;
     };
-    const rest = () => setting.sql("UPDATE frames SET rested_from = 1");
+    // With the picture it shows, so that a first look still under way doesn't take it for a change.
+    const rest = () =>
+      setting.sql("UPDATE frames SET rested_from = 1, image_key = 'images.example/old.jpg'");
     return { ...setting, call, refused, rest };
   }
 
@@ -92,10 +94,10 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
       const picture = { image_url: LINK, reference: "x1", request_id: "r1" };
       const sent = await call("POST", PICTURES, picture);
       expect(sent.status).toBe(202);
-      const { task_id } = await sent.json<{ task_id: string }>();
+      const { task_id } = (await sent.json()) as { task_id: string };
       expect(sent.headers.get("Location")).toBe(`/api/v1/tasks/${task_id}`);
       const state = async () =>
-        (await (await call("GET", `/tasks/${task_id}`)).json<{ state: string }>()).state;
+        ((await (await call("GET", `/tasks/${task_id}`)).json()) as { state: string }).state;
       expect(await state()).toBe("waiting");
 
       await rest();
@@ -123,7 +125,7 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
     it("for pictures that are replaced, cancelled or refused", async () => {
       const { call, refused, sql } = await api();
       const taskOf = async (body: object) =>
-        (await (await call("POST", PICTURES, body)).json<{ task_id: string }>()).task_id;
+        ((await (await call("POST", PICTURES, body)).json()) as { task_id: string }).task_id;
       const first = await taskOf({ image_base64: PNG, maker_fields: { matte: "ivory" } });
       const second = await taskOf({ image_base64: `data:image/png;base64,${PNG}` });
       expect(await (await call("GET", `/tasks/${first}?wait=50`)).json()).toMatchObject({
@@ -227,7 +229,7 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
       await rest();
       const picture = { image_url: LINK };
       const sent = await call("POST", PICTURES, picture);
-      const { task_id } = await sent.json<{ task_id: string }>();
+      const { task_id } = (await sent.json()) as { task_id: string };
       await wake();
       await sql("UPDATE frames SET present = 0");
       for (const [method, path, body] of [
@@ -240,7 +242,7 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
         expect(await refused(method, path, body)).toBe("404 frame_not_found");
       }
       const state = async () =>
-        (await (await call("GET", `/tasks/${task_id}`)).json<{ state: string }>()).state;
+        ((await (await call("GET", `/tasks/${task_id}`)).json()) as { state: string }).state;
       expect(await state()).toBe("sent");
       fake.changeElsewhere("SECRET-DEVICE", "https://images.example/new.jpg?sig=1");
       await sql("UPDATE frames SET polled_at = 1");
@@ -255,7 +257,7 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
       await call("GET", "/frames");
       await rest();
       const sent = await call("POST", PICTURES, { image_url: LINK });
-      const { task_id } = await sent.json<{ task_id: string }>();
+      const { task_id } = (await sent.json()) as { task_id: string };
       await wake();
       await sql("UPDATE frames SET present = 0, polled_at = 1");
       await sql("UPDATE tasks SET sent_at = sent_at - 200000");
@@ -280,7 +282,7 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
       expect(await refused("GET", "/frames/hall")).toBe("404 frame_not_found");
       const link = await call("POST", "/setup-links");
       expect(link.status).toBe(201);
-      const { expires_at } = await link.json<{ expires_at: string }>();
+      const { expires_at } = (await link.json()) as { expires_at: string };
       const minutes = (Date.parse(expires_at) - Date.now()) / 60_000;
       expect(minutes).toBeGreaterThan(14);
       expect(minutes).toBeLessThanOrEqual(15);
