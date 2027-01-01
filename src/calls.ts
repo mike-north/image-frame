@@ -108,6 +108,13 @@ export class LimitedConnection {
     this.#connection = connection;
   }
 
+  /** Only while the owner sets the relay up, because the frames may ask the owner something. */
+  async pair(): Promise<void> {
+    if (!this.#connection.pair) return;
+    this.calls.take("look");
+    await this.#connection.pair();
+  }
+
   async listFrames(): Promise<Device[]> {
     this.calls.take("look");
     return this.#connection.listFrames();

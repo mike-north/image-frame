@@ -9,6 +9,7 @@ const SCHEMA = `
     sealed TEXT NOT NULL,
     listed_at INTEGER NOT NULL
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, sealed TEXT NOT NULL) STRICT;
   CREATE TABLE IF NOT EXISTS frames (
     frame_id TEXT PRIMARY KEY,
     backend TEXT NOT NULL,

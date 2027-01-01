@@ -1,4 +1,5 @@
 import type { Backend } from "./backends/backend.ts";
+import type { OpenLink } from "./download.ts";
 import type { Upgrade } from "./version.ts";
 
 export type SqlValue = string | number | null | ArrayBuffer;
@@ -43,6 +44,8 @@ export interface Host {
   backends: Map<string, Backend>;
   /** The way to the makers, or to made-up frames. */
   fetch: typeof fetch;
+  /** Its guarded way to open a picture's link, for makers that take files alone. Null if it has none. */
+  openLink: OpenLink | null;
   upgrade: Upgrade;
   /** For a relay at home. It doesn't run all the time, so it also asks for news before its first call. */
   runsAs?: "npx" | "docker";
