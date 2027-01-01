@@ -247,6 +247,18 @@ it("can be stopped while an app waits for an answer, and started again", async (
   expect((await ask(second.port, "/health")).status).toBe(200);
 });
 
+it("offers TVs at home, but not in a demo, which has no made-up ones", async () => {
+  for (const demo of [true, false]) {
+    const { port } = await start({ demo });
+    const { text } = await ask(
+      port,
+      await setupLink(port, {}).then((url) => new URL(url).pathname),
+    );
+    expect(text).toContain("SwitchBot");
+    expect(text.includes("Samsung The Frame")).toBe(!demo);
+  }
+});
+
 it("reads the settings, and says what is wrong with them", () => {
   const good = { OWNER_PASSPHRASE: PASSPHRASE, PUBLIC_URL: "https://relay.example/" };
   expect(readSettings(good)).toEqual({

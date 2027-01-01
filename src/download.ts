@@ -44,7 +44,7 @@ export async function download(
         url = checked(location, url);
         continue;
       }
-      if (status >= 500 || status === 429) throw new BackendError("retry", answered(status));
+      if (status >= 500 || status === 429) throw unreachable(answered(status));
       if (status !== 200) throw bad(answered(status));
       return { kind: "base64", value: await read(opened, maxBytes) };
     } finally {
@@ -56,6 +56,7 @@ export async function download(
 /** Nothing may wait longer, whatever a host does with the signal, because other frames wait too. */
 function inTime<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
+    if (signal.aborted) reject(signal.reason);
     signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     work.then(resolve, reject);
   });
@@ -63,15 +64,17 @@ function inTime<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 
 const bad = (message: string) => new BackendError("permanent", message, { reason: "bad_picture" });
 
+const unreachable = (message: string, cause?: unknown) =>
+  new BackendError("retry", message, { reason: "link_unreachable", cause });
+
 const answered = (status: number) =>
   `The picture's link answered HTTP ${status}. It must still work when the picture is sent.`;
 
 /** It may pass, such as when the internet is down for a moment. */
 function cantOpen(cause: unknown): never {
-  throw new BackendError(
-    "retry",
+  throw unreachable(
     "The picture's link couldn't be opened. It must lead to a public address on the internet.",
-    { cause },
+    cause,
   );
 }
 

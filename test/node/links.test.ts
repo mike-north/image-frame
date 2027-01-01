@@ -44,6 +44,7 @@ async function serve(answer: RequestListener) {
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0, 1, 2, 255]);
 const CANT_OPEN = {
   failure: "retry",
+  reason: "link_unreachable",
   message:
     "The picture's link couldn't be opened. It must lead to a public address on the internet.",
 };
