@@ -20,16 +20,27 @@ secret `fake-secret`. The made-up frames start again whenever the relay restarts
 
 ## How it fits together
 
-- `src/index.ts` is the Worker in front. It checks who asks, serves the pages, and passes everything
-  else on.
-- `src/relay.ts` is one Durable Object with the credentials, the queue and the limits. It does the
-  real work, because a Worker on Cloudflare's free plan gets only 10 ms of processor time a request.
+One code base runs on Cloudflare and in Node. Everything in `src/` is shared, except these:
+
+- `src/index.ts` and `src/cloudflare.ts` are for Cloudflare: the Worker in front, which checks who asks
+  and serves the pages, and one Durable Object that runs the relay. The object does the real work, because
+  a Worker on Cloudflare's free plan gets only 10 ms of processor time a request.
+- `src/node/` is for Node: a SQLite file that one process at a time can use, and a timer.
+  `openRelay` in `src/node/open.ts` puts them together.
+
+What they share:
+
+- `src/host.ts` is all that the relay needs from where it runs: a database, a way to be woken, a way to
+  the makers. Nothing shared may use anything else of Cloudflare's or Node's. `pnpm typecheck` checks it
+  against the types of both, and the tests of the queue run on both.
+- `src/relay.ts` is the relay, with the credentials, the queue and the limits.
 - `src/queue.ts` decides what to do for each frame, and when. `#plan` is the heart of it: the relay
   sets an alarm for the earliest plan and sleeps until then.
 - `src/seal.ts` seals the credentials: the script for the browser, and the code that opens them. A
   connection gets a function that opens them for one call, never the credentials themselves. After a
   change to the script, try the setup page in a real browser, because the tests don't run it.
 - `src/calls.ts` counts every call to a maker. Nothing else may hold a connection.
+- `src/setup.ts` is the page behind a setup link.
 - `src/mcp.ts` and `src/api.ts` are two ways to the same actions.
 - `src/look.ts` is the look of every page, the install page's too. Pages load nothing, so the picture is
   drawn there and the fonts are the device's own.

@@ -6,7 +6,9 @@ export async function sealFor(relayKey: string, backend: string, text: string): 
   const pair = (await crypto.subtle.generateKey(curve, true, ["deriveBits"])) as CryptoKeyPair;
   const point = Buffer.from((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer);
   const theirs = await crypto.subtle.importKey("raw", relayPoint, curve, false, []);
-  const algorithm = { name: "ECDH", public: theirs } as unknown as SubtleCryptoDeriveKeyAlgorithm;
+  const algorithm = { name: "ECDH", public: theirs } as unknown as Parameters<
+    typeof crypto.subtle.deriveBits
+  >[0];
   const bits = await crypto.subtle.deriveBits(algorithm, pair.privateKey, 256);
   const raw = await crypto.subtle.deriveBits(
     {
