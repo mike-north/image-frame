@@ -619,7 +619,29 @@ describe("guessing the passphrase", () => {
     expect(saved.status).toBe(200);
   });
 
-  it("stops after ten tries, even with the right one", async () => {
+  it("doesn't count the right one, and still counts the wrong ones between", async () => {
+    const headers = { "CF-Connecting-IP": "198.51.100.10" };
+    const enter = async (passphrase: string) =>
+      (await form("/owner", { passphrase, action: "save" }, headers)).status;
+    for (let count = 0; count < 9; count++) {
+      expect(await enter(`wrong ${count}`)).toBe(403);
+      // More than one address may try in a day, if all of them counted.
+      for (let again = 0; again < 4; again++) expect(await enter(PASSPHRASE)).toBe(200);
+    }
+    expect(await enter("the tenth wrong one")).toBe(403);
+    expect(await enter(PASSPHRASE)).toBe(403);
+  });
+
+  it("doesn't let many tries at once past the limit", async () => {
+    const headers = { "CF-Connecting-IP": "198.51.100.11" };
+    const tries = Array.from({ length: 30 }, async (_, count) => {
+      const answer = await form("/owner", { passphrase: `wrong ${count}`, action: "key" }, headers);
+      return (await answer.text()).includes("isn&#39;t the passphrase");
+    });
+    expect((await Promise.all(tries)).filter(Boolean)).toHaveLength(10);
+  });
+
+  it("stops after ten wrong tries, even with the right one", async () => {
     const headers = { "CF-Connecting-IP": "198.51.100.9" };
     for (let count = 0; count < 10; count++) {
       const wrong = await form("/owner", { passphrase: `wrong ${count}`, action: "key" }, headers);

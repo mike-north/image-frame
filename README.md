@@ -417,8 +417,8 @@ upgrade it carries on. If the file can't be reached, your relay keeps working.
 
 ## Keeping it safe
 
-- Anyone with your passphrase can use your frames. Ten tries in 15 minutes lock out the address they
-  came from. For a passphrase you made up yourself, there are limits for the whole day too.
+- Anyone with your passphrase can use your frames. Ten wrong tries in 15 minutes lock out the address
+  they came from. For a passphrase you made up yourself, there are limits for the whole day too.
 - If something leaks, "Sign everything out" on the owner page cancels every app's access and every
   API key. Then change `OWNER_PASSPHRASE` too.
 - Your browser seals your maker's credentials before it sends them, with a public key that only your
