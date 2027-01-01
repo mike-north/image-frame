@@ -5,6 +5,15 @@ import promised from "./api-v1.json";
 // biome-ignore lint/suspicious/noExplicitAny: parts of two JSON documents.
 type Json = any;
 
+const same = (a: Json, b: Json): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** What `compare` looks at by itself, and what only explains. */
+const COMPARED = new Set(
+  "type anyOf enum minimum minLength maximum maxLength required properties items description example examples".split(
+    " ",
+  ),
+);
+
 /** What would break a program that was written for the promised description. */
 export function broken(before: Json, after: Json): string[] {
   const found: string[] = [];
@@ -41,8 +50,11 @@ export function broken(before: Json, after: Json): string[] {
       const limit = Number.POSITIVE_INFINITY;
       if (direction === "request" && (to[name] ?? limit) < (from[name] ?? limit)) say(place, name);
     }
-    if (from.format !== to.format) say(place, "format");
-    if (JSON.stringify(from.oneOf) !== JSON.stringify(to.oneOf)) say(place, "oneOf");
+    // Anything else counts as a change, also what JSON Schema can say and this test has never met.
+    for (const name of new Set([...Object.keys(from), ...Object.keys(to)])) {
+      if (!COMPARED.has(name) && !same(from[name], to[name])) say(place, name);
+    }
+    if (direction === "request" && to.enum && !from.enum) say(place, "enum");
     if (from.enum || to.enum) {
       for (const value of from.enum ?? []) {
         if (!to.enum?.includes(value)) say(place, `${value} is gone`);
@@ -62,6 +74,14 @@ export function broken(before: Json, after: Json): string[] {
     }
     if (from.items) compare(`${place}[]`, from.items, to.items, direction);
   };
+  for (const name of ["servers", "security"]) {
+    if (!same(before[name], after[name])) say(name, "changed");
+  }
+  for (const [name, scheme] of Object.entries<Json>(before.components.securitySchemes)) {
+    const next = after.components.securitySchemes[name];
+    if (scheme.type !== next?.type || scheme.scheme !== next?.scheme) say(name, "changed");
+  }
+
   const json = (part: Json) => part?.content?.["application/json"]?.schema;
   const codes = (answer: Json): string[] =>
     [...(answer?.description ?? "").matchAll(/`(\w+)`:/g)].map(([, code]) => code ?? "");
@@ -89,7 +109,12 @@ export function broken(before: Json, after: Json): string[] {
       for (const [name, each] of has) {
         if (each.required && !had.get(name)?.required) say(`${place} ${name}`, "required");
       }
-      if (next.requestBody && !operation.requestBody) say(place, "needs a body");
+      if (!same(operation.security, next.security)) say(place, "security");
+      for (const status of Object.keys(next.responses)) {
+        if (/^[123]/.test(status) && !operation.responses[status]) say(place, `${status} is new`);
+      }
+      if (next.requestBody?.required && !operation.requestBody?.required)
+        say(place, "needs a body");
       if (operation.requestBody) {
         compare(`${place} body`, json(operation.requestBody), json(next.requestBody), "request");
       }
@@ -133,12 +158,22 @@ it("would notice what breaks a program, and lets additions pass", () => {
     (_, s) => (s.Picture.properties.reference.maxLength = 10),
     (_, s) => delete s.Picture.properties.request_id,
     (_, s) => (s.FrameDetails.properties.room.type = "string"),
+    (_, s) => (s.Picture.properties.reference.pattern = "^a"),
+    (_, s) => (s.Picture.properties.reference.enum = ["a"]),
+    (_, s) => (s.Picture.additionalProperties = false),
+    (_, s) => (s.Picture.properties.maker_fields.maxProperties = 1),
+    (d) => (d.paths["/tasks/{task_id}"].get.parameters[0].schema.default = 5),
+    (d) => (d.paths["/setup-links"].post.responses[200] = {}),
+    (d) => (d.paths["/setup-links"].post.security = []),
+    (d) => (d.components.securitySchemes.key.scheme = "basic"),
+    (d) => (d.servers[0].url = "https://{relay}/api/v2"),
   ] satisfies ((document: Json, schemas: Json) => unknown)[]) {
     expect(changed(breaking), String(breaking)).not.toEqual([]);
   }
   expect(
     changed((d, s) => {
       d.paths["/new"] = { get: { responses: {} } };
+      d.paths["/setup-links"].post.requestBody = { content: {} };
       s.Task.properties.extra = { type: "string" };
       s.Task.required.push("extra");
       s.Picture.properties.extra = { type: "string" };

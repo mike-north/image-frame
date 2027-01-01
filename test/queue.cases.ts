@@ -306,6 +306,19 @@ export function queueCases(withSql: WithSql): void {
       expect(t.queue.frame("two")).toMatchObject({ last_changed_at: null, last_sent: null });
     });
 
+    test("remembers what was last sent, however long ago and whatever failed since", async (t) => {
+      const shown = t.send("A");
+      await t.pass(10 * MINUTE);
+      t.behave("dead_link");
+      const refused = t.send("B");
+      await t.pass(2 * HOUR);
+      expect(t.state(refused)).toBe("failed");
+      await t.pass(31 * 24 * HOUR);
+      t.send("C");
+      expect(t.queue.task(shown).state).toBe("probably_showing");
+      expect(t.queue.frame("one").last_sent).toMatchObject({ task_id: shown });
+    });
+
     test("S6: rests 6 minutes between pictures and says when it will send", async (t) => {
       t.send("A");
       await t.pass(80 * SECOND);

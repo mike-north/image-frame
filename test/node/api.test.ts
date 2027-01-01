@@ -42,7 +42,7 @@ describeApi(async ({ connected, ready, rights }) => {
   }
   return {
     fake,
-    key: await relay.createApiKey("test", rights),
+    key: await relay.addApiKey("test", rights),
     fetch: (path, init) => realFetch(`${origin}${path}`, init),
     sql: async (query, ...values) => {
       sql.exec(query, ...values);

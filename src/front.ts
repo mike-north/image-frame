@@ -32,7 +32,7 @@ const SCOPE = "frames";
 type Asked =
   | "allow"
   | "apiKeys"
-  | "createApiKey"
+  | "addApiKey"
   | "createSetupLink"
   | "deleteApiKey"
   | "deleteApiKeys"
@@ -345,7 +345,7 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
       if (rights !== "everything" && rights !== "pictures") {
         return showKeys("Choose what the key may do.", "rights");
       }
-      return keyPage(name, await relay.createApiKey(name, rights));
+      return keyPage(name, await relay.addApiKey(name, rights));
     }
     case "withdraw": {
       const gone = await relay.deleteApiKey(String(form.get("key") ?? ""));

@@ -104,7 +104,7 @@ const LIMITED = "pictures:";
 
 const rightsOf = ({ hash }: KeyRow): KeyRights => (hash.includes(":") ? "pictures" : "everything");
 
-const idOf = ({ hash }: KeyRow): string => hash.slice(hash.indexOf(":") + 1).slice(0, 16);
+const idOf = ({ hash }: KeyRow): string => hash.slice(hash.lastIndexOf(":") + 1).slice(0, 16);
 
 const newSecret = (): string =>
   btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
@@ -474,7 +474,7 @@ export class Relay {
   // ---- API keys and limits on tries
 
   /** Shown once. Only its fingerprint is kept. */
-  async createApiKey(name: string, rights: KeyRights): Promise<string> {
+  async addApiKey(name: string, rights: KeyRights): Promise<string> {
     const key = `ifr_${newSecret()}`;
     const hash = await sha256Hex(key);
     this.#sql.exec(
