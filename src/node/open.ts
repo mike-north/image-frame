@@ -31,6 +31,8 @@ export interface OpenOptions {
   fetch?: typeof fetch;
   vault?: Vault;
   whileWaiting?: string;
+  /** Only to look at what is kept: nothing is sent or looked up by itself. */
+  still?: boolean;
   /** Only for tests, whose made-up TVs and servers are on this computer. */
   samsungTvs?: Omit<SamsungOptions, "secrets">;
   links?: LinkOptions;
@@ -62,6 +64,7 @@ export function openRelay({
   fetch = createFetch(false),
   vault,
   whileWaiting,
+  still = false,
   samsungTvs,
   links,
 }: OpenOptions): OpenRelay {
@@ -110,7 +113,7 @@ export function openRelay({
   };
   const arm = () => {
     clearTimeout(timer);
-    if (closing || ringing) return;
+    if (still || closing || ringing) return;
     noticeSleep();
     if (wakeAt === Number.POSITIVE_INFINITY) return;
     const wait = Math.max(0, Math.min(wakeAt - Date.now(), MAX_SLEEP_MS));
@@ -150,14 +153,14 @@ export function openRelay({
       openLink: openLinks(links),
       upgrade,
       runsAs,
-      lookUpVersions,
+      lookUpVersions: lookUpVersions && !still,
       ...(vault && { vault }),
       ...(whileWaiting && { whileWaiting }),
     });
   let relay: Relay;
   try {
     relay = open();
-    relay.resume();
+    if (!still) relay.resume();
   } catch (error) {
     clearTimeout(timer);
     close();

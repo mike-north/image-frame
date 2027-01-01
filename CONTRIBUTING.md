@@ -38,7 +38,8 @@ One code base runs on Cloudflare and in Node. Everything in `src/` is shared, ex
 - `src/node/npx.ts` is what `npx image-frame` runs: MCP over standard input and output, without REST or
   sign-in. Each AI app starts a process of its own. `src/node/member.ts` lets the first one run the relay and
   the others use it from there, over the socket of `src/node/share.ts`. `src/node/setup-page.ts` opens a port
-  on this computer only while a setup link is open. Standard output is for MCP only, and nothing secret may go
+  on this computer only while a setup link is open. `src/node/check.ts` is `--check`: the findings of
+  "Check my relay" for a terminal. Standard output is for MCP only, and nothing secret may go
   to standard error, because AI apps keep that in their logs.
   `pnpm test:npm` installs the built package into an empty folder and uses it as an AI app does. `pnpm check`
   leaves it out, and CI runs it on Linux, Mac and Windows.

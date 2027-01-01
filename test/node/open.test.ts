@@ -432,3 +432,25 @@ it.skipIf(process.platform === "win32")("keeps its folder to its owner", () => {
   expect(statSync(folder).mode & 0o777).toBe(0o700);
   expect(statSync(join(folder, "relay.db")).mode & 0o777).toBe(0o600);
 });
+
+it("only looks when it is asked to, also when a picture is overdue", async () => {
+  const { fake, news, open } = setting();
+  const first = open();
+  await connect(first, fake);
+  await pass(10_000);
+  const { task_id } = await first.relay.send(picture);
+  await first.close();
+  const { asked } = news;
+  const { requestCount } = fake;
+  await pass(20 * MINUTE);
+  const looking = open({ still: true });
+  expect(looking.relay.checkup().frames[0]?.task).toMatchObject({ state: "waiting" });
+  await pass(2 * MINUTE);
+  await looking.close();
+  expect([news.asked, fake.requestCount]).toEqual([asked, requestCount]);
+  const last = open();
+  await pass(3 * MINUTE);
+  expect(last.relay.queue.task(task_id)).toMatchObject({ state: "probably_showing" });
+  expect(fake.uploads).toHaveLength(1);
+  await last.close();
+});

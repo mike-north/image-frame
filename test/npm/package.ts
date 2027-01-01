@@ -9,7 +9,15 @@ import {
   execSync,
   spawn,
 } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -284,6 +292,36 @@ test("writes only MCP to standard output, and ends with its input", async () => 
   child.stdin.end();
   assert.equal(await closed, 0);
   for (const line of output.trim().split("\n")) assert.equal(JSON.parse(line).jsonrpc, "2.0");
+});
+
+test("--check says what works, with or without a running relay, and sends nothing", async () => {
+  const checkup = (folder: string) =>
+    execFileSync(process.execPath, [start, "--check"], {
+      encoding: "utf8",
+      env: { ...process.env, IMAGE_FRAME_FOLDER: join(home, folder), DEMO_FRAMES: "true" },
+    });
+  assert.match(checkup("nowhere"), /No relay has run with this folder yet/);
+  assert.equal(existsSync(join(home, "nowhere")), false);
+
+  const app = await openApp("check");
+  await app.use("create_setup_link");
+  assert.match(
+    checkup("check"),
+    /running now[\s\S]*\[TO DO\] No frames are connected[\s\S]*setup\s+link/,
+  );
+  await connect(app);
+  const task = await app.use("send_picture", { frame_id: "hall", image_url: PICTURE });
+  const running = checkup("check");
+  assert.match(running, /It is running now[\s\S]*\[NOTE\] A picture is waiting for Hall/);
+  assert.match(running, /\[WORKS\] SwitchBot is connected/);
+  await app.close();
+  assert.equal(await ended(app.pid), true);
+
+  assert.match(checkup("check"), /isn't running now[\s\S]*\[NOTE\] A picture is waiting for Hall/);
+  const next = await openApp("check");
+  const { state } = await next.use("wait_for_task", { task_id: task.task_id, max_seconds: 0 });
+  assert.equal(state, "waiting");
+  await next.close();
 });
 
 test("says what it is when a person starts it by mistake", () => {
