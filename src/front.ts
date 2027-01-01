@@ -258,7 +258,12 @@ async function refusal(request: Request, front: Front, given: string): Promise<s
   const right = sameText(a, b);
   if (!right || !isReady(front)) return "That isn't the passphrase.";
   // The owner may do as much as they like, so only wrong tries stay counted.
-  await front.relay.takeBackTries(counted);
+  // If that fails, the passphrase is still right. It can fail for a moment during an upgrade.
+  try {
+    await front.relay.takeBackTries(counted);
+  } catch (error) {
+    console.error("A right try of the passphrase stays counted.", String(error));
+  }
   return null;
 }
 
