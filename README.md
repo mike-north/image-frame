@@ -52,7 +52,12 @@ pnpm exec wrangler secret put OWNER_PASSPHRASE
 From version 0.4.0 on, the relay also runs on a computer of your own that is always on, with nothing on Cloudflare. It has the
 same tools, REST API and limits.
 
-1. Make up a passphrase of at least 16 characters, and save it in a file called `passphrase.txt`.
+1. Make a passphrase, in a file called `passphrase.txt`. Keep a copy in your password manager.
+
+   ```sh
+   LC_ALL=C tr -dc 'a-km-np-z2-9' </dev/urandom | head -c 20 | sed 's/..../&-/g;s/-$//' > passphrase.txt
+   ```
+
 2. Save this next to it as `compose.yaml`, and run `docker compose up --detach`. The first time, Docker
    builds the relay, which takes a few minutes.
 

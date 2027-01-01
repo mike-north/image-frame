@@ -5,7 +5,7 @@ FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /build
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts
-COPY scripts/build-docker.mjs scripts/
+COPY scripts scripts
 COPY src src
 RUN node scripts/build-docker.mjs && mkdir /data
 

@@ -3,5 +3,5 @@
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
-!scripts/build-docker.mjs
+!scripts
 !src

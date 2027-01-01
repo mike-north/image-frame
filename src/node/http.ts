@@ -5,6 +5,7 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
+import { isIP } from "node:net";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { isPrivateAddress } from "../front.ts";
@@ -139,9 +140,13 @@ function isPrivate({ origin, behindProxy }: Address, incoming: IncomingMessage):
  * from the caller, who can write anything there.
  */
 function callerOf({ behindProxy }: Address, { headers, socket }: IncomingMessage): string {
-  const forwarded = behindProxy ? last(headers["x-forwarded-for"]) : undefined;
-  return forwarded || socket.remoteAddress || "unknown";
+  const forwarded = behindProxy ? withoutPort(last(headers["x-forwarded-for"]) ?? "") : "";
+  return isIP(forwarded) ? forwarded : (socket.remoteAddress ?? "unknown");
 }
+
+/** Some proxies add the port, which is another one for every connection. */
+const withoutPort = (address: string): string =>
+  address.replace(/^\[(.+)\](:\d+)?$/, "$1").replace(/^([\d.]+):\d+$/, "$1");
 
 const last = (header: IncomingHttpHeaders[string]): string | undefined =>
   header?.toString().split(",").at(-1)?.trim();

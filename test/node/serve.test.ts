@@ -99,9 +99,14 @@ it("counts tries behind a proxy by the address that the proxy adds (S3)", async 
   const from = (address: string, claimed: number) => ({
     "X-Forwarded-For": `203.0.113.${claimed}, ${address}`,
   });
-  for (let i = 0; i < 10; i++) await wrongTry(port, from("198.51.100.1", i));
+  for (let i = 0; i < 10; i++) await wrongTry(port, from(`198.51.100.1:${5000 + i}`, i));
   expect((await wrongTry(port, from("198.51.100.1", 99))).text).toContain("Too many tries");
   expect((await wrongTry(port, from("198.51.100.2", 1))).text).not.toContain("Too many tries");
+  // IPv6 comes with and without a port too. What isn't an address counts as the proxy itself.
+  for (let i = 0; i < 10; i++) await wrongTry(port, from(`[2001:db8::1]:${5000 + i}`, i));
+  expect((await wrongTry(port, from("2001:db8::1", 1))).text).toContain("Too many tries");
+  for (let i = 0; i < 10; i++) await wrongTry(port, from(`nonsense ${i}`, i));
+  expect((await wrongTry(port, from("unknown", 1))).text).toContain("Too many tries");
 });
 
 it("refuses a request that is too large or has no address, and carries on", async () => {
