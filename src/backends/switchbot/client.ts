@@ -52,8 +52,6 @@ export const holdsAnId = (text: string): boolean =>
     (each.replace(UUID, "").match(ID) ?? []).some((found) => /[a-f]/i.test(found)),
   );
 
-const isArtFrame = (deviceType: string) => deviceType.startsWith("AI Art Frame");
-
 type Json = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null;
@@ -83,7 +81,7 @@ export class SwitchBotClient {
     return body.deviceList.filter(isObject).flatMap((device) => {
       const { deviceId, deviceName, deviceType } = device;
       if (typeof deviceId !== "string" || typeof deviceType !== "string") return [];
-      if (!isArtFrame(deviceType)) return [];
+      if (!deviceType.startsWith("AI Art Frame")) return [];
       const name = typeof deviceName === "string" ? deviceName : "";
       return [{ deviceId, deviceType, name, raw: device }];
     });
@@ -95,16 +93,16 @@ export class SwitchBotClient {
       `/v1.1/devices/${encodeURIComponent(deviceId)}/status`,
       deviceId,
     );
-    const { deviceType, onlineStatus } = body;
-    const isStatus =
-      typeof onlineStatus === "string" ||
-      (onlineStatus === undefined && typeof deviceType === "string" && isArtFrame(deviceType));
-    if (!isStatus) {
+    const { deviceType, onlineStatus, battery } = body;
+    // Only the first generation may leave it out. From any other frame such an answer is incomplete.
+    const isFirstGeneration =
+      onlineStatus === undefined && deviceType === "AI Art Frame" && typeof battery === "number";
+    if (typeof onlineStatus !== "string" && !isFirstGeneration) {
       throw new SwitchBotError("bad_response", "SwitchBot's answer had no frame status in it.");
     }
     return {
       deviceId,
-      online: onlineStatus === undefined ? null : onlineStatus === "online",
+      online: isFirstGeneration ? null : onlineStatus === "online",
       battery: typeof body.battery === "number" ? body.battery : null,
       slideshow: body.displayMode === 1,
       imageUrl: typeof body.imageUrl === "string" && body.imageUrl !== "" ? body.imageUrl : null,

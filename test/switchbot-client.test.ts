@@ -70,13 +70,15 @@ describe("reading", () => {
 describe("a status that doesn't say whether the frame is online", () => {
   const status = { deviceId: "x", deviceType: "AI Art Frame", battery: 80, version: "V0.0-0.5" };
 
-  it("is taken from an art frame", async () => {
+  it("is taken from a first-generation frame", async () => {
     const client = answering({ statusCode: 100, body: status });
     expect(await client.getStatus("x")).toMatchObject({ online: null, battery: 80 });
   });
 
   for (const [what, body] of [
     ["empty", {}],
+    ["from a newer frame", { ...status, deviceType: "AI Art Frame 2" }],
+    ["incomplete", { deviceType: "AI Art Frame" }],
     ["from another device", { ...status, deviceType: "Smart Lock" }],
     ["unreadable", { ...status, onlineStatus: 1 }],
   ] as const) {

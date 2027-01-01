@@ -272,26 +272,34 @@ rest:
         availability: "{{ value_json is defined and value_json.online is boolean }}"
         device_class: connectivity
 
-automation:
+# The extra name keeps this apart from automations that you already have.
+automation hall_frame:
   - alias: Charge the hall frame
     triggers:
-      - trigger: numeric_state
-        entity_id: sensor.hall_frame_battery
-        below: 20
-      - trigger: state
-        entity_id: binary_sensor.hall_frame_online
-        to: "off"
-        for: "24:00:00"
-    # At most one reminder a week.
-    conditions: "{{ not this.attributes.last_triggered or now() - this.attributes.last_triggered > timedelta(days=7) }}"
+      - trigger: time
+        at: "10:00:00"
+    conditions:
+      # At most one reminder a week.
+      - "{{ not this.attributes.last_triggered or now() - this.attributes.last_triggered > timedelta(days=6, hours=12) }}"
+      - condition: or
+        conditions:
+          - condition: numeric_state
+            entity_id: sensor.hall_frame_battery
+            below: 20
+          - condition: state
+            entity_id: binary_sensor.hall_frame_online
+            state: "off"
+            for: "24:00:00"
     actions:
       - action: notify.notify
         data:
           message: >-
-            The hall frame was last reported with {{ states('sensor.hall_frame_battery') }}% battery, and
-            {{ 'online' if is_state('binary_sensor.hall_frame_online', 'on') else 'not online' }}.
-            It may need charging.
+            Have a look at the hall frame. It may need charging. Last reported battery:
+            {{ states('sensor.hall_frame_battery') }}, online: {{ states('binary_sensor.hall_frame_online') }}.
 ```
+
+If you already have a `rest:` block, add the part from `- resource` on to that one. Where `online` is `null`,
+only the battery can lead to a reminder.
 
 Don't ask much more often than every 6 hours. Each time may cost a call to the maker for each frame, and a
 program that asks every 30 seconds can use up the day's calls for checking frames.
