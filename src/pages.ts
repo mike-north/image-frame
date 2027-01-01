@@ -1,7 +1,7 @@
 import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
 import { PICTURE, STYLE } from "./look.ts";
 import type { ApiKey, KeyRights, SetupForm } from "./relay.ts";
-import type { VersionInfo } from "./version.ts";
+import { NO_FIX, type VersionInfo } from "./version.ts";
 
 /** Names come from apps and makers, so everything is escaped before it goes into a page. */
 export const escapeHtml = (value: string): string =>
@@ -152,7 +152,8 @@ ${
     ? `<p>Version ${escapeHtml(latest_version)} is out. Your frames, apps and passphrase stay as they are.</p>
 <p><a class="button" href="${escapeHtml(upgrade_url)}">Upgrade</a></p>`
     : ""
-}`,
+}
+${advice === undefined && stopped && !upgrade_url ? `<p>${NO_FIX}</p>` : ""}`,
     { status, ...problemTitle("Your relay", message) },
   );
 
