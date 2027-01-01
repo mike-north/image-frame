@@ -5,6 +5,9 @@ const OAUTH = "https://dash.cloudflare.com/oauth2";
 /** Edit Workers, edit KV, and see which account was chosen. */
 const SCOPES = ["account-settings.read", "workers-scripts.admin", "workers-kv-storage.write"];
 
+/** A call that hangs must not keep the visitor waiting, or keep the access from being given back. */
+const LIMIT = 20_000;
+
 /** Its message is shown to the person, so it never holds a token. */
 export class CloudflareError extends Error {
   override readonly name = "CloudflareError";
@@ -40,6 +43,7 @@ export async function exchangeCode(
 ): Promise<string> {
   const response = await fetch(`${OAUTH}/token`, {
     method: "POST",
+    signal: AbortSignal.timeout(LIMIT),
     body: new URLSearchParams({
       grant_type: "authorization_code",
       client_id: clientId,
@@ -59,6 +63,7 @@ export async function exchangeCode(
 export async function revoke(clientId: string, token: string): Promise<boolean> {
   const response = await fetch(`${OAUTH}/revoke`, {
     method: "POST",
+    signal: AbortSignal.timeout(LIMIT),
     body: new URLSearchParams({ client_id: clientId, token }),
   }).catch(() => null);
   return response?.ok ?? false;
@@ -73,6 +78,7 @@ export function api(token: string): Call {
     if (body !== undefined && !isForm) headers.set("Content-Type", "application/json");
     const response = await fetch(`${API}${path}`, {
       method,
+      signal: AbortSignal.timeout(LIMIT),
       headers,
       body: body === undefined ? null : isForm ? body : JSON.stringify(body),
     });

@@ -9,6 +9,7 @@ import {
 import { CallLimitError, type LimitedConnection } from "./calls.ts";
 import type { Clock } from "./clock.ts";
 import { RelayError } from "./errors.ts";
+import type { Sql, SqlValue } from "./host.ts";
 import type { Picture } from "./picture.ts";
 
 const SECOND = 1000;
@@ -174,13 +175,15 @@ const TASK_COLUMNS =
 type Plan = { at: number; what: "look" | "send" | "follow" };
 
 export interface QueueOptions {
-  sql: SqlStorage;
+  sql: Sql;
   clock: Clock;
   /** Null while that maker isn't set up. */
   connection(backend: string): LimitedConnection | null;
   traits(backend: string): FrameTraits;
   /** Called when there may be something to do sooner than before. */
   wake(): void;
+  /** Ends the message of every waiting task. */
+  whileWaiting?: string | undefined;
 }
 
 /** "a minute" or "5 minutes", rounded up. */
@@ -233,11 +236,13 @@ export function isOlder(version: string, other: string): boolean {
  */
 export class FrameQueue {
   readonly #options: QueueOptions;
-  readonly #sql: SqlStorage;
+  readonly #sql: Sql;
   #ticking: Promise<void> | null = null;
   readonly #observing = new Map<string, Promise<DeviceStatus>>();
   readonly #lastLook = new Map<string, { at: number; status: DeviceStatus }>();
   readonly #waiters = new Map<string, Set<() => void>>();
+  /** Tasks whose picture was sent so long before a start that a change no longer proves anything. */
+  readonly #interrupted = new Set<string>();
 
   constructor(options: QueueOptions) {
     this.#options = options;
@@ -501,6 +506,19 @@ export class FrameQueue {
 
   // ---- Working through it
 
+  /** Call it after a stop that may have been long, before anything else is done. */
+  resume(): void {
+    // The hour of tries starts again, because nothing was tried in the meantime.
+    this.#sql.exec("UPDATE tasks SET failing_since = NULL, not_before = 0 WHERE state = 'waiting'");
+    const longAgo = this.#options.clock.now() - LATE_CHANGE_MS;
+    for (const { task_id } of this.#tasks(
+      "state IN ('sending', 'sent') AND sent_at < ?",
+      longAgo,
+    )) {
+      this.#interrupted.add(task_id);
+    }
+  }
+
   /** When `tick` next has something to do. Null when there are no frames. */
   nextAt(): number | null {
     const times = this.#rows<FrameRow>("SELECT * FROM frames")
@@ -717,6 +735,24 @@ export class FrameQueue {
       );
     }
     this.#noteHealth(frame, status);
+    if (this.#interrupted.delete(active.task_id)) {
+      const changed = status.image_key !== active.baseline_key;
+      this.#giveUp(
+        active,
+        changed
+          ? "The relay wasn't running when it should have checked. The frame has changed since, probably to this picture."
+          : "The relay wasn't running when it should have checked. The frame hasn't changed since.",
+      );
+      // Who changed it can't be known any more.
+      if (changed) {
+        this.#setFrame(frame.frame_id, {
+          image_key: status.image_key,
+          changed_at: now,
+          changed_by: null,
+        });
+      }
+      return;
+    }
     if (status.image_key !== active.baseline_key) {
       const resent = active.attempts > 1 ? " It had to be sent twice." : "";
       return this.#noteShowing(
@@ -828,7 +864,7 @@ export class FrameQueue {
     return connection;
   }
 
-  #rows<Row extends Record<string, SqlStorageValue>>(query: string, ...values: unknown[]): Row[] {
+  #rows<Row extends Record<string, SqlValue>>(query: string, ...values: unknown[]): Row[] {
     return this.#sql.exec<Row>(query, ...values).toArray();
   }
 
@@ -1008,12 +1044,14 @@ export class FrameQueue {
     const callsFrom = calls?.freeAt("start") ?? 0;
     const at = Math.max(this.#nextSendAt(frame), row.not_before);
     task.sends_at = new Date(at).toISOString();
-    if (row.message) return task;
+    const { whileWaiting } = this.#options;
+    const withNote = (message: string) => (whileWaiting ? `${message} ${whileWaiting}` : message);
+    if (row.message) return { ...task, message: withNote(row.message) };
     if (callsFrom === at && calls) {
       task.message = `The relay has reached its daily limit of ${calls.limit} calls to the frames' maker. The picture waits, and is sent as soon as there are calls again.`;
     } else if (at > now) {
       task.message = `Waiting for the frame to rest. It will be sent in about ${inMinutes(at - now)}.`;
     } else task.message = "It is next to be sent, within seconds.";
-    return task;
+    return { ...task, message: withNote(task.message) };
   }
 }

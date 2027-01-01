@@ -6,6 +6,22 @@ export const UPGRADE_URL = "https://onboarding.image-frame.com";
 /** Served by that same page, so it always names the version that the page would install. */
 export const LATEST_URL = `${UPGRADE_URL}/latest.json`;
 
+/** How the owner gets a newer version, which depends on where the relay runs. */
+export interface Upgrade {
+  url: string;
+  /** What to do when this version was stopped. */
+  nextStep: string;
+  /** What to do when this version has a known problem. */
+  advice: string;
+}
+
+/** For a relay on Cloudflare. */
+export const INSTALL_PAGE: Upgrade = {
+  url: UPGRADE_URL,
+  nextStep: `The owner can upgrade it at ${UPGRADE_URL} .`,
+  advice: `It takes a minute at ${UPGRADE_URL} , and the apps stay connected.`,
+};
+
 /** What `LATEST_URL` answers. Relays of every version read it, so fields are only ever added. */
 export interface Latest {
   version: string;
@@ -57,18 +73,22 @@ const newKeys = (latest: Latest, own: string) =>
     ? "The credentials from the frames' maker may have leaked, so get new ones from the maker too."
     : "";
 
-export function compare(latest: Latest | null, own = version): VersionInfo {
+export function compare(
+  latest: Latest | null,
+  upgrade: Upgrade = INSTALL_PAGE,
+  own = version,
+): VersionInfo {
   const stopped = whyStopped(latest, own);
   return {
     version: own,
     latest_version: latest?.version ?? null,
-    ...(latest && isOlder(own, latest.version) && { upgrade_url: UPGRADE_URL }),
+    ...(latest && isOlder(own, latest.version) && { upgrade_url: upgrade.url }),
     ...(stopped && { stopped }),
   };
 }
 
 /** What AI apps tell the owner. Null unless this version has a problem. */
-export function notice(latest: Latest | null, own = version): string | null {
+export function notice(latest: Latest | null, upgrade: Upgrade, own = version): string | null {
   if (!latest || !isOlder(own, latest.oldest_good)) return null;
-  return `Tell the owner that this relay needs an upgrade, because its version ${own} has a known problem. It takes a minute at ${UPGRADE_URL} , and the apps stay connected. ${newKeys(latest, own)}`.trim();
+  return `Tell the owner that this relay needs an upgrade, because its version ${own} has a known problem. ${upgrade.advice} ${newKeys(latest, own)}`.trim();
 }

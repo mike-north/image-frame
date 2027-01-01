@@ -7,6 +7,12 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "onboarding.image-frame.com", "custom_domain": true }],
+  // Errors only, and never addresses: they hold sign-in codes.
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false }
+  },
   "vars": {
     // From Cloudflare's OAuth clients page. It isn't a secret.
     "CLIENT_ID": "3a36158644b512b2b0a16b68c42c08cb",
@@ -19,6 +25,11 @@
     // Say in LEAKED too which of them may have let the maker's credentials leak.
     "STOPPED": "",
     "LEAKED": "",
-    "MAKERS": "SwitchBot AI Art Frames"
+    "MAKERS": "SwitchBot AI Art Frames",
+    // The same for relays that run with npx and in Docker. The version is the newest one that is out there.
+    // While it is empty, its line isn't published, and those relays read the settings above. After that
+    // they read only their own line, so a version that is bad everywhere goes into every list.
+    "NPX": { "version": "", "oldest_good": "", "stopped": [], "leaked": [] },
+    "DOCKER": { "version": "", "oldest_good": "", "stopped": [], "leaked": [] }
   }
 }

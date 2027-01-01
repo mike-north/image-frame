@@ -4,11 +4,21 @@ import { type Call, CloudflareError } from "./cloudflare.ts";
 export const SCRIPT = "image-frame-relay";
 const KV_TITLE = `${SCRIPT}-OAUTH_KV`;
 const MODULE = "index.js";
+const BINDINGS = ["RELAY", "OAUTH_KV", "OWNER_PASSPHRASE"];
 
 export interface Installed {
   origin: string;
-  /** Null when a relay was already there and only its code was replaced. */
+  /** Null when a relay was already there and kept the one it has. */
   passphrase: string | null;
+  /** False when this address is off: its owner wanted that, or Cloudflare failed to turn it on. */
+  reachable: boolean;
+}
+
+export interface Options {
+  /** Gives a relay that is already there a new passphrase, for an owner who lost it. */
+  newPassphrase: boolean;
+  /** Called before the passphrase is used, so that it isn't lost if the visitor leaves too soon. */
+  onPassphrase: (passphrase: string) => void;
 }
 
 interface Binding {
@@ -18,7 +28,12 @@ interface Binding {
 }
 
 /** Puts the relay into the account, or brings the one that is there up to date. */
-export async function install(call: Call, accountId: string, code: string): Promise<Installed> {
+export async function install(
+  call: Call,
+  accountId: string,
+  code: string,
+  options: Options,
+): Promise<Installed> {
   const workers = `/accounts/${accountId}/workers`;
   const script = `${workers}/scripts/${SCRIPT}`;
   const existing = await orNull(call<{ bindings?: Binding[] }>("GET", `${script}/settings`));
@@ -29,7 +44,8 @@ export async function install(call: Call, accountId: string, code: string): Prom
     );
   }
   const subdomain = await workersSubdomain(call, workers);
-  const passphrase = existing ? null : newPassphrase();
+  const passphrase = existing && !options.newPassphrase ? null : newPassphrase();
+  if (passphrase) options.onPassphrase(passphrase);
   const metadata = {
     main_module: MODULE,
     // Otherwise the old relay keeps running next to the new for up to five minutes.
@@ -39,12 +55,14 @@ export async function install(call: Call, accountId: string, code: string): Prom
     observability: { enabled: true },
     ...(existing
       ? {
-          // Storage, sign-ins and the passphrase stay as they are.
+          // Storage, sign-ins and whatever the owner added stay as they are.
           bindings: [
-            { type: "inherit", name: "RELAY" },
-            { type: "inherit", name: "OAUTH_KV" },
-            { type: "inherit", name: "OWNER_PASSPHRASE" },
-          ],
+            ...new Set([...BINDINGS, ...(existing.bindings ?? []).map(({ name }) => name)]),
+          ].map((name) =>
+            passphrase && name === "OWNER_PASSPHRASE"
+              ? { type: "secret_text", name, text: passphrase }
+              : { type: "inherit", name },
+          ),
         }
       : {
           bindings: [
@@ -63,8 +81,18 @@ export async function install(call: Call, accountId: string, code: string): Prom
   form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
   form.append(MODULE, new Blob([code], { type: "application/javascript+module" }), MODULE);
   await call("PUT", script, form);
-  await call("POST", `${script}/subdomain`, { enabled: true, previews_enabled: false });
-  return { origin: `https://${SCRIPT}.${subdomain}.workers.dev`, passphrase };
+  // The relay is in place by now, so a failure here isn't a failed install. Without a new passphrase
+  // it is a plain upgrade, and its owner may have turned the address off.
+  const reachable = await (passphrase
+    ? call("POST", `${script}/subdomain`, { enabled: true, previews_enabled: false }).then(
+        () => true,
+        () => false,
+      )
+    : call<{ enabled?: boolean }>("GET", `${script}/subdomain`).then(
+        ({ enabled }) => enabled !== false,
+        () => true,
+      ));
+  return { origin: `https://${SCRIPT}.${subdomain}.workers.dev`, passphrase, reachable };
 }
 
 const isRelay = (bindings: Binding[]): boolean =>
@@ -88,12 +116,16 @@ async function workersSubdomain(call: Call, workers: string): Promise<string> {
   return subdomain;
 }
 
-/** Uses the one that an install which stopped halfway left behind. */
+/**
+ * Always a new one. One that is there already may hold the sign-ins of a relay that was deleted, and
+ * those apps must not get into the new relay.
+ */
 async function kvNamespace(call: Call, accountId: string): Promise<string> {
   const path = `/accounts/${accountId}/storage/kv/namespaces`;
   const all = await call<{ id: string; title: string }[]>("GET", `${path}?per_page=1000`);
-  const known = all.find(({ title }) => title === KV_TITLE);
-  return known?.id ?? (await call<{ id: string }>("POST", path, { title: KV_TITLE })).id;
+  const taken = all.some(({ title }) => title === KV_TITLE);
+  const title = taken ? `${KV_TITLE}-${letters(6)}` : KV_TITLE;
+  return (await call<{ id: string }>("POST", path, { title })).id;
 }
 
 /** 100 random bits, without letters that look alike, in groups that are easy to copy by hand. */
