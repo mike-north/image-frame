@@ -262,13 +262,10 @@ ${
         ? `Version ${escapeHtml(latest(env).version)} works with ${escapeHtml(env.MAKERS)}. <a href="https://github.com/mike-north/image-frame/releases/tag/${escapeHtml(env.RELEASE_TAG)}">What's new</a> · `
         : ""
     }<a href="https://github.com/mike-north/image-frame">Read the code</a></p>`,
-    {},
-    "large",
   );
 
-/** The page's first title and its progress have had their time, and the picture is as good as drawn. */
-const FINISHED =
-  "<style>.progress, .early, h1:not(.result), .drawing .blank { display: none; }</style>";
+/** The page's first title and its progress have had their time. */
+const FINISHED = "<style>.progress, .early, h1:not(.result) { display: none; }</style>";
 
 /** The rest happens on the relay itself: the credentials for the frames are typed there, never here. */
 function done({ origin, passphrase, reachable }: Installed, healthy: boolean): string {
@@ -306,11 +303,10 @@ const progressPage = () =>
         "Content-Security-Policy": `default-src 'none'; ${LOOK_POLICY}; form-action 'self' https://*.workers.dev; base-uri 'none'; frame-ancestors 'none'`,
       },
     },
-    "drawing",
   );
 
 const problem = (message: string) =>
-  `${FINISHED}<style>.frame { transform: rotate(-7deg) scale(.92); }</style>
+  `${FINISHED}
 <h1 class="result">That didn't work</h1><p>${escapeHtml(message)}</p><p><a class="button" href="/">Start again</a></p>`;
 
 const problemPage = (message: string, status: number) =>
@@ -318,7 +314,6 @@ const problemPage = (message: string, status: number) =>
     "That didn't work",
     `<p>${escapeHtml(message)}</p><p><a class="button" href="/">Start again</a></p>`,
     { status, headers: { "Set-Cookie": cookie("", 0) } },
-    "fallen",
   );
 
 const cookie = (value: string, seconds: number) =>

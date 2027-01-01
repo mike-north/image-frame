@@ -411,10 +411,10 @@ describe("saving the passphrase", () => {
 });
 
 describe("the pages", () => {
-  it("load nothing: the painting and the fonts are in the page itself", async () => {
+  it("load nothing: the fonts are in the page itself", async () => {
     const page = await SELF.fetch(`${ORIGIN}/owner`);
     const policy = page.headers.get("Content-Security-Policy");
-    expect(policy).toContain("default-src 'none'; img-src data:; font-src data:;");
+    expect(policy).toContain("default-src 'none'; font-src data:;");
     const html = await page.text();
     expect(html.match(/url\((?!data:)/g)).toBeNull();
     expect(html).not.toMatch(/<(img|link|script)\b/);

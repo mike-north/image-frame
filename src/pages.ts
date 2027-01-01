@@ -1,5 +1,5 @@
 import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
-import { LOOK_POLICY, PICTURE, STYLE } from "./look.ts";
+import { LOOK_POLICY, STYLE } from "./look.ts";
 import type { SetupForm } from "./relay.ts";
 import type { VersionInfo } from "./version.ts";
 
@@ -7,16 +7,8 @@ import type { VersionInfo } from "./version.ts";
 export const escapeHtml = (value: string): string =>
   value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-/** What the picture beside the words does: it is larger, still being drawn, or hangs askew. */
-export type Mood = "large" | "drawing" | "fallen" | "";
-
 /** Pages load nothing, can't be framed and are never stored. Only the setup page runs a script. */
-export function page(
-  title: string,
-  body: string,
-  init: ResponseInit = {},
-  mood: Mood = "",
-): Response {
+export function page(title: string, body: string, init: ResponseInit = {}): Response {
   const headers = new Headers(init.headers);
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("Cache-Control", "no-store");
@@ -37,10 +29,9 @@ export function page(
 <meta name="robots" content="noindex">
 <title>${escapeHtml(title)}</title>
 <style>${STYLE}</style>
-<body class="${mood}">
-<div class="wall">${PICTURE}</div>
+<body>
+<header><p>Image Frame Relay</p></header>
 <main>
-<p class="name">Image Frame Relay</p>
 <h1>${escapeHtml(title)}</h1>
 ${body}
 </main>
@@ -69,7 +60,7 @@ export const homePage = (origin: string) =>
   );
 
 export const messagePage = (title: string, message: string, status = 200) =>
-  page(title, `<p>${escapeHtml(message)}</p>`, { status }, status < 400 ? "" : "fallen");
+  page(title, `<p>${escapeHtml(message)}</p>`, { status });
 
 export function consentPage(
   details: ConsentDescription,

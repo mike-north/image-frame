@@ -42,8 +42,8 @@ What they share:
 - `src/calls.ts` counts every call to a maker. Nothing else may hold a connection.
 - `src/setup.ts` is the page behind a setup link.
 - `src/mcp.ts` and `src/api.ts` are two ways to the same actions.
-- `src/look.ts` is the look of every page, the install page's too. Pages load nothing, so the painting
-  and the fonts are written into the page, from `src/art.ts`.
+- `src/look.ts` is the look of every page, the install page's too. Pages load nothing, so the
+  fonts are written into the page, from `src/fonts.ts`.
 
 The app stays a single package, because Cloudflare's deploy button doesn't fully support monorepos.
 
