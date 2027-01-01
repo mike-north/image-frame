@@ -131,12 +131,15 @@ it("goes on with the relay when the other process ends, and hands a picture over
   await second.close();
 });
 
-it.skipIf(process.platform === "win32")("leaves no socket when it can't say where it is", async () => {
-  const folder = tempFolder();
-  await mkdir(join(folder, "share.json.new"), { recursive: true });
-  await expect(share(folder, echo)).rejects.toThrow("EISDIR");
-  expect(readdirSync(folder)).toEqual(["share.json.new"]);
-});
+it.skipIf(process.platform === "win32")(
+  "leaves no socket when it can't say where it is",
+  async () => {
+    const folder = tempFolder();
+    await mkdir(join(folder, "share.json.new"), { recursive: true });
+    await expect(share(folder, echo)).rejects.toThrow("EISDIR");
+    expect(readdirSync(folder)).toEqual(["share.json.new"]);
+  },
+);
 
 it("never repeats a command that may have been done", async () => {
   const folder = tempFolder();

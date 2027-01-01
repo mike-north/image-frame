@@ -27,7 +27,9 @@ has to keep that key to art. It reaches only devices that display art, and only 
 
 - **S4.** The maker's credentials are stored sealed, and opened only to sign a call to the maker. An adapter
   gets those of its own maker only.
-- **S5.** A maker's device ids never leave the relay.
+- **S5.** A maker's device ids never leave the relay. The one exception is the maker's own temporary link to
+  the current picture, which may contain one. It is passed on as it is, but only to an app that the owner let
+  in and that asks for it. It is in no log, no error message and nothing else that the relay answers.
 - **S6.** A frame rests between changes, whatever caused them. Nothing can skip that.
 - **S19.** It passes on nothing that deletes or resets, because that can't be undone.
 - **S7.** All calls to a maker together stay under a daily limit. Nothing can go around that.
