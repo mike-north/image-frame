@@ -146,6 +146,7 @@ export const restTask = task.extend({
 });
 
 export const restFrame = frame.extend({
+  maker: z.string(),
   picture_key: z.string().nullable(),
   task: restTask.nullable(),
 });

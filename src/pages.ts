@@ -182,6 +182,7 @@ export const setupPage = (forms: SetupForm[], message?: string, status = 200) =>
   page(
     "Connect your frames",
     `${problem(message)}
+${forms.length > 1 ? "<p>Fill in the form of one maker. To connect another one later, use a new link.</p>" : ""}
 ${forms
   .map(
     ({
@@ -190,7 +191,13 @@ ${forms
       fields,
       help,
       publicKey,
+      frames,
     }) => `<h2 id="${escapeHtml(id)}">${escapeHtml(title)}</h2>
+${
+  frames === null
+    ? ""
+    : `<p>Connected now, with ${frames === 1 ? "1 frame" : `${frames} frames`}. What you enter here replaces what the relay has for ${escapeHtml(title)}.</p>`
+}
 <ol role="list">${help.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
 <form method="post" autocomplete="off" aria-labelledby="${escapeHtml(id)}" data-key="${escapeHtml(publicKey)}">
   <p role="alert"></p>
