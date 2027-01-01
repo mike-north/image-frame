@@ -48,16 +48,47 @@ never ask for the credentials of the frames: those are typed on the visitor's ow
   so update both values there after a release. Relays read the version from there too
   (`/latest.json`). Raise `OLDEST_GOOD` only when older versions have a problem that their owners should
   know about, because AI apps then tell them.
+- `installer/logo.png` is the logo on Cloudflare's permission page. It was made from the home page's wood
+  and a painting in the public domain, Van Gogh's "Wheat Field with Cypresses".
 - Deploy it with `pnpm exec wrangler deploy -c installer/wrangler.jsonc`.
+- `NPX` and `DOCKER` say the same for relays that run at home, and appear in `/latest.json` as `npx` and
+  `docker`. Set their version only once it can be downloaded there. It is always the version that the relay
+  itself reports, for example at `/health`.
+- While the version in `NPX` or `DOCKER` is empty, that part isn't published, and those relays read the
+  settings for Cloudflare. When you fill it in for the first time, copy over the versions in `STOPPED` and
+  `LEAKED` that have the fault there too. Otherwise they start sending again.
+- Merging changes nothing on the live page. Only deploying does.
 
 ### Stopping a version
 
-If a released version is dangerous, add it to `STOPPED` in `installer/wrangler.jsonc` and deploy the install
-page. Relays of that version make no more calls to a maker within the hour. If credentials may have leaked,
-add it to `LEAKED` too, and the message asks for new ones. This stops the frames of everyone who has that
-version, so only the maintainer decides it. Release a fixed version first if that can be done quickly.
+If a released version is dangerous, it can be stopped: relays of that version make no more calls to a maker.
+This stops the frames of everyone who has it, so **only the maintainer decides it**, for each version by
+name. Anyone may prepare the pull request, but it isn't merged or deployed before the maintainer has said
+yes to it, even if all checks pass.
 
-It can't stop a relay whose code someone has changed, and it says nothing about who is affected.
+1. Tell the maintainer which version it is, what it does wrong, whether credentials may have leaked, and
+   whether the fault is in relays on Cloudflare, with npx, in Docker, or in several of them.
+2. Release a fixed version first if that can be done quickly. Otherwise stop the version now.
+3. In `installer/wrangler.jsonc`, add the version to the list of **each** way that has the fault. If the part for
+   npx or Docker is still empty, fill in its `version` and `oldest_good` first, as described above.
+
+   | Relays | Stopped | Credentials may have leaked too |
+   | --- | --- | --- |
+   | On Cloudflare | `STOPPED` | `LEAKED` |
+   | With npx | `stopped` in `NPX` | `leaked` in `NPX` |
+   | In Docker | `stopped` in `DOCKER` | `leaked` in `DOCKER` |
+
+   `STOPPED` and `LEAKED` are texts with spaces between the versions. The others are lists. `pnpm check`
+   finds a version that is written wrong, because relays would ignore it.
+4. After the maintainer's yes, merge, deploy the install page, and check that `/latest.json` names the
+   version in every part that you changed.
+5. Once a fixed version is out, put it in the settings and deploy again. Leave the stopped version in its
+   list, because someone may still start it.
+
+Relays that are running stop within the hour. One that wasn't running finds out after it starts.
+
+It can't stop a relay whose code someone has changed, one that can't reach the install page, or one whose
+owner turned the look-up off. It says nothing about who is affected.
 
 ## Releases
 
@@ -65,7 +96,9 @@ It can't stop a relay whose code someone has changed, and it says nothing about 
 
 - A change that users of the relay notice comes with a changeset: run `pnpm changeset`.
 - To release, run `pnpm changeset version` and merge the result. The Release workflow then makes the
-  tag and the GitHub release, with the built `relay.js`.
+  tag and the GitHub release, with the `relay.js` that `pnpm build` makes. That file ends with the licenses
+  of the packages in it, and the build stops if one of them has no license. Some
+  packages bring the code of others along: the licenses of those are in `scripts/licenses`.
 
 ### No 1.0
 
