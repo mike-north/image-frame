@@ -12,7 +12,8 @@ export interface ArtFrame {
 
 export interface ArtFrameStatus {
   deviceId: string;
-  online: boolean;
+  /** Null if SwitchBot doesn't say. Its documentation of the first AI Art Frame has no such field. */
+  online: boolean | null;
   /** 0 to 100. */
   battery: number | null;
   slideshow: boolean;
@@ -92,12 +93,16 @@ export class SwitchBotClient {
       `/v1.1/devices/${encodeURIComponent(deviceId)}/status`,
       deviceId,
     );
-    if (typeof body.onlineStatus !== "string") {
+    const { deviceType, onlineStatus, battery } = body;
+    // Only the first generation may leave it out. From any other frame such an answer is incomplete.
+    const isFirstGeneration =
+      onlineStatus === undefined && deviceType === "AI Art Frame" && typeof battery === "number";
+    if (typeof onlineStatus !== "string" && !isFirstGeneration) {
       throw new SwitchBotError("bad_response", "SwitchBot's answer had no frame status in it.");
     }
     return {
       deviceId,
-      online: body.onlineStatus === "online",
+      online: isFirstGeneration ? null : onlineStatus === "online",
       battery: typeof body.battery === "number" ? body.battery : null,
       slideshow: body.displayMode === 1,
       imageUrl: typeof body.imageUrl === "string" && body.imageUrl !== "" ? body.imageUrl : null,

@@ -6,7 +6,7 @@ import { switchbot } from "../src/backends/switchbot/index.ts";
 import { backendChecks, type PretendMaker } from "./backend.checks.ts";
 import { FakeTvs, pretendTv } from "./pretend-tv.ts";
 
-function pretendSwitchBot(): PretendMaker {
+function pretendSwitchBot({ firstGeneration = false } = {}): PretendMaker {
   let time = 1_800_000_000_000;
   const now = () => time;
   const frames = ["0A1B2C3D4E5F", "0A1B2C6A7B8C"] as const;
@@ -16,6 +16,7 @@ function pretendSwitchBot(): PretendMaker {
       deviceId,
       name: `Frame ${index + 1}`,
       imageUrl: `https://images.example/before-${index}.jpg?sig=0`,
+      firstGeneration,
     })),
     now,
   );
@@ -36,6 +37,7 @@ function pretendSwitchBot(): PretendMaker {
       time += ms;
     },
     setOnline: (id, online) => fake.setOnline(id, online),
+    silentAboutOnline: firstGeneration,
     report: (id, fields) => fake.learn(id, { listed: { ...fields }, reported: { ...fields } }),
     arrived: () => fake.uploads.map(({ deviceId, image, extra }) => ({ deviceId, image, extra })),
     commands: {
@@ -71,7 +73,12 @@ function pretendTvs(backend: Backend = pretendTv): PretendMaker {
 }
 
 describe("the SwitchBot adapter", () => {
-  for (const { name, run } of backendChecks(pretendSwitchBot)) it(name, run);
+  for (const { name, run } of backendChecks(() => pretendSwitchBot())) it(name, run);
+});
+
+describe("the SwitchBot adapter with first-generation frames, as SwitchBot documents them", () => {
+  const maker = () => pretendSwitchBot({ firstGeneration: true });
+  for (const { name, run } of backendChecks(maker)) it(name, run);
 });
 
 it("S5: takes the ids of other devices out of SwitchBot's answers", async () => {
