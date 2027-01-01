@@ -2,7 +2,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { messagePage } from "../pages.ts";
 import type { Relay, SetupLink } from "../relay.ts";
-import { type SetupWords, sealScript, setUp } from "../setup.ts";
+import { type SetupWords, sealScript, setUp, setupSecret } from "../setup.ts";
 import { createHttpServer } from "./http.ts";
 import { GoneError } from "./share.ts";
 
@@ -65,7 +65,7 @@ export function createSetupPage(relay: Relay, words: SetupWords): SetupPage {
       return messagePage("Not allowed", "This form can only be sent from its own page.", 403);
     }
     if (pathname === "/seal.js" && request.method === "GET") return sealScript();
-    const secret = /^\/setup\/([\w-]{43})$/.exec(pathname)?.[1];
+    const secret = setupSecret(pathname);
     if (!secret || !["GET", "HEAD", "POST"].includes(request.method)) {
       return messagePage("Not found", "There is nothing at this address.", 404);
     }

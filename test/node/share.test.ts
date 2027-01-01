@@ -145,6 +145,42 @@ it.skipIf(process.platform === "win32")(
   },
 );
 
+it("waits only for what is left of the time after a hand-over", async () => {
+  const folder = tempFolder();
+  await mkdir(folder);
+  let taken = false;
+  const waits: number[] = [];
+  const start = (answers: boolean) => (): OwnRelay => {
+    if (taken) throw new FolderInUseError();
+    taken = true;
+    return {
+      call: async (_, input) => {
+        waits.push((input as { max_seconds: number }).max_seconds);
+        return answers ? {} : new Promise(() => {});
+      },
+      broken: new Promise(() => {}),
+      close: async () => {
+        taken = false;
+      },
+    };
+  };
+  const first = takePart(folder, start(false));
+  const second = takePart(folder, start(true));
+  const startedAt = performance.now();
+  const waited = second.call("wait_for_task", { task_id: "task_a", max_seconds: 0.5 });
+  const long = second.call("wait_for_task", { task_id: "task_a", max_seconds: 50 });
+  await expect.poll(() => waits.length).toBe(2);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  await first.close();
+  await Promise.all([waited, long]);
+  const passed = (performance.now() - startedAt) / 1000;
+  const [short = -1, rest = -1] = waits.slice(2).sort((a, b) => a - b);
+  expect(short).toBe(0);
+  expect(rest).toBeLessThanOrEqual(49.4);
+  expect(rest).toBeGreaterThanOrEqual(50 - passed);
+  await second.close();
+});
+
 it("never repeats a command that may have been done", async () => {
   const folder = tempFolder();
   await mkdir(folder);

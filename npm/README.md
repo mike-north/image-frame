@@ -8,7 +8,7 @@ frames, and gives those apps one safe way to send a picture. It works with Switc
 Your AI app starts it with this command, always with an exact version:
 
 ```sh
-npx -y image-frame@<version>
+npx -y --fetch-retries=0 image-frame@<version>
 ```
 
 [How to set it up](https://github.com/mike-north/image-frame#on-your-own-computer) has the steps for Claude

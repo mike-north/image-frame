@@ -21,7 +21,7 @@ import {
 } from "./pages.ts";
 import { sha256Hex } from "./picture.ts";
 import type { Relay } from "./relay.ts";
-import { sealScript, setUp } from "./setup.ts";
+import { sealScript, setUp, setupSecret } from "./setup.ts";
 
 const MINUTE = 60_000;
 /** The library takes an explicit `undefined` as "never", which its types don't say. */
@@ -236,7 +236,7 @@ async function handlePages(request: Request, front: FrontWithOAuth): Promise<Res
   if (pathname === "/authorize") return authorize(request, front);
   if (pathname === "/owner") return owner(request, front);
   if (pathname === "/seal.js") return sealScript();
-  const secret = /^\/setup\/([\w-]{43})$/.exec(pathname)?.[1];
+  const secret = setupSecret(pathname);
   if (secret) return setUp(request, front.relay, secret);
   return messagePage("Not found", "There is nothing at this address.", 404);
 }

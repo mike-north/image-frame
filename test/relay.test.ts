@@ -750,6 +750,9 @@ describe("the setup link", () => {
     });
     expect((await SELF.fetch(`${ORIGIN}${path}`)).status).toBe(410);
     expect((await SELF.fetch(`${ORIGIN}/setup/${"a".repeat(43)}`)).status).toBe(410);
+    // Broken over two lines by a terminal, and copied from there.
+    const broken = `${ORIGIN}/setup/${"a".repeat(30)}\n  ${"a".repeat(13)}`;
+    expect((await SELF.fetch(broken)).status).toBe(410);
   });
 });
 

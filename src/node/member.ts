@@ -108,6 +108,7 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
       // With an id of its own, a picture that has to be handed over twice is still sent once.
       const input =
         name === "send_picture" ? { request_id: randomUUID(), ...(given as object) } : given;
+      const startedAt = performance.now();
       for (let tries = 1; ; tries++) {
         let found: Awaited<typeof part>;
         const current = part;
@@ -119,7 +120,7 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
           throw error;
         }
         try {
-          return await found.call(name, input);
+          return await found.call(name, restOf(name, input, startedAt));
         } catch (error) {
           if (!(error instanceof GoneError)) throw error;
           if (name === "send_command" || tries >= 3) {
@@ -141,6 +142,14 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
       await found?.close();
     },
   };
+}
+
+/** Finding a relay, or the next one, counts as waiting too, because apps give up on a long call. */
+function restOf(name: string, input: unknown, startedAt: number): unknown {
+  if (name !== "wait_for_task") return input;
+  const { max_seconds } = input as { max_seconds: number };
+  const waited = (performance.now() - startedAt) / 1000;
+  return { ...(input as object), max_seconds: Math.max(0, max_seconds - waited) };
 }
 
 /** Says what kind of thing is wrong, without the path, which has the owner's name in it. */
