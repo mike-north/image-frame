@@ -113,8 +113,10 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
         let found: Awaited<typeof part>;
         const current = part;
         try {
-          found = await current;
+          found = await (name === "wait_for_task" ? inTime(current, input, startedAt) : current);
         } catch (error) {
+          // The search goes on.
+          if (error instanceof LateError) throw error;
           // For the next call. Only the first one to notice starts it.
           if (part === current) look();
           throw error;
@@ -142,6 +144,28 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
       await found?.close();
     },
   };
+}
+
+/** The relay that an app waits with went away, and the next one isn't found yet. */
+class LateError extends RelayError {
+  constructor() {
+    super(
+      "internal",
+      "The AI app that ran the relay was closed, and no other has taken over yet.",
+      "The task is kept. Ask about it again in a moment.",
+    );
+  }
+}
+
+/** Ends the search for a relay when the time of a wait is over. A short wait still gets time to find one. */
+async function inTime<T>(part: Promise<T>, input: unknown, startedAt: number): Promise<T> {
+  const { max_seconds } = input as { max_seconds: number };
+  const end = startedAt + Math.max(max_seconds * 1000, LOOK_MS);
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new LateError()), end - performance.now());
+  });
+  return Promise.race([part, late]).finally(() => clearTimeout(timer));
 }
 
 /** Finding a relay, or the next one, counts as waiting too, because apps give up on a long call. */

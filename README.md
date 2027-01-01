@@ -73,7 +73,7 @@ For those, use Cloudflare or Docker.
      "mcpServers": {
        "image-frame": {
          "command": "npx",
-         "args": ["-y", "--fetch-retries=0", "image-frame@0.4.0"]
+         "args": ["-y", "image-frame@0.4.0"]
        }
      }
    }
@@ -82,18 +82,12 @@ For those, use Cloudflare or Docker.
    **Claude Code:** run this in a terminal.
 
    ```sh
-   claude mcp add --scope user --transport stdio image-frame -- npx -y --fetch-retries=0 image-frame@0.4.0
+   claude mcp add --scope user --transport stdio image-frame -- npx -y image-frame@0.4.0
    ```
 
-   **Other apps** that can start an MCP server need the same command:
-   `npx -y --fetch-retries=0 image-frame@0.4.0`.
-   On Windows, Gemini CLI starts it only with `cmd /c` in front: `cmd /c npx -y --fetch-retries=0 image-frame@0.4.0`.
+   **Other apps** that can start an MCP server need the same command: `npx -y image-frame@0.4.0`.
 3. Ask the app to list your frames. It gives you a link that works once. Open it in a browser on the same
-   computer, and paste the two values from the SwitchBot app. Keep your AI apps open until the page says
-   that your frames are connected, because the link closes with them.
-
-If the relay doesn't appear in your app, restart the app. `--fetch-retries=0` lets it start without
-internet, once npx has fetched it. Without that, npx keeps trying for longer than most apps wait.
+   computer, and paste the two values from the SwitchBot app.
 
 Always give the exact version, as above. Without it, npx may run a newer version that you didn't choose, or
 an old one that it still has.
@@ -121,8 +115,7 @@ the credentials.
 | `DEMO_FRAMES` | `true` uses made-up frames, and keeps them apart from your real ones. The token is `fake-token` and the secret `fake-secret` |
 | `VERSION_CHECK` | `off` never looks up versions. See below |
 
-They are environment variables. In Claude Desktop's file, they go in `"env": { }` beside `"args"`. For
-Claude Code, put them before `--transport`, such as `--env DEMO_FRAMES=true --transport stdio`.
+They are environment variables. In Claude Desktop's file, they go in `"env": { }` beside `"args"`.
 
 ### Upgrade on your own computer
 

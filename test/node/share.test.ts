@@ -182,6 +182,46 @@ it("waits only for what is left of the time after a hand-over", async () => {
   await second.close();
 });
 
+it("doesn't look for the next relay for longer than it was asked to wait", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const folder = tempFolder();
+  let free = true;
+  let calls = 0;
+  const member = takePart(folder, () => {
+    if (!free) throw new FolderInUseError();
+    return {
+      // The relay goes away 45 seconds into the wait, and somebody else holds its folder.
+      call: async () => {
+        if (calls++ > 0) return { state: "waiting" };
+        await new Promise((resolve) => setTimeout(resolve, 45_000));
+        free = false;
+        throw new GoneError();
+      },
+      checkup: nothing,
+      broken: new Promise(() => {}),
+      close: async () => {},
+    };
+  });
+  const startedAt = performance.now();
+  const waited = member
+    .call("wait_for_task", { task_id: "task_a", max_seconds: 50 })
+    .catch((error: unknown) => error);
+  await vi.advanceTimersByTimeAsync(50_500);
+  expect(await waited).toMatchObject({
+    code: "internal",
+    nextStep: expect.stringContaining("again in a moment"),
+  });
+  expect(performance.now() - startedAt).toBeLessThan(51_000);
+  // The search went on.
+  free = true;
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(await member.call("wait_for_task", { task_id: "task_a", max_seconds: 0 })).toEqual({
+    state: "waiting",
+  });
+  await member.close();
+});
+
 it("never repeats a command that may have been done", async () => {
   const folder = tempFolder();
   await mkdir(folder);
