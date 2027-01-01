@@ -148,6 +148,8 @@ type FrameRow = {
   /** JSON: what the maker's list and status say beyond the fields above. */
   listed_extra: string | null;
   status_extra: string | null;
+  /** 1 if the maker stopped saying which picture is showing. */
+  silent: number | null;
 };
 
 type TaskRow = {
@@ -242,8 +244,6 @@ export class FrameQueue {
   readonly #observing = new Map<string, Promise<DeviceStatus>>();
   readonly #lastLook = new Map<string, { at: number; status: DeviceStatus }>();
   readonly #waiters = new Map<string, Set<() => void>>();
-  /** Frames whose maker stopped saying which picture is showing. */
-  readonly #silent = new Set<string>();
   /** Tasks whose picture was sent so long before a start that a change no longer proves anything. */
   readonly #interrupted = new Set<string>();
 
@@ -625,13 +625,12 @@ export class FrameQueue {
     }
     if (status.image_key === null) {
       // The maker doesn't say. That is no change, but one may be under way, so the frame rests once.
-      if (row.image_key !== null && !this.#silent.has(frame.frame_id)) {
-        this.#silent.add(frame.frame_id);
-        this.#setFrame(frame.frame_id, { rested_from: now });
+      if (row.image_key !== null && !row.silent) {
+        this.#setFrame(frame.frame_id, { silent: 1, rested_from: now });
       }
       return status;
     }
-    this.#silent.delete(frame.frame_id);
+    if (row.silent) this.#setFrame(frame.frame_id, { silent: 0 });
     if (status.image_key === row.image_key) return status;
 
     const late = this.#lastSent(frame.frame_id);
@@ -820,10 +819,10 @@ export class FrameQueue {
 
   #noteShowing(frame: FrameRow, task: TaskRow, status: DeviceStatus, message: string): void {
     const now = this.#options.clock.now();
-    this.#silent.delete(frame.frame_id);
     this.#finishTask(task, "probably_showing", message);
     this.#setFrame(frame.frame_id, {
       image_key: status.image_key,
+      silent: 0,
       rested_from: now,
       changed_at: now,
       changed_by: "relay",

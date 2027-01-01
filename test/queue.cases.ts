@@ -322,8 +322,12 @@ export function queueCases(withSql: WithSql): void {
     test("S6: makes the frame rest once, because a change may be under way", async (t) => {
       silent(t, true);
       t.send("A");
-      await t.pass(5 * MINUTE);
+      await t.pass(3 * MINUTE);
+      // A relay on Cloudflare stops whenever it has nothing to do.
+      t.restart();
+      await t.pass(2 * MINUTE);
       expect(t.sent()).toEqual([]);
+      t.restart();
       await t.pass(2 * MINUTE);
       expect(t.sent()).toEqual(["A"]);
     });
