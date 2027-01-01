@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { Checkup } from "../checkup.ts";
 import { RelayError } from "../errors.ts";
 import type { CallTool } from "../mcp.ts";
 import { FolderInUseError } from "./database.ts";
@@ -18,6 +19,7 @@ const WORKED_MS = 5 * 60_000;
 /** A relay that runs in this process, for everyone who uses the folder. */
 export interface OwnRelay {
   call: CallTool;
+  checkup(): Checkup;
   /** Resolves when it has to be started again. */
   broken: Promise<void>;
   close(): Promise<void>;
@@ -65,7 +67,7 @@ export function takePart(folder: string, start: () => OwnRelay): Member {
   const lead = async () => {
     const startedAt = performance.now();
     const own = start();
-    const sharing = await share(folder, own.call).catch((error: unknown) => {
+    const sharing = await share(folder, own.call, own.checkup).catch((error: unknown) => {
       console.warn("Other AI apps can't use the relay while this one runs.", String(error));
       return null;
     });

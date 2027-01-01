@@ -49,7 +49,13 @@ const trouble = (
   frame: string | null = null,
   last = ms,
 ): Trouble => ({ reason, since: NOW - ms, last_at: NOW - last, frame });
-const ended = { message: "WHY.", error_code: null, sent_at: null, finished_at: before(HOUR) };
+const ended = {
+  message: "WHY.",
+  error_code: null,
+  sends_at: null,
+  sent_at: null,
+  finished_at: before(HOUR),
+};
 
 const check = (change: Partial<Checkup>, place = WEB) => findings({ ...FINE, ...change }, place);
 const frame = (change: Partial<typeof HALL>, rest: Partial<Checkup> = {}) =>
@@ -59,6 +65,19 @@ const maker = (change: Partial<typeof MAKER>) => check({ makers: [{ ...MAKER, ..
 const first = ([top]: ReturnType<typeof findings>) => `${top?.kind}: ${top?.title}. ${top?.text}`;
 
 describe("the check-up", () => {
+  it("promises nothing that only a running relay can do", () => {
+    const asleep = (state: "waiting" | "sending", sends_at: string | null) =>
+      first(
+        check(
+          { frames: [{ ...HALL, task: { ...ended, state, sends_at, finished_at: null } }] },
+          { ...WEB, sleeps: true },
+        ),
+      );
+    expect(asleep("waiting", before(MINUTE))).toMatch(/It is sent once an AI app starts the relay/);
+    expect(asleep("waiting", before(-MINUTE))).toMatch(/WHY\.$/);
+    expect(asleep("sending", null)).toMatch(/was under way\. The relay stopped before it knew/);
+  });
+
   it("finds nothing to do when all is well", () => {
     const found = check({});
     expect(found.map(({ kind }) => kind)).toEqual(["works", "works", "works", "works"]);
