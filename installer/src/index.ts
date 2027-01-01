@@ -160,7 +160,7 @@ async function installFor(
   const gaveBack = await revoke(env.CLIENT_ID, token);
   if (!gaveBack) console.warn("Access was not given back.");
   if (installed) {
-    send('<p class="progress" role="status">Installed. Waiting until its address works…</p>');
+    send('<p class="progress">Installed. Waiting until its address works…</p>');
     const healthy = installed.reachable && (await untilHealthy(installed, latest(env).version));
     // Right after a change of passphrase, the relay may still ask for the old one.
     result = done(installed, healthy && !newPassphrase);
@@ -203,7 +203,7 @@ const early = (passphrase: string) =>
 
 /** The page promises to give the access back, so it says so when Cloudflare didn't confirm that. */
 const KEPT_ACCESS =
-  '<p class="problem"><strong>One thing to do yourself:</strong> this page couldn\'t give its access to your Cloudflare account back. <a href="https://developers.cloudflare.com/fundamentals/oauth/authorizing-an-application/" target="_blank" rel="noopener">Remove it in your Cloudflare profile</a>.</p>';
+  '<p class="problem"><strong>One thing to do yourself:</strong> this page couldn\'t give its access to your Cloudflare account back. <a href="https://developers.cloudflare.com/fundamentals/oauth/authorizing-an-application/" target="_blank" rel="noopener">Remove it in your Cloudflare profile (opens in a new tab)</a>.</p>';
 
 /** Only the exact release this page was published for, whatever happens to the repository later. */
 async function relayCode(env: Env): Promise<string> {
@@ -249,16 +249,17 @@ ${
 <p class="small"><strong>Already have a relay?</strong> The same button upgrades it. Your frames, apps and passphrase stay as they are.</p>`
     : '<p class="problem"><strong>Not open yet.</strong> Come back soon.</p>'
 }
-<ol>
+<ol role="list">
   <li>Sign in with Cloudflare, or make a <a href="https://dash.cloudflare.com/sign-up">free account</a> first.</li>
   <li>Choose your account and allow the install.</li>
   <li>Connect your frames on your own relay.</li>
 </ol>
 <h2>What this page may do</h2>
 <p>For the install, Cloudflare lets this page change the Workers and the storage in your account. It uses that only to install the relay, then gives the access back. It keeps nothing, and it never sees the keys to your frames.</p>
-<p class="small">${
+${ready ? `<p class="small">Version ${escapeHtml(latest(env).version)} works with ${escapeHtml(env.MAKERS)}.</p>` : ""}
+<p class="small links">${
       ready
-        ? `Version ${escapeHtml(latest(env).version)} works with ${escapeHtml(env.MAKERS)}. <a href="https://github.com/mike-north/image-frame/releases/tag/${escapeHtml(env.RELEASE_TAG)}">What's new</a> · `
+        ? `<a href="https://github.com/mike-north/image-frame/releases/tag/${escapeHtml(env.RELEASE_TAG)}">What's new</a>`
         : ""
     }<a href="https://github.com/mike-north/image-frame">Read the code</a></p>`,
     {},
@@ -269,27 +270,30 @@ ${
 const FINISHED =
   "<style>.progress, .early, h1:not(.result), .drawing .blank { display: none; }</style>";
 
+/** Ends the log with how it went. The rest isn't read out by itself. */
+const ending = (title: string) => `${FINISHED}<h1 class="result">${title}</h1></div>`;
+
 /** The rest happens on the relay itself: the credentials for the frames are typed there, never here. */
 function done({ origin, passphrase, reachable }: Installed, healthy: boolean): string {
   const address = escapeHtml(origin);
   if (passphrase && !reachable) {
-    return `${FINISHED}<h1 class="result">One step is left</h1>
+    return `${ending("One step is left")}
 <p>Your relay is installed, but Cloudflare didn't turn on its address. Wait a minute, then try that step again. You get a new passphrase with it.</p>
 <p><a class="button" href="/start?passphrase=new">Finish the install</a></p>`;
   }
   return passphrase
-    ? `${FINISHED}<h1 class="result">Your relay is ready</h1>
+    ? `${ending("Your relay is ready")}
 <form method="post" action="${address}/owner" target="_blank">
   <input type="hidden" name="passphrase" value="${escapeHtml(passphrase)}">
-  <button name="action" value="save">Open my relay</button>
+  <button name="action" value="save" aria-describedby="new-tab">Open my relay</button>
 </form>
-<p>There you save your passphrase and connect your frames.${healthy ? "" : " <strong>It is still starting</strong>, so wait a minute first. If it shows an error, press the button again a little later."}</p>
+<p id="new-tab">It opens in a new tab. There you save your passphrase and connect your frames.${healthy ? "" : " <strong>It is still starting</strong>, so wait a minute first. If it shows an error, press the button again a little later."}</p>
 <p>Keep this page open until then. Your passphrase isn't shown here again:</p>
 <p class="copy"><code>${escapeHtml(passphrase)}</code></p>
 <h2>Then add your AI app</h2>
 <p>Add this address as a custom connector, and sign in with the passphrase:</p>
 <p class="copy"><code>${address}/mcp</code></p>`
-    : `${FINISHED}<h1 class="result">Your relay is up to date</h1>
+    : `${ending("Your relay is up to date")}
 <p>Your relay at <code>${address}</code> ${healthy || !reachable ? "now has the newest version" : "is getting the newest version, which can take a few minutes"}. Your frames, apps and passphrase stay as they were.</p>
 ${reachable ? "" : "<p>That address is turned off in your Cloudflare account, and this page left it off.</p>\n"}<p class="small"><strong>Never got a passphrase, or lost it?</strong> <a href="/start?passphrase=new">Get a new one</a>. This also turns the relay's address on. Your frames and apps stay connected.</p>`;
 }
@@ -297,8 +301,11 @@ ${reachable ? "" : "<p>That address is turned off in your Cloudflare account, an
 const progressPage = () =>
   page(
     "Setting up your relay",
-    '<p class="progress" role="status">Installing. This can take half a minute, so keep this page open…</p>',
+    // Screen readers say what is added to a log. It stays open until `ending` has closed it.
+    '<div role="log"><p class="progress">Installing. This can take half a minute, so keep this page open…</p>',
     {
+      // The title was sent before the end is known, so it has to fit both.
+      tabTitle: "Image Frame Relay install",
       headers: {
         "Set-Cookie": cookie("", 0),
         // The page is sent before the relay's address is known.
@@ -310,8 +317,8 @@ const progressPage = () =>
   );
 
 const problem = (message: string) =>
-  `${FINISHED}<style>.wall svg { transform: rotate(-7deg) scale(.92); }</style>
-<h1 class="result">That didn't work</h1><p>${escapeHtml(message)}</p><p><a class="button" href="/">Start again</a></p>`;
+  `<style>.wall svg { transform: rotate(-7deg) scale(.92); }</style>
+${ending("That didn't work")}<p>${escapeHtml(message)}</p><p><a class="button" href="/">Start again</a></p>`;
 
 const problemPage = (message: string, status: number) =>
   page(
