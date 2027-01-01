@@ -210,6 +210,7 @@ class World {
   #running: Running | null = null;
   /** Raised by each start, so that no answer reaches a relay that was stopped. */
   #life = 0;
+  #setBackTo = Number.POSITIVE_INFINITY;
   #limitedUntil = 0;
   #asleepUntil = 0;
   /** Whether the maker has answered since the clock was last set back. */
@@ -428,7 +429,8 @@ class World {
           () => {
             this.#mustTake(frame);
             this.#change(frame, `command ${this.#order}`);
-            Object.assign(command, { at: this.#now, wall: this.wall() });
+            // After a restart the relay knows only when it sent the command.
+            if (life === this.#life) Object.assign(command, { at: this.#now, wall: this.wall() });
             return {};
           },
           () => {
@@ -540,7 +542,11 @@ class World {
 
   /** Too soon both by the time that passed and by the relay's clock, which is all that it can know. */
   #tooSoon(since: { at: number; wall: number }, ms: number): boolean {
-    return this.#now - since.at < ms && this.wall() - since.wall < ms;
+    const wall = this.wall();
+    // A time that lies ahead is read as when the clock was last set back. If that was only for a
+    // moment and by even more, this is too early, and the relay can't tell.
+    const from = since.wall > wall ? Math.min(since.wall, this.#setBackTo) : since.wall;
+    return this.#now - since.at < ms && wall - from < ms;
   }
 
   #checkLimit(): void {
@@ -715,8 +721,11 @@ class World {
     this.#note(`the clock changes by ${change / SECOND} s`);
     this.#clock += change;
     // What the relay learned by a clock that was behind looks old now, and it can't know better.
-    if (change < 0) this.#learned = false;
-    else if (this.#learned) this.#forgivenUntil = this.#now;
+    if (change < 0) {
+      this.#learned = false;
+      this.#setBackTo = this.wall();
+    }
+    if (change > 0 && this.#learned) this.#forgivenUntil = this.#now;
     this.#setBack += Math.max(0, -change);
     for (const frame of this.#frames) frame.dueSince = null;
     this.#setAlarm();

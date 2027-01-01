@@ -479,11 +479,9 @@ export class FrameQueue {
       const sentAt = this.#clock.now();
       this.#setFrame(frameId, { rested_from: sentAt });
       this.#lastLook.delete(frameId);
+      let answer: MakerFields;
       try {
-        const answer = await this.#connection(row).command(row.device_id, command, parameter);
-        // The answer may have taken a while, and the frame may have done it just before.
-        this.#setFrame(frameId, { rested_from: this.#clock.now() });
-        return answer;
+        answer = await this.#connection(row).command(row.device_id, command, parameter);
       } catch (error) {
         const nothingDone = !(error instanceof BackendError) || error.failure !== "unknown";
         // A look in the meantime may have shown a change, and then the frame rests from that.
@@ -496,6 +494,9 @@ export class FrameQueue {
         }
         throw error;
       }
+      // The answer may have taken a while, and the frame may have done it just before.
+      this.#setFrame(frameId, { rested_from: this.#clock.now() });
+      return answer;
     } catch (error) {
       if (error instanceof RelayError) throw error;
       const unsure = error instanceof BackendError && error.failure === "unknown";
