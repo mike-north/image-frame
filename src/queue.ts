@@ -232,6 +232,9 @@ export interface QueueOptions {
   whileWaiting?: string | undefined;
 }
 
+const OFFLINE = "The frame is offline.";
+const AGAIN = "It will be tried again.";
+
 /** "a minute" or "5 minutes", rounded up. */
 const inMinutes = (ms: number): string => {
   const minutes = Math.ceil(ms / MINUTE);
@@ -804,7 +807,7 @@ export class FrameQueue {
     // The look may have shown a change made elsewhere, and then the frame rests first.
     const { rested_from, image_key } = this.#known(frame.frame_id);
     if ((rested_from ?? now) + this.#options.traits(frame.backend).restMs > now) return;
-    if (status.online === false) return this.#retryLater(task, "The frame is offline.", "offline");
+    if (status.online === false) return this.#retryLater(task, OFFLINE, "offline");
     // An earlier try may have been under way while the computer slept. This one is new.
     this.#interrupted.delete(task.task_id);
     this.#setTask(task.task_id, {
@@ -1075,7 +1078,7 @@ export class FrameQueue {
         now + Math.min(Math.max(RETRY_MS, Math.round((now - since) / 2)), MAX_RETRY_MS),
         since + GIVE_UP_MS,
       ),
-      message: `${reason} It will be tried again.`,
+      message: `${reason} ${AGAIN}`,
     });
   }
 
@@ -1360,12 +1363,42 @@ export class FrameQueue {
     }
     const { whileWaiting } = this.#options;
     const withNote = (message: string) => (whileWaiting ? `${message} ${whileWaiting}` : message);
+    const limit =
+      callsFrom === at && calls
+        ? `The relay has reached its daily limit of ${calls.limit} calls to ${calls.maker}.`
+        : null;
+    if (row.message ? row.message === `${OFFLINE} ${AGAIN}` : frame.online === 0) {
+      return { ...task, message: withNote(this.#whileOffline(row, frame, at, limit)) };
+    }
     if (row.message) return { ...task, message: withNote(row.message) };
-    if (callsFrom === at && calls) {
-      task.message = `The relay has reached its daily limit of ${calls.limit} calls to ${calls.maker}. The picture waits, and is sent as soon as there are calls again.`;
+    if (limit) {
+      task.message = `${limit} The picture waits, and is sent as soon as there are calls again.`;
     } else if (at > now) {
       task.message = `Waiting for the frame to rest. It will be sent in about ${inMinutes(at - now)}.`;
     } else task.message = "It is next to be sent, within seconds.";
     return { ...task, message: withNote(task.message) };
+  }
+
+  /** What to say of a picture that waits for an offline frame. The relay next tries `at`. */
+  #whileOffline(row: TaskRow, frame: FrameRow, at: number, limit: string | null): string {
+    const now = this.#clock.now();
+    // The hour of tries starts with the first one.
+    const since = row.failing_since === null ? at : this.#clock.since(row.failing_since);
+    const until = Math.min(since + GIVE_UP_MS, row.send_before ?? Number.POSITIVE_INFINITY);
+    const seen =
+      frame.online !== 0
+        ? "The frame was offline at the last try."
+        : frame.offline_since === null
+          ? "The frame was offline when the relay last looked."
+          : `The frame was offline when the relay last looked, and has been since ${iso(frame.offline_since)} or earlier.`;
+    const next = limit
+      ? `${limit} It tries as soon as there are calls again`
+      : at > now
+        ? `The relay tries in about ${inMinutes(at - now)}`
+        : "The relay tries now";
+    const advice = this.#options.traits(frame.backend).offlineIsNormal
+      ? "This is normal for a frame that is switched off or in use. Switch it on and let it show art."
+      : "Charge the frame, or check its Wi-Fi.";
+    return `${seen} ${next}, and if the frame is still offline, again and again until about ${iso(until)}. If it isn't back by then, the picture isn't sent. ${advice}`;
   }
 }

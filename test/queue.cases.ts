@@ -23,7 +23,12 @@ type Context = Awaited<ReturnType<typeof create>>;
 
 async function create(
   sql: Sql,
-  options: { rested?: boolean; callsPerDay?: number; firstGeneration?: boolean },
+  options: {
+    rested?: boolean;
+    callsPerDay?: number;
+    firstGeneration?: boolean;
+    offlineIsNormal?: boolean;
+  },
 ) {
   setUpTables(sql);
   const clock = { time: 1_800_000_000_000, now: () => clock.time };
@@ -71,7 +76,7 @@ async function create(
       clock,
       connection: () => connection,
       offers: () => true,
-      traits: () => backend.traits,
+      traits: () => ({ ...backend.traits, offlineIsNormal: options.offlineIsNormal ?? false }),
       wake: () => {
         wakes++;
       },
@@ -727,6 +732,99 @@ export function queueCases(withSql: WithSql): void {
       await t.pass(15 * MINUTE);
       expect(t.state(id)).toBe("failed");
       expect(t.sent()).toEqual([]);
+    });
+
+    describe("to a frame that was offline at the last look", () => {
+      const at = (time: number) => new Date(time).toISOString();
+      const goOffline = async (t: Context) => {
+        t.clock.time += HOUR;
+        t.fake.setOnline("device-one", false);
+        await t.queue.refresh(["one"]);
+        return t.clock.time;
+      };
+
+      test("says so at once, and still sends the picture when it is back", async (t) => {
+        const since = await goOffline(t);
+        t.clock.time += 3 * HOUR;
+        const id = t.send("A");
+        const { state, message, sends_at } = t.queue.task(id);
+        expect({ state, sends_at }).toEqual({ state: "waiting", sends_at: at(t.clock.time) });
+        expect(message).toBe(
+          `The frame was offline when the relay last looked, and has been since ${at(since)} or earlier. The relay tries now, and if the frame is still offline, again and again until about ${at(t.clock.time + HOUR)}. If it isn't back by then, the picture isn't sent. Charge the frame, or check its Wi-Fi.`,
+        );
+        t.fake.setOnline("device-one", true);
+        await t.pass(2 * MINUTE);
+        expect(t.state(id)).toBe("probably_showing");
+      });
+
+      test("keeps to the hour that it named", async (t) => {
+        await goOffline(t);
+        const until = t.clock.time + HOUR;
+        const id = t.send("A");
+        await t.pass(20 * MINUTE);
+        expect(t.queue.task(id).message).toMatch(/^The frame was offline when .* tries in about /);
+        expect(t.queue.task(id).message).toContain(`until about ${at(until)}.`);
+        await t.pass(until - t.clock.time - 1);
+        expect(t.state(id)).toBe("waiting");
+        await t.pass(1);
+        expect(t.queue.task(id)).toMatchObject({ state: "failed", error_code: "offline" });
+      });
+
+      test("counts the hour from the first try when the frame rests", async (t) => {
+        t.send("A");
+        await t.pass(2 * MINUTE);
+        await goOffline(t);
+        t.fake.setOnline("device-one", true);
+        t.fake.changeElsewhere("device-one", "https://images.example/other.jpg");
+        t.clock.time += HOUR;
+        await t.queue.refresh(["one"]);
+        t.fake.setOnline("device-one", false);
+        await t.queue.currentPicture("one").catch(() => {});
+        const { message, sends_at } = t.queue.task(t.send("B"));
+        expect(message).toMatch(/The relay tries in about \d+ minutes/);
+        expect(message).toContain(`until about ${at(Date.parse(sends_at ?? "") + HOUR)}.`);
+      });
+
+      test("names an earlier send_before", async (t) => {
+        await goOffline(t);
+        const send_before = t.clock.time + 10 * MINUTE;
+        const { message } = t.queue.task(t.send("A", { send_before }));
+        expect(message).toContain(`until about ${at(send_before)}.`);
+      });
+
+      test(
+        "says when the day's calls are used up too",
+        async (t) => {
+          await goOffline(t);
+          for (let count = 0; count < 20; count++) {
+            t.send("earlier");
+            await t.pass(MINUTE);
+          }
+          const { message } = t.queue.task(t.send("A"));
+          expect(message).toMatch(/^The frame was offline .* daily limit of 20 calls to SwitchBot/);
+          expect(message).not.toMatch(/tries now/);
+        },
+        { callsPerDay: 20 },
+      );
+
+      test(
+        "doesn't ask the owner of a TV to charge it",
+        async (t) => {
+          await goOffline(t);
+          const { message } = t.queue.task(t.send("A"));
+          expect(message).toMatch(/This is normal for a frame that is switched off or in use/);
+          expect(message).not.toMatch(/Charge/);
+        },
+        { offlineIsNormal: true },
+      );
+
+      test("says nothing of it once the frame is back", async (t) => {
+        await goOffline(t);
+        t.fake.setOnline("device-one", true);
+        t.clock.time += HOUR;
+        await t.queue.refresh(["one"]);
+        expect(t.queue.task(t.send("A")).message).not.toMatch(/offline/);
+      });
     });
 
     test(
