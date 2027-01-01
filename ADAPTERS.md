@@ -76,7 +76,8 @@ The numbers that start with S are in [SPEC.md](SPEC.md).
   `suspiciouslyFastMs` is less than `drawMs`, which is at most `confirmMs`, which is less than 30 minutes, the
   longest that a change still counts as ours. Sending twice, with the looks in between, takes at most the 15
   calls that the relay keeps back for each frame. A frame that wakes too seldom for this doesn't fit yet, so
-  teach `src/queue.ts` first.
+  teach `src/queue.ts` first. Only `offlineIsNormal` is not a number. It is true for a device that people
+  switch off or use for other things, as a TV, so that apps don't warn its owner.
 
 A maker that has no daily limit still gets one in `callsPerDay`, and a frame that needs no rest still gets a
 short one in `restMs`. On Cloudflare, keep `maxFileBytes` under 1.4 MB, because its database holds at most

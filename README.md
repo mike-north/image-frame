@@ -386,6 +386,9 @@ automation hall_frame:
 If you already have a `rest:` block, add the part from `- resource` on to that one. Where `online` is `null`,
 only the battery can lead to a reminder.
 
+A program of your own can also use three fields that REST adds to a frame: `offline_since`,
+`checks_failing_since` (the relay can't get its state from the maker) and `offline_is_normal` (true for a TV).
+
 Don't ask much more often than every 6 hours. Each time may cost a call to the maker for each frame, and a
 program that asks every 30 seconds can use up the day's calls for checking frames.
 
