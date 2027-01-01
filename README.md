@@ -166,6 +166,15 @@ means is up to you.
 - **SwitchBot limits:** at most 750 KB for a picture sent as base64, 6 minutes of rest between
   pictures, and 1,000 of SwitchBot's 10,000 calls a day.
 
+## Frames of several makers
+
+One relay can hold frames of more than one maker. Make a setup link for each maker, and fill in its form.
+They are all in one list. Each maker keeps its own limits. One that doesn't answer can delay
+the others' pictures by a few minutes, but doesn't stop them.
+In REST, a frame's `maker` is the same as `backend` in `limits`. Elsewhere, its `model` tells them apart.
+
+Filling in a maker's form again replaces what the relay has for that maker, and leaves the others alone.
+
 ## Samsung The Frame
 
 > **Not tested on a real TV yet.** It was built from what others found out about these TVs, and tested
