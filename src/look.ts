@@ -31,6 +31,10 @@ export const STYLE = `
   input { display: block; width: 100%; min-height: 3rem; margin-top: .4rem; padding: .6rem .8rem; border: 1px solid var(--soft);
     border-radius: 8px; background: var(--paper); color: inherit; font: inherit; font-weight: 400; }
   input:read-only { background: var(--tint); }
+  fieldset { margin: 1.25rem 0; padding: 0; border: 0; }
+  legend { padding: 0; font-weight: 600; }
+  .choice { display: flex; gap: .7rem; min-height: 2.75rem; margin: 0; padding: .6rem 0; font-weight: 400; }
+  input[type="radio"] { flex: none; width: 1.2rem; min-height: 0; height: 1.2rem; margin: .2rem 0 0; accent-color: var(--go); }
   button, .button { display: inline-block; max-width: 100%; min-height: 3rem; margin: .25rem .5rem .5rem 0; padding: .7rem 1.5rem;
     border: 1px solid var(--go); border-radius: 8px; background: var(--go); color: #fff; font: inherit;
     font-weight: 600; line-height: 1.5; text-decoration: none; cursor: pointer; }
@@ -43,7 +47,8 @@ export const STYLE = `
   .copy { padding: .9rem 1rem; border-radius: 8px; background: var(--tint); }
   .small { color: var(--soft); font-size: .92rem; }
   .problem { padding: .8rem 1rem; border: 1px solid var(--alert); border-radius: 8px; background: var(--tint); }
-  .problem:focus { outline: none; }
+  .done { padding: .8rem 1rem; border: 1px solid transparent; border-radius: 8px; background: var(--tint); }
+  .problem:focus, .done:focus { outline: none; }
   .links a { display: inline-block; margin-right: 1.5rem; padding: .7rem 0; }
   [role="alert"]:empty, [hidden] { display: none; }
   .progress { display: flex; gap: .8rem; }

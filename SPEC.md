@@ -22,6 +22,8 @@ has to keep that key to art. It reaches only devices that display art, and only 
 - **S2.** It sees only devices that display art, whatever else the account holds. If such a device does
   more, as a TV does, the relay still offers only the art.
 - **S3.** Only the owner gets in, or an app or program that the owner let in.
+- **S20.** The owner can withdraw each API key alone. One that is limited to frames and pictures can't send
+  another command, change what is noted about a frame or make a setup link.
 
 ## What it protects
 

@@ -69,6 +69,17 @@ export interface FrameList {
   limits: { backend: string; calls_per_day: number; calls_left: number; rest_minutes: number }[];
 }
 
+/** What an API key may do: everything, or only look at frames and send pictures. */
+export type KeyRights = "everything" | "pictures";
+
+export interface ApiKey {
+  /** Names the key without giving it away. */
+  id: string;
+  name: string;
+  rights: KeyRights;
+  created_at: string;
+}
+
 export interface SetupLink {
   url: string;
   expires_at: string;
@@ -83,6 +94,14 @@ export type SetupForm = Pick<Backend, "id" | "title" | "fields" | "help"> & {
 };
 
 export type SetupResult = { ok: true; frames: number } | { ok: false; message: string };
+
+type KeyRow = { hash: string; name: string; created_at: number; rights: string | null };
+
+/** A key from before there were limits may do everything. Limits that this version doesn't know stay limits. */
+const rightsOf = ({ rights }: KeyRow): KeyRights =>
+  rights === null || rights === "everything" ? "everything" : "pictures";
+
+const idOf = ({ hash }: KeyRow): string => hash.slice(0, 16);
 
 const newSecret = (): string =>
   btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
@@ -269,11 +288,11 @@ export class Relay {
   /** REST requests. Null means that the API key is missing or wrong. */
   async handleApi(request: Request): Promise<Response | null> {
     const key = /^Bearer (.+)$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
-    const known =
-      key &&
-      this.#sql.exec("SELECT 1 FROM api_keys WHERE hash = ?", await sha256Hex(key)).toArray()
-        .length > 0;
-    return known ? handleApi(this, request) : null;
+    if (!key) return null;
+    const known = this.#sql
+      .exec<KeyRow>("SELECT * FROM api_keys WHERE hash = ?", await sha256Hex(key))
+      .toArray()[0];
+    return known ? handleApi(this, request, rightsOf(known)) : null;
   }
 
   // ---- What both MCP and REST offer
@@ -395,7 +414,10 @@ export class Relay {
       console.error("The relay's own key could not be read.", String(error));
       return {
         ok: false,
-        message: "The relay can't get at its own key, so it can't open this. Try again.",
+        message:
+          error instanceof BackendError
+            ? error.message
+            : "The relay can't get at its own key, so it can't open this. Try again.",
       };
     }
     try {
@@ -448,20 +470,49 @@ export class Relay {
   // ---- API keys and limits on tries
 
   /** Shown once. Only its fingerprint is kept. */
-  async createApiKey(name: string): Promise<string> {
+  async createApiKey(name: string, rights: KeyRights): Promise<string> {
     const key = `ifr_${newSecret()}`;
     this.#sql.exec(
-      "INSERT INTO api_keys (hash, name, created_at) VALUES (?, ?, ?)",
+      "INSERT INTO api_keys (hash, name, rights, created_at) VALUES (?, ?, ?, ?)",
       await sha256Hex(key),
       name,
+      rights,
       this.#clock.now(),
     );
     this.mustBeStored();
     return key;
   }
 
+  /** The newest first. */
+  apiKeys(): ApiKey[] {
+    return this.#sql
+      .exec<KeyRow>("SELECT * FROM api_keys ORDER BY created_at DESC, hash")
+      .toArray()
+      .map((row) => ({
+        id: idOf(row),
+        name: row.name,
+        rights: rightsOf(row),
+        created_at: new Date(row.created_at).toISOString(),
+      }));
+  }
+
+  /** Gives the name of the key that lost its access, or null if there is no such key. */
+  deleteApiKey(id: string): string | null {
+    const row = this.#sql
+      .exec<KeyRow>("SELECT * FROM api_keys")
+      .toArray()
+      .find((each) => idOf(each) === id);
+    if (!row) return null;
+    this.#sql.exec("DELETE FROM api_keys WHERE hash = ?", row.hash);
+    // It may have made a link, and whoever opens that can replace the maker's credentials.
+    if (rightsOf(row) === "everything") this.#sql.exec("DELETE FROM setup_links");
+    this.mustBeStored();
+    return row.name;
+  }
+
   deleteApiKeys(): number {
     const { rowsWritten } = this.#sql.exec("DELETE FROM api_keys");
+    this.#sql.exec("DELETE FROM setup_links");
     this.mustBeStored();
     return rowsWritten;
   }
@@ -502,7 +553,7 @@ export class Relay {
     if (known) return known;
     const { publicKey, privateKey } = await createKeyPair();
     const { vault } = this.#host;
-    const stored = vault ? await vault.put(publicKey, privateKey) : privateKey;
+    const stored = vault ? await fromVault(vault.put(publicKey, privateKey)) : privateKey;
     // Another request may have made one in the meantime. The first one stays.
     this.#sql.exec(
       "INSERT OR IGNORE INTO key_pair (id, public_key, private_key) VALUES (1, ?, ?)",
@@ -516,7 +567,8 @@ export class Relay {
   async #openKeyPair(): Promise<KeyPair> {
     const { publicKey, privateKey } = await this.#keyPair();
     const { vault } = this.#host;
-    return { publicKey, privateKey: vault ? await vault.get(publicKey, privateKey) : privateKey };
+    if (!vault) return { publicKey, privateKey };
+    return { publicKey, privateKey: await fromVault(vault.get(publicKey, privateKey)) };
   }
 
   async #open(backend: string, sealed: string): Promise<Credentials> {
@@ -591,5 +643,18 @@ export class Relay {
     if (this.#connections.size === 0) return;
     const at = Math.min(this.queue.nextAt() ?? Number.POSITIVE_INFINITY, this.#latestDueAt());
     this.#host.wakeAt(Math.max(at, this.#clock.now()));
+  }
+}
+
+/** Nothing was asked of a maker when this fails, and the owner may still unlock the vault. */
+async function fromVault(answer: Promise<string>): Promise<string> {
+  try {
+    return await answer;
+  } catch (cause) {
+    throw new BackendError(
+      "retry",
+      "The relay couldn't use its key in this computer's keychain. The owner may have to unlock the keychain, or allow it there.",
+      { cause },
+    );
   }
 }

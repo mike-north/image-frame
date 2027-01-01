@@ -98,8 +98,10 @@ async function connect(): Promise<void> {
   expect(await response.text()).toContain("Found 1 frame.");
 }
 
-async function apiKey(): Promise<string> {
-  const page = await (await form("/owner", { passphrase: PASSPHRASE, action: "key" })).text();
+async function apiKey(name = "test", rights = "everything"): Promise<string> {
+  const page = await (
+    await form("/owner", { passphrase: PASSPHRASE, action: "key", name, rights })
+  ).text();
   return /ifr_[\w-]{43}/.exec(page)?.[0] ?? "";
 }
 
@@ -468,6 +470,120 @@ describe("the health check", () => {
     );
     expect(response.status).toBe(503);
     expect(response.headers.get("Retry-After")).toBe("5");
+  });
+});
+
+describe("API keys", () => {
+  const owner = async (values: Record<string, string>) => {
+    const response = await form("/owner", { passphrase: PASSPHRASE, ...values });
+    return { status: response.status, html: await response.text() };
+  };
+  const status = async (key: string, method = "GET", path = "frames") =>
+    (
+      await SELF.fetch(`${ORIGIN}/api/v1/${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${key}` },
+      })
+    ).status;
+
+  it("S20: are withdrawn one at a time", async () => {
+    await connect();
+    const first = await apiKey("First <app>");
+    const second = await apiKey("Second", "pictures");
+    const { html } = await owner({ action: "keys" });
+    expect(html).toContain("First &#60;app&#62;");
+    expect(html).not.toContain("ifr_");
+    const id = /value="([0-9a-f]{16})" required> <span><strong>First/.exec(html)?.[1] ?? "";
+    expect(await status(first)).toBe(200);
+    const after = await owner({ action: "withdraw", key: id });
+    expect(after.html).toContain("has lost its access");
+    // Good news, so it must not look or sound like a mistake.
+    expect(after.html).toContain('<p class="done" role="status" tabindex="-1" autofocus>');
+    expect(after.html).not.toContain('id="problem"');
+    expect(after.html).not.toContain("<strong>First");
+    expect(await status(first)).toBe(401);
+    expect(await status(second)).toBe(200);
+    expect((await owner({ action: "withdraw", key: id })).status).toBe(400);
+    expect((await owner({ action: "withdraw" })).status).toBe(400);
+    expect(await status(second)).toBe(200);
+  });
+
+  it("S3: are neither shown, made nor withdrawn without the passphrase", async () => {
+    const key = await apiKey("Mine");
+    const { html } = await owner({ action: "keys" });
+    const id = /value="([0-9a-f]{16})"/.exec(html)?.[1] ?? "";
+    for (const values of [
+      { action: "keys" },
+      { action: "key", name: "x", rights: "everything" },
+      { action: "withdraw", key: id },
+    ]) {
+      const refused = await owner({ ...values, passphrase: "not the right one" });
+      expect(refused.status).toBe(403);
+      expect(refused.html).not.toMatch(/Mine|ifr_/);
+    }
+    expect(await status(key)).not.toBe(401);
+  });
+
+  it("aren't made without a name, or without saying what they may do", async () => {
+    for (const values of [
+      { rights: "everything" },
+      { name: " ", rights: "everything" },
+      { name: "x".repeat(101), rights: "everything" },
+      { name: "x" },
+      { name: "x", rights: "all" },
+    ]) {
+      const { status, html } = await owner({ action: "key", ...values } as Record<string, string>);
+      expect(status).toBe(400);
+      expect(html).toContain('class="problem" role="alert" id="problem"');
+      expect(html).not.toContain("ifr_");
+    }
+  });
+
+  it("S15: from an older version may still do everything", async () => {
+    await connect();
+    const [old, later] = [await apiKey("Old", "pictures"), await apiKey("Later", "pictures")];
+    const set = (rights: string | null, name: string) =>
+      runInDurableObject(relay(), (_, { storage }) => {
+        storage.sql.exec("UPDATE api_keys SET rights = ? WHERE name = ?", rights, name);
+      });
+    await set(null, "Old");
+    // A limit that only a newer version knows never turns into no limit.
+    await set("something new", "Later");
+    expect(await status(old, "POST", "setup-links")).toBe(201);
+    expect(await status(later, "POST", "setup-links")).toBe(403);
+    const list = (await owner({ action: "keys" })).html;
+    expect(list).toMatch(/Old<\/strong><br>Made on [\d-]{10}\. Everything/);
+    expect(list).toMatch(/Later<\/strong><br>Made on [\d-]{10}\. See frames, send/);
+  });
+
+  it("are limited unless the owner chooses otherwise", async () => {
+    await connect();
+    const { html } = await owner({ action: "keys" });
+    expect(html.match(/<input[^>]* checked>/g)).toEqual([
+      '<input type="radio" name="rights" value="pictures" checked>',
+    ]);
+    const limited = await apiKey("Limited", "pictures");
+    expect(await status(limited)).toBe(200);
+    expect(await status(limited, "POST", "setup-links")).toBe(403);
+    expect(await status(await apiKey("Full"), "POST", "setup-links")).toBe(201);
+  });
+
+  it("take the setup links that they made with them", async () => {
+    const link = async (key: string) => {
+      const made = await SELF.fetch(`${ORIGIN}/api/v1/setup-links`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      return (await made.json<{ url: string }>()).url;
+    };
+    const first = await link(await apiKey("First"));
+    const id = /value="([0-9a-f]{16})"/.exec((await owner({ action: "keys" })).html)?.[1] ?? "";
+    expect((await SELF.fetch(first)).status).toBe(200);
+    await owner({ action: "withdraw", key: id });
+    expect((await SELF.fetch(first)).status).toBe(410);
+    const second = await link(await apiKey("Second"));
+    await owner({ action: "reset" });
+    expect((await SELF.fetch(second)).status).toBe(410);
   });
 });
 

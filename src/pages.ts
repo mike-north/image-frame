@@ -1,6 +1,6 @@
 import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
 import { LOOK_POLICY, STYLE } from "./look.ts";
-import type { SetupForm } from "./relay.ts";
+import type { ApiKey, KeyRights, SetupForm } from "./relay.ts";
 import type { VersionInfo } from "./version.ts";
 
 /** Names come from apps and makers, so everything is escaped before it goes into a page. */
@@ -58,6 +58,9 @@ const problem = (message?: string) =>
   message
     ? `<p class="problem" role="alert" id="problem" tabindex="-1" autofocus>${escapeHtml(message)}</p>`
     : "";
+/** What went well, on a page that opens again afterwards. It gets the focus for the same reason. */
+const done = (message?: string) =>
+  message ? `<p class="done" role="status" tabindex="-1" autofocus>${escapeHtml(message)}</p>` : "";
 const problemTitle = (title: string, message?: string) => ({
   tabTitle: message ? `Problem: ${title}` : title,
 });
@@ -127,10 +130,10 @@ ${problem(message)}
 <form method="post">
   ${passphrase(message)}
   <button name="action" value="setup">Connect my frames</button>
-  <button name="action" value="key" class="quiet" aria-describedby="about-access">Make an API key</button>
+  <button name="action" value="keys" class="quiet" aria-describedby="about-access">API keys</button>
   <button name="action" value="reset" class="quiet" aria-describedby="about-access">Sign everything out</button>
 </form>
-<p class="small" id="about-access">An API key is for your own programs. Signing everything out cancels every API key and every app's access. Your frames stay connected.</p>
+<p class="small" id="about-access">An API key is for your own programs, and each can have one of its own. Signing everything out cancels every API key and every app's access. Your frames stay connected.</p>
 <h2>Version ${escapeHtml(version)}</h2>
 <p>It works with frames from ${escapeHtml(makers.join(", "))}.</p>
 ${advice ? `<p>${escapeHtml(advice)}</p>` : ""}
@@ -166,14 +169,81 @@ export const savePage = (given: string) =>
 </form>`,
   );
 
-export const keyPage = (key: string) =>
+export const MAX_KEY_NAME = 100;
+
+const RIGHTS: Record<KeyRights, string> = {
+  pictures: "See frames, send pictures, and follow and cancel any that wait",
+  everything: "Everything, also other commands, notes about frames, and setup links",
+};
+
+const invalid = (yes: boolean): string =>
+  yes ? ' aria-invalid="true" aria-describedby="problem"' : "";
+
+/** Two forms, so that the Enter key in the first can never withdraw a key. */
+export const keysPage = (
+  keys: ApiKey[],
+  message?: string,
+  /** The field that the message is about. Left out if nothing went wrong. */
+  wrong?: "name" | "rights" | "key",
+) =>
   page(
-    "Your new API key",
-    `<p class="copy"><code>${escapeHtml(key)}</code></p>
-<p>Copy it now. It isn't shown again.</p>`,
+    "API keys",
+    `${wrong ? problem(message) : done(message)}
+<p>An API key lets one of your own programs use the relay. Make one for each, so that you can withdraw it without the others.</p>
+<h2 id="make">Make a key</h2>
+<form method="post" aria-labelledby="make">
+  <label>Name
+  <input name="name" maxlength="${MAX_KEY_NAME}" autocomplete="off" required${invalid(wrong === "name")}></label>
+  <fieldset${invalid(wrong === "rights")}>
+  <legend>What may it do?</legend>
+  ${Object.entries(RIGHTS)
+    .map(
+      ([rights, text], index) =>
+        `<label class="choice"><input type="radio" name="rights" value="${rights}"${index === 0 ? " checked" : ""}> ${text}</label>`,
+    )
+    .join("\n  ")}
+  </fieldset>
+  ${passphrase()}
+  <button name="action" value="key">Make a key</button>
+</form>
+${
+  keys.length === 0
+    ? ""
+    : `<h2 id="withdraw">Withdraw a key</h2>
+<form method="post" aria-labelledby="withdraw">
+  <fieldset${invalid(wrong === "key")}>
+  <legend>Which key?</legend>
+  ${keys
+    .map(
+      ({ id, name, rights, created_at }) =>
+        `<label class="choice"><input type="radio" name="key" value="${escapeHtml(id)}" required> <span><strong>${escapeHtml(name)}</strong><br>Made on ${created_at.slice(0, 10)}. ${RIGHTS[rights]}.</span></label>`,
+    )
+    .join("\n  ")}
+  </fieldset>
+  ${passphrase()}
+  <button name="action" value="withdraw" class="quiet">Withdraw the key</button>
+</form>`
+}
+<p class="links"><a href="/owner">Back to your relay</a></p>`,
+    { status: wrong ? 400 : 200, ...problemTitle("API keys", wrong && message) },
   );
 
-export const setupPage = (forms: SetupForm[], message?: string, status = 200) =>
+export const keyPage = (name: string, key: string) =>
+  page(
+    `Your API key for ${name}`,
+    `<p class="copy"><code>${escapeHtml(key)}</code></p>
+<p>Copy it now. It isn't shown again.</p>
+<p class="links"><a href="/owner">Back to your relay</a></p>`,
+  );
+
+export const setupPage = (
+  forms: SetupForm[],
+  {
+    message,
+    status = 200,
+    kept = "",
+  }: { message?: string; status?: number; kept?: string | undefined } = {},
+) =>
   page(
     "Connect your frames",
     `${problem(message)}
@@ -210,7 +280,7 @@ ${
   )
   .join("\n")}
 <noscript><p class="problem">This page needs JavaScript, to seal the values before they are sent.</p></noscript>
-<p class="small">Your browser seals these so that only your own relay can open them. The relay does so only to list your frames, check them and send pictures.</p>
+<p class="small">Your browser seals these so that only your own relay can open them. The relay does so only to list your frames, check them and send pictures.${kept && ` ${escapeHtml(kept)}`}</p>
 <script src="/seal.js" defer></script>`,
     {
       status,

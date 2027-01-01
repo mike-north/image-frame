@@ -4,7 +4,7 @@
     "title": "Image Frame Relay",
     "version": "v1",
     "summary": "Gets finished pictures onto digital picture frames, gently.",
-    "description": "The REST API of a relay that its owner runs. It passes finished pictures on to the maker of the frames, and never resizes, crops or recolours one.\n\n**Sending.** `POST /frames/{frame_id}/pictures` answers at once with a task. The relay sends the picture when the frame has rested, and nothing can skip that rest. Only the newest waiting picture for a frame is kept. Follow the task with `GET /tasks/{task_id}?wait=50`.\n\n**Errors.** Every error is JSON with a `code` for programs, and a `message` and a `next_step` for people. An address or method that isn't described here answers 404 with the code `not_found`, if the key is right. Where the relay runs has limits of its own, such as on the size of a request, and so has a proxy in front of it. Their errors may not be JSON.\n\n**What may be added.** Ignore fields and codes you don't know. The relay ignores fields it doesn't know in a request.\n\n**Times** are ISO 8601 in UTC."
+    "description": "The REST API of a relay that its owner runs. It passes finished pictures on to the maker of the frames, and never resizes, crops or recolours one.\n\n**Sending.** `POST /frames/{frame_id}/pictures` answers at once with a task. The relay sends the picture when the frame has rested, and nothing can skip that rest. Only the newest waiting picture for a frame is kept. Follow the task with `GET /tasks/{task_id}?wait=50`.\n\n**Errors.** Every error is JSON with a `code` for programs, and a `message` and a `next_step` for people. An address or method that isn't described here answers 404 with the code `not_found`, or 403 with `not_allowed` if the key may not do everything. Where the relay runs has limits of its own, such as on the size of a request, and so has a proxy in front of it. Their errors may not be JSON.\n\n**What may be added.** Ignore fields and codes you don't know. The relay ignores fields it doesn't know in a request.\n\n**Times** are ISO 8601 in UTC."
   },
   "servers": [
     {
@@ -121,7 +121,7 @@
         "operationId": "describeFrame",
         "tags": ["Frames"],
         "summary": "Note a frame's room and size",
-        "description": "Notes what the maker's API doesn't say, so that senders can prepare the right picture. The relay doesn't check pictures against it. What is left out stays as it is, and null forgets a value. A frame has both a width and a height or neither, so a change that leaves it with only one is refused. If the maker reports a room, that one replaces yours when the list is next read.",
+        "description": "Notes what the maker's API doesn't say, so that senders can prepare the right picture. The relay doesn't check pictures against it. What is left out stays as it is, and null forgets a value. A frame has both a width and a height or neither, so a change that leaves it with only one is refused. If the maker reports a room, that one replaces yours when the list is next read. It needs a key that may do everything.",
         "requestBody": {
           "required": true,
           "content": {
@@ -160,6 +160,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/NotAllowed"
           },
           "404": {
             "description": "`frame_not_found`: there is no such frame. `next_step` lists the frames there are. This is also the answer while no maker is connected.",
@@ -353,7 +356,7 @@
         "operationId": "sendCommand",
         "tags": ["Frames"],
         "summary": "Send another command",
-        "description": "Rarely needed. Sends the frame a command of its maker's own API, other than a picture. It is passed on as given, also when the relay doesn't know it. It is never queued: it goes out at once or not at all. The frame rests after it.",
+        "description": "Rarely needed. Sends the frame a command of its maker's own API, other than a picture. It is passed on as given, also when the relay doesn't know it. It is never queued: it goes out at once or not at all. The frame rests after it. It needs a key that may do everything.",
         "requestBody": {
           "required": true,
           "content": {
@@ -390,6 +393,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/NotAllowed"
           },
           "404": {
             "description": "`frame_not_found`: there is no such frame. `next_step` lists the frames there are.",
@@ -548,7 +554,7 @@
         "operationId": "createSetupLink",
         "tags": ["Setting up"],
         "summary": "Make a setup link",
-        "description": "Makes a link for the owner to connect the relay to the frames' maker, or to replace the credentials. Give it only to the owner. The request has no body.",
+        "description": "Makes a link for the owner to connect the relay to the frames' maker, or to replace the credentials. Give it only to the owner. The request has no body. It needs a key that may do everything.",
         "responses": {
           "201": {
             "description": "The link.",
@@ -562,6 +568,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/NotAllowed"
           },
           "500": {
             "$ref": "#/components/responses/Internal"
@@ -578,7 +587,7 @@
       "key": {
         "type": "http",
         "scheme": "bearer",
-        "description": "An API key, which the owner makes at `/owner` on the relay."
+        "description": "An API key, which the owner makes at `/owner` on the relay, one for each app. It may do everything, or only look at frames, send pictures, and follow and cancel tasks. The owner can withdraw it at any time."
       }
     },
     "parameters": {
@@ -635,6 +644,16 @@
       },
       "Unavailable": {
         "description": "`stopped`: this version of the relay has a serious problem, so it does nothing until the owner upgrades it. Nothing that waits is lost. `not_ready`: the owner hasn't set a passphrase of at least 16 characters yet.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotAllowed": {
+        "description": "`not_allowed`: this key may only look at frames and send pictures.",
         "content": {
           "application/json": {
             "schema": {
@@ -925,7 +944,7 @@
           },
           "online": {
             "type": ["boolean", "null"],
-            "description": "Null until the maker has answered about this frame."
+            "description": "Null if the maker doesn't say, or hasn't answered about this frame yet."
           },
           "battery": {
             "type": ["number", "null"],
@@ -1120,6 +1139,7 @@
                 "enum": [
                   "invalid_input",
                   "unauthorized",
+                  "not_allowed",
                   "not_found",
                   "frame_not_found",
                   "task_not_found",
