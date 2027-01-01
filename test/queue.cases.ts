@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BackendError } from "../src/backends/backend.ts";
 import { FakeSwitchBot, type FakeUploadBehavior } from "../src/backends/switchbot/fake.ts";
 import { SWITCHBOT_TRAITS, switchbot } from "../src/backends/switchbot/index.ts";
 import { CallLimit, LimitedConnection } from "../src/calls.ts";
@@ -6,6 +7,7 @@ import { fenced } from "../src/fence.ts";
 import type { Sql } from "../src/host.ts";
 import { FrameQueue, isOlder } from "../src/queue.ts";
 import { setUpTables } from "../src/schema.ts";
+import { hanging } from "./hanging.ts";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -16,6 +18,9 @@ const picture = (name: string) => ({
   etag: `etag of ${name}`,
   extra: null,
 });
+
+/** Real time, in which calls to the made-up maker get through. */
+const moment = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 type Context = Awaited<ReturnType<typeof create>>;
 
@@ -36,6 +41,7 @@ async function create(
   );
   const backend = switchbot({ now: clock.now });
   let slowness = 0;
+  let maker: ReturnType<typeof hanging>;
   const makeQueue = () => {
     const calls: CallLimit = new CallLimit({
       sql,
@@ -45,7 +51,7 @@ async function create(
       limit: options.callsPerDay ?? 1000,
       frames: () => 2,
     });
-    const connection = new LimitedConnection(
+    maker = hanging(
       backend.connect(
         async () => {
           if (context.locked) throw new Error("The credentials could not be opened.");
@@ -61,9 +67,8 @@ async function create(
           },
         ),
       ),
-      backend.traits,
-      calls,
     );
+    const connection = new LimitedConnection(maker.connection, backend.traits, calls);
     return new FrameQueue({
       sql,
       clock,
@@ -90,10 +95,14 @@ async function create(
         const at = context.queue.nextAt();
         if (at === null || at > end) break;
         clock.time = Math.max(clock.time, at);
-        await context.queue.tick();
+        // A call that hangs ends no round, so the others get a moment, and then the clock goes on.
+        const hangs = maker.whenHeld().then(moment);
+        await Promise.race([context.queue.tick(), hangs]);
       }
       clock.time = end;
     },
+    /** The maker's calls, which can hang. After a restart it is another one. */
+    maker: () => maker,
     restart: () => {
       context.queue = makeQueue();
     },
@@ -787,6 +796,92 @@ export function queueCases(withSql: WithSql): void {
       t.clock.time += 5 * HOUR;
       t.restart();
       await t.pass(SECOND);
+      expect(t.state(id)).toBe("probably_showing");
+    });
+  });
+
+  describe("a maker that hangs", () => {
+    const only = (wanted: string) => (name: string, id: string | null) =>
+      name === wanted && id === "device-one";
+
+    test("delays only its own frame, which carries on afterwards", async (t) => {
+      for (const call of ["status", "send"]) {
+        t.maker().hang(only(call));
+        const one = t.send(`${call} 1`);
+        await t.pass(SECOND);
+        expect(t.maker().held).toHaveLength(1);
+        const two = t.send(`${call} 2`, { frame_id: "two" });
+        // As long as a call can hang (A4).
+        await t.pass(MINUTE);
+        expect(t.queue.task(two).sent_at).not.toBeNull();
+        expect(t.sent()).toContain(`${call} 2`);
+        expect(t.queue.task(one).finished).toBe(false);
+        // However often the relay looks what is due, it doesn't ask again.
+        expect(t.maker().held).toHaveLength(1);
+
+        t.maker().hang(() => false);
+        t.maker().held[0]?.answer();
+        await moment();
+        await t.pass(5 * MINUTE);
+        expect(t.state(one)).toBe("probably_showing");
+        expect(t.state(two)).toBe("probably_showing");
+        await t.pass(10 * MINUTE);
+      }
+      expect(t.sent()).toEqual(["status 2", "status 1", "send 2", "send 1"]);
+    });
+
+    test("gets the newest picture, and never two at once", async (t) => {
+      t.maker().hang(only("send"));
+      const first = t.send("A");
+      await t.pass(SECOND);
+      const replaced = t.send("B");
+      const newest = t.send("C");
+      await t.pass(MINUTE);
+      expect(t.maker().held).toHaveLength(1);
+      expect(t.state(replaced)).toBe("replaced");
+
+      t.maker().hang(() => false);
+      t.maker().held[0]?.loseAnswer(new BackendError("unknown", "The answer was lost."));
+      await moment();
+      await t.pass(5 * MINUTE);
+      expect(t.state(first)).toBe("probably_showing");
+      // The frame rests before the next.
+      expect(t.sent()).toEqual(["A"]);
+      await t.pass(10 * MINUTE);
+      expect(t.state(newest)).toBe("probably_showing");
+      expect(t.sent()).toEqual(["A", "C"]);
+    });
+
+    test("is followed as usual when a try was refused after the computer slept", async (t) => {
+      t.maker().hang(only("send"));
+      const id = t.send("A");
+      await t.pass(SECOND);
+      t.clock.time += HOUR;
+      t.queue.resume();
+      t.maker().hang(() => false);
+      t.maker().held[0]?.fail(new BackendError("retry", "The frame is offline."));
+      await moment();
+      await t.pass(10 * MINUTE);
+      expect(t.sent()).toEqual(["A"]);
+      expect(t.queue.task(id)).toMatchObject({
+        state: "probably_showing",
+        message: expect.stringContaining("The frame reports that it is showing"),
+      });
+    });
+
+    test("is asked again after a restart, and the picture isn't sent again blindly", async (t) => {
+      t.maker().hang(only("send"));
+      const id = t.send("A");
+      await t.pass(MINUTE);
+      expect(t.maker().held).toHaveLength(1);
+      const wake = t.queue.nextAt();
+      expect(wake).not.toBeNull();
+      expect((wake ?? 0) - t.clock.time).toBeLessThanOrEqual(MINUTE);
+      t.restart();
+      await t.pass(MINUTE);
+      expect(t.sent()).toEqual([]);
+      await t.pass(10 * MINUTE);
+      expect(t.sent()).toEqual(["A"]);
       expect(t.state(id)).toBe("probably_showing");
     });
   });
