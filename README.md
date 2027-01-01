@@ -11,9 +11,11 @@ gives your AI apps (over MCP) and your programs (over REST) one safe way to send
 - **It is gentle.** E-paper needs rest between pictures, and makers limit how often they may be
   called. The relay keeps those limits for each frame and overall, whoever is asking.
 - **It delivers, and that's all.** A picture is never resized, cropped, recoloured or compressed. It
-  is kept only until it has been delivered, and a link is passed on without being opened.
+  is kept only until it has been delivered, and a link is passed on without being opened
+  (except [for a TV](#samsung-the-frame)).
 
-It works with SwitchBot AI Art Frames today. Other makers can be added as adapters.
+It works with SwitchBot AI Art Frames today. Support for Samsung's The Frame is new and
+[hasn't been tried on a real TV](#samsung-the-frame). Other makers can be added as adapters.
 
 > **Status:** early. It runs on Cloudflare's free plan and has sent a picture to a real frame.
 
@@ -164,6 +166,31 @@ means is up to you.
 - **SwitchBot limits:** at most 750 KB for a picture sent as base64, 6 minutes of rest between
   pictures, and 1,000 of SwitchBot's 10,000 calls a day.
 
+## Samsung The Frame
+
+> **Not tested on a real TV yet.** It was built from what others found out about these TVs, and tested
+> with a made-up one. Samsung doesn't document how a TV takes pictures, and can change it at any time.
+
+A TV takes pictures only over the home network, so this works only in a relay that runs at home, not on
+Cloudflare. It is made for Frame TVs from 2021 or later.
+
+To connect one, turn the TV on, open a setup link, and enter the TV's IP address. The TV then asks
+whether to allow Image Frame Relay. Choose Allow with its remote. Reserve the address for the TV in your
+router, so that it stays the same.
+
+- **It never interrupts.** A picture waits while the TV is off or someone is watching. After an hour its
+  task fails, as it does for any frame that is offline.
+- **Pictures stay on the TV,** under My Photos, because the relay never deletes. Delete old ones there now
+  and then.
+- **A link is opened by the relay,** because a TV can't. It downloads the picture when it is sent, and
+  passes the file on unchanged. The link must start with https, name no port, and lead to a public
+  IPv4 address on the internet. Redirects are followed at most three times, and a file may have up to 20 MB.
+- **No mat is put around a picture.** To ask for one, put the TV's own name for it in `maker_fields`, such
+  as `{ "matte_id": "shadowbox_polar" }`.
+- **A slideshow on the TV** replaces the picture when its time comes. Turn it off to keep a picture.
+- **The TV's permission isn't limited to art:** what it gives the relay would also work as a remote
+  control. The relay keeps it sealed, and asks the TV only about art.
+
 ## REST
 
 Make a key at `https://<your relay>/owner`, and send it as `Authorization: Bearer <key>`. All
@@ -183,7 +210,8 @@ tools that write clients.
 | `DELETE /tasks/{id}` | Cancels a task |
 | `POST /setup-links` | A setup link |
 
-A picture is JSON with `image_url` or `image_base64`, and if you like a `reference` and a `request_id`:
+A picture is JSON with `image_url` or `image_base64`, and if you like a `reference`, a `request_id`, and a
+`send_before`, such as `2027-01-01T18:00:00Z`, from when it isn't sent any more:
 
 ```sh
 curl "https://<your relay>/api/v1/frames/hall/pictures" -H "Authorization: Bearer $RELAY_KEY" \

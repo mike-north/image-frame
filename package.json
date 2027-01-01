@@ -26,6 +26,7 @@
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.5.0",
     "@modelcontextprotocol/server": "2.6.0",
+    "ws": "8.23.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -37,6 +38,7 @@
     "@modelcontextprotocol/client": "2.6.0",
     "@seriousme/openapi-schema-validator": "2.12.0",
     "@types/node": "^22.20.8",
+    "@types/ws": "8.18.2",
     "esbuild": "0.28.2",
     "typescript": "7.1.2",
     "vitest": "5.1.2",
