@@ -30,8 +30,7 @@ only for what isn't secret, such as an address, so that the owner can see a mist
   the daily limit (S7), and the queue decides when to try again. If a maker needs more than one call, for
   example for a new token or to list frames that each have their own key, teach `src/calls.ts` first.
 - **A4.** Every call has a `signal` from `AbortSignal.timeout` that ends it, after a minute at most. Only `pair`
-  may take longer. Until a call ends, its
-  frame gets nothing else.
+  may take longer. Until a call ends, its frame gets nothing else.
 
 ## What it answers
 
@@ -51,7 +50,8 @@ only for what isn't secret, such as an address, so that the owner can see a mist
   which can't know the ids of other devices. Where an answer names other devices, such as a light that belongs
   to the frame, give `extraFields` a function that recognises their ids. The one exception is `image_url`, the
   maker's own link. The `cause` of an error goes into the relay's log with all of its own causes, so none of
-  them may quote an answer, as an error of `JSON.parse` does, or a credential.
+  them may quote an answer, except as above, nor a credential. An error of `JSON.parse` quotes
+  what it read.
 - **A8.** Whatever else the maker reports is in `extra`, also fields that nobody knows yet (S14).
 
 ## How it says that a picture is showing
@@ -81,8 +81,8 @@ only for what isn't secret, such as an address, so that the owner can see a mist
 ## When something fails
 
 - **A14.** It rejects with a `BackendError` and nothing else, except for what opening the credentials rejects
-  with. That is the relay's own, so let it through as it is. Each `BackendError` gives a `reason` with the failure that
-  belongs to it in `BACKEND_REASONS`. An answer that can't be read is a failure too.
+  with. That is the relay's own, so let it through as it is. Each `BackendError` gives a `reason` with the
+  failure that belongs to it in `BACKEND_REASONS`. An answer that can't be read is a failure too.
 - **A15.** `retry` and `permanent` both promise that the frame was not changed. `retry` is for something that
   passes, such as a frame that is off. If a picture or a command may have arrived, it is `unknown`. Then the
   relay looks at the frame before it sends again (S11).

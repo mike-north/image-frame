@@ -22,7 +22,7 @@ export interface PretendMaker {
   wrongCredentials: Credentials | null;
   /** The way to the pretend maker. */
   fetch: typeof fetch;
-  /** The ids of every frame in the account, as the maker writes them. */
+  /** The ids of every frame in the account, as the maker writes them. Let the owner have named only some. */
   frames: readonly [string, ...string[]];
   /** The ids of whatever else is in the account. */
   others: readonly string[];
@@ -366,6 +366,8 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
               );
             }
           }
+          meddle(async () => new Response(said));
+          expectNoSecrets(`${what}, unreadable`, logged(await failure(what, act())), started);
           meddle(async () => {
             throw new TypeError(said);
           });
@@ -379,11 +381,14 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
     checkEach("A7: quotes no answer in the causes of an error", async (what, act, { meddle }) => {
       // Short, because an error of JSON.parse quotes only the start of a longer text.
       const answers = ["Zq7x", "Zq7x and more that can't be read", '{"Zq7x":'];
-      for (const answer of answers) {
-        for (const status of [200, 400, 500]) {
-          meddle(async () => new Response(answer, { status }));
-          expect(causes(await failure(what, act())), `${what}, HTTP ${status}`).not.toMatch(/Zq7x/);
-        }
+      const given: [string, number][] = [200, 400, 500].flatMap((status) =>
+        answers.map((answer): [string, number] => [answer, status]),
+      );
+      // One that can be read, but says nothing that is expected.
+      if (!changesSomething(what)) given.push(['{"note":"Zq7x"}', 200]);
+      for (const [answer, status] of given) {
+        meddle(async () => new Response(answer, { status }));
+        expect(causes(await failure(what, act())), `${what}, HTTP ${status}`).not.toMatch(/Zq7x/);
       }
     }),
     check("A8: passes on fields that it doesn't know", async ({ maker, connection, frame }) => {

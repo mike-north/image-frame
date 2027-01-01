@@ -280,6 +280,33 @@ const faults: [line: string, fault: string, Backend][] = [
     })),
   ],
   [
+    "A7",
+    "repeats an answer that it can't read",
+    {
+      ...pretendTv,
+      connect: (open, fetch) => {
+        let said = "";
+        const connection = pretendTv.connect(open, async (input, init) => {
+          said = "";
+          const answer = await fetch(input, init);
+          said = answer.ok ? await answer.clone().text() : "";
+          return answer;
+        });
+        return {
+          ...connection,
+          listFrames: () =>
+            connection
+              .listFrames()
+              .catch(
+                rethrow(
+                  () => new BackendError("unknown", `It said: ${said}.`, { reason: "no_answer" }),
+                ),
+              ),
+        };
+      },
+    },
+  ],
+  [
     "A8",
     "keeps new fields to itself",
     broken(({ status }) => ({ status: async (id) => ({ ...(await status(id)), extra: {} }) })),
