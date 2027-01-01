@@ -97,7 +97,7 @@ export function samsung(): Backend {
   return {
     id: "samsung",
     title: "Samsung The Frame",
-    fields: [{ name: "address", label: "The TV's IP address" }],
+    fields: [{ name: "address", label: "The TV's IP address", isVisible: true }],
     help: [
       "This hasn't been tried on a real TV yet. It is made for Frame TVs from 2021 or later.",
       "Turn the TV on, and find its IP address in its network settings. It looks like 192.168.1.20.",

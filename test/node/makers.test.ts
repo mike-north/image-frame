@@ -88,6 +88,18 @@ it("says on the setup page which maker is connected, and how to add another", as
   expect(wrong.status).toBe(422);
   expect(wrong.after).toContain("SwitchBot: ");
   expect(wrong.before).not.toContain("Connected now");
+  // An address isn't secret, so a mistake can be seen. Without a name, a browser never sends it unsealed.
+  const inputs = wrong.before.match(/<input [^>]*data-field=[^>]*>/g) ?? [];
+  const shown = inputs.map((input) => [
+    /data-field="(\w+)"/.exec(input)?.[1],
+    /type="(\w+)"/.exec(input)?.[1],
+  ]);
+  expect(Object.fromEntries(shown)).toEqual({
+    token: "password",
+    secret: "password",
+    address: "text",
+  });
+  expect(inputs.join()).not.toContain(" name=");
 
   const first = await connect(relay, ...SWITCHBOT);
   expect(first.after).toContain("SwitchBot: Found 1 frame.");

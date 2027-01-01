@@ -9,6 +9,9 @@ The numbers that start with S are in [SPEC.md](SPEC.md).
 
 ## How it reaches the maker
 
+What the owner types on the setup page is hidden, unless a field of the adapter has `isVisible`. Set that
+only for what isn't secret, such as an address, so that the owner can see a mistake.
+
 - **A1.** Connecting does nothing yet. It makes no call and doesn't open the credentials. They are opened
   again for each call, and never kept.
 - **A2.** It makes only the calls in its `reach`, and only with the `fetch` it is given. A call for one device
