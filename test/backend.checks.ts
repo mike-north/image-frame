@@ -148,9 +148,13 @@ const plain = (text: string) => text.replace(/[^a-z0-9]/gi, "").toLowerCase();
 
 /** `listFrames` and `status` give the id or the key in a field of their own, which stays inside. */
 function expectNoSecrets(what: string, said: unknown, { maker }: Started): void {
-  const text = plain(typeof said === "string" ? said : (JSON.stringify(said) ?? ""));
+  const text = typeof said === "string" ? said : (JSON.stringify(said) ?? "");
+  const decoded = text.replace(/%([0-9a-f]{2})/gi, (_, code) =>
+    String.fromCharCode(Number.parseInt(code, 16)),
+  );
   for (const secret of [...maker.frames, ...maker.others, ...Object.values(maker.credentials)]) {
-    expect(text.includes(plain(secret)), `${what} gives away ${secret}`).toBe(false);
+    const given = [text, decoded].some((each) => plain(each).includes(plain(secret)));
+    expect(given, `${what} gives away ${secret}`).toBe(false);
   }
 }
 

@@ -37,6 +37,7 @@ const STUCK_MS = 10 * MINUTE;
 
 /** Follows the problem in a message, so that #giveUp can find the problem again. */
 const UNSURE = "It isn't known yet whether the frame got it.";
+const SILENT = "The frame's maker doesn't say which picture is showing.";
 const REPLACED = "A newer picture for this frame took its place, so this one was not sent.";
 
 export const TASK_STATES = [
@@ -241,6 +242,8 @@ export class FrameQueue {
   readonly #observing = new Map<string, Promise<DeviceStatus>>();
   readonly #lastLook = new Map<string, { at: number; status: DeviceStatus }>();
   readonly #waiters = new Map<string, Set<() => void>>();
+  /** Frames whose maker stopped saying which picture is showing. */
+  readonly #silent = new Set<string>();
   /** Tasks whose picture was sent so long before a start that a change no longer proves anything. */
   readonly #interrupted = new Set<string>();
 
@@ -620,8 +623,16 @@ export class FrameQueue {
       this.#setFrame(frame.frame_id, { image_key: status.image_key, rested_from: now });
       return status;
     }
-    // Null: the maker doesn't say, which is no change.
-    if (status.image_key === null || status.image_key === row.image_key) return status;
+    if (status.image_key === null) {
+      // The maker doesn't say. That is no change, but one may be under way, so the frame rests once.
+      if (row.image_key !== null && !this.#silent.has(frame.frame_id)) {
+        this.#silent.add(frame.frame_id);
+        this.#setFrame(frame.frame_id, { rested_from: now });
+      }
+      return status;
+    }
+    this.#silent.delete(frame.frame_id);
+    if (status.image_key === row.image_key) return status;
 
     const late = this.#lastSent(frame.frame_id);
     const recent = now - (late?.sent_at ?? 0) < LATE_CHANGE_MS;
@@ -742,12 +753,15 @@ export class FrameQueue {
     }
     this.#noteHealth(frame, status);
     if (this.#interrupted.delete(active.task_id)) {
-      const changed = status.image_key !== null && status.image_key !== active.baseline_key;
+      const silent = status.image_key === null;
+      const changed = !silent && status.image_key !== active.baseline_key;
       this.#giveUp(
         active,
         changed
           ? "The relay wasn't running when it should have checked. The frame has changed since, probably to this picture."
-          : "The relay wasn't running when it should have checked. The frame hasn't changed since.",
+          : silent
+            ? `The relay wasn't running when it should have checked. ${SILENT}`
+            : "The relay wasn't running when it should have checked. The frame hasn't changed since.",
       );
       // Who changed it can't be known any more.
       if (changed) {
@@ -760,9 +774,9 @@ export class FrameQueue {
       return;
     }
     if (status.image_key === null && active.baseline_key !== null) {
-      // The maker doesn't say what is showing, so there's no telling whether to send it again.
-      if (now - sentAt < GIVE_UP_MS) return;
-      return this.#giveUp(active, "The frame never reported which picture it is showing.");
+      // There's no telling whether to send it again. If it shows later, a late look notices.
+      if (now - sentAt < traits.confirmMs) return;
+      return this.#giveUp(active, SILENT);
     }
     if (status.image_key !== active.baseline_key) {
       const resent = active.attempts > 1 ? " It had to be sent twice." : "";
@@ -806,6 +820,7 @@ export class FrameQueue {
 
   #noteShowing(frame: FrameRow, task: TaskRow, status: DeviceStatus, message: string): void {
     const now = this.#options.clock.now();
+    this.#silent.delete(frame.frame_id);
     this.#finishTask(task, "probably_showing", message);
     this.#setFrame(frame.frame_id, {
       image_key: status.image_key,

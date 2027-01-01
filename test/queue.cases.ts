@@ -310,22 +310,34 @@ export function queueCases(withSql: WithSql): void {
       const id = t.send("A");
       await t.pass(5 * SECOND);
       silent(t, true);
-      await t.pass(20 * MINUTE);
-      expect(t.state(id)).toBe("sent");
+      await t.pass(10 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed" });
+      expect(t.queue.task(id).message).toMatch(/doesn't say which picture/);
       silent(t, false);
       await t.pass(20 * MINUTE);
       expect(t.state(id)).toBe("probably_showing");
       expect(t.sent()).toEqual(["A"]);
     });
 
-    test("isn't sent the picture again, and is given up after an hour", async (t) => {
+    test("S6: makes the frame rest once, because a change may be under way", async (t) => {
+      silent(t, true);
+      t.send("A");
+      await t.pass(5 * MINUTE);
+      expect(t.sent()).toEqual([]);
+      await t.pass(2 * MINUTE);
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("isn't said to be unchanged after a long stop", async (t) => {
       const id = t.send("A");
       await t.pass(5 * SECOND);
       silent(t, true);
-      await t.pass(61 * MINUTE);
-      expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed" });
-      expect(t.queue.task(id).message).toMatch(/never reported which picture/);
-      expect(t.sent()).toEqual(["A"]);
+      t.clock.time += 40 * MINUTE;
+      t.restart();
+      t.queue.resume();
+      await t.pass(MINUTE);
+      expect(t.queue.task(id).state).toBe("unconfirmed");
+      expect(t.queue.task(id).message).toMatch(/wasn't running.*doesn't say which picture/);
     });
 
     test("counts as unchanged before, meanwhile and after", async (t) => {
@@ -348,7 +360,7 @@ export function queueCases(withSql: WithSql): void {
       await t.pass(6 * MINUTE);
       t.behave("ignored", "ignored");
       const id = t.send("A");
-      await t.pass(5 * SECOND);
+      await t.pass(7 * MINUTE);
       silent(t, false);
       await t.pass(10 * MINUTE);
       expect(t.state(id)).toBe("unconfirmed");
