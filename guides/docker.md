@@ -133,7 +133,10 @@ while echo "$answer" | grep -q '"finished":false'; do
   next=$(ask "$api/tasks/$task?wait=50") && answer=$next || sleep 10
 done
 echo "$answer"
+echo "$answer" | grep -q '"state":"probably_showing"'
 ```
+
+It says when the picture will be sent, and then nothing until it is done. It fails if the picture never showed.
 
 **With Claude Code on the same computer,** run this, and sign in with your passphrase in the browser that opens:
 
@@ -142,9 +145,9 @@ claude mcp add --scope user --transport http image-frame http://localhost:8787/m
 claude mcp login image-frame
 ```
 
-If you do step 5 later, run `claude mcp remove --scope user image-frame`, and add it again with your https address.
-
 Then ask it to list your picture frames, and to send one of them a picture.
+
+If you do step 5 later, run `claude mcp remove --scope user image-frame`, and add it again with your https address.
 
 ## 5. Let AI apps on the web reach it
 
@@ -174,8 +177,9 @@ step 1.
 
 ## Change from made-up frames to your own
 
-Put the `# ` before `DEMO_FRAMES` again, and run `docker compose up --detach --wait`. The made-up
-frames are gone then. Do step 3 again with the values from the SwitchBot app. Your keys and apps stay.
+Put the `# ` before `DEMO_FRAMES` again, and run `docker compose up --detach --wait`. The made-up frames are gone
+then, and the relay answers `not_set_up`. Do step 3 again with the values from the SwitchBot app. Your keys and apps
+stay. Your own frames may have other ids, so list them again for your scripts.
 
 ## If something doesn't work
 

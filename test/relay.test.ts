@@ -927,6 +927,12 @@ describe("made-up frames on Cloudflare", () => {
       }),
     );
     expect((await restart("true")).makers).toEqual(["SwitchBot (made up)"]);
+    const inDemo = await runInDurableObject(relay(), async (_, state) => {
+      await state.storage.deleteAlarm();
+      await new RelayObject(state, { ...(env as unknown as Env), DEMO_FRAMES: "true" }).alarm();
+      return state.storage.getAlarm();
+    });
+    expect(inDemo).not.toBeNull();
     const { makers, alarm } = await restart("");
     expect(makers).toEqual(["SwitchBot"]);
     expect(alarm).not.toBeNull();

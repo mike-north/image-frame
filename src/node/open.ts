@@ -150,7 +150,8 @@ export function openRelay({
     },
   });
   const open = (): Relay => {
-    switchDemo(sql, demo);
+    // Only looking must not delete anything.
+    if (demo || !still) switchDemo(sql, demo);
     const toMakers = home.over(demo ? demoFetch(sql) : fetch);
     return new Relay({
       sql,

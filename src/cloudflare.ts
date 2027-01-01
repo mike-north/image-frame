@@ -13,16 +13,20 @@ import {
 } from "./relay.ts";
 import { INSTALL_PAGE, type VersionInfo } from "./version.ts";
 
+const DEMO_LOOK_MS = 60 * 60_000;
+
 /**
  * The relay on Cloudflare: one object, so that every way in shares the credentials, the queue and the
  * limits. Only the Worker in front of it can reach it, after checking who asks.
  */
 export class RelayObject extends DurableObject<Env> {
   readonly #relay: Relay;
+  readonly #isDemo: boolean;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     const demo = env.DEMO_FRAMES === "true";
+    this.#isDemo = demo;
     const isSwitched = switchDemo(ctx.storage.sql, demo);
     this.#relay = new Relay({
       sql: ctx.storage.sql,
@@ -38,8 +42,12 @@ export class RelayObject extends DurableObject<Env> {
     if (isSwitched) this.#relay.resume();
   }
 
-  override alarm(): Promise<void> {
-    return this.#relay.alarm();
+  override async alarm(): Promise<void> {
+    await this.#relay.alarm();
+    // So that pictures for real frames go on once the made-up ones are off, even if nobody asks.
+    if (this.#isDemo && (await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(Date.now() + DEMO_LOOK_MS);
+    }
   }
 
   // ---- What the Worker may call
