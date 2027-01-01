@@ -742,7 +742,10 @@ describe("the REST API", () => {
     }
     await rest();
     await runDurableObjectAlarm(relay());
-    expect(fake.uploads.map(({ image }) => image)).toEqual([given[3]?.image_base64]);
+    // The alarm may already have been running by itself.
+    await vi.waitFor(() =>
+      expect(fake.uploads.map(({ image }) => image)).toEqual([given[3]?.image_base64]),
+    );
     expect(await (await call("frames/hall")).json()).toMatchObject({
       last_sent: { etag: await sha256Hex(given[3]?.image_base64 ?? "") },
     });

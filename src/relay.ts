@@ -414,7 +414,10 @@ export class Relay {
       console.error("The relay's own key could not be read.", String(error));
       return {
         ok: false,
-        message: "The relay can't get at its own key, so it can't open this. Try again.",
+        message:
+          error instanceof BackendError
+            ? error.message
+            : "The relay can't get at its own key, so it can't open this. Try again.",
       };
     }
     try {
@@ -550,7 +553,7 @@ export class Relay {
     if (known) return known;
     const { publicKey, privateKey } = await createKeyPair();
     const { vault } = this.#host;
-    const stored = vault ? await vault.put(publicKey, privateKey) : privateKey;
+    const stored = vault ? await fromVault(vault.put(publicKey, privateKey)) : privateKey;
     // Another request may have made one in the meantime. The first one stays.
     this.#sql.exec(
       "INSERT OR IGNORE INTO key_pair (id, public_key, private_key) VALUES (1, ?, ?)",
@@ -564,7 +567,8 @@ export class Relay {
   async #openKeyPair(): Promise<KeyPair> {
     const { publicKey, privateKey } = await this.#keyPair();
     const { vault } = this.#host;
-    return { publicKey, privateKey: vault ? await vault.get(publicKey, privateKey) : privateKey };
+    if (!vault) return { publicKey, privateKey };
+    return { publicKey, privateKey: await fromVault(vault.get(publicKey, privateKey)) };
   }
 
   async #open(backend: string, sealed: string): Promise<Credentials> {
@@ -639,5 +643,18 @@ export class Relay {
     if (this.#connections.size === 0) return;
     const at = Math.min(this.queue.nextAt() ?? Number.POSITIVE_INFINITY, this.#latestDueAt());
     this.#host.wakeAt(Math.max(at, this.#clock.now()));
+  }
+}
+
+/** Nothing was asked of a maker when this fails, and the owner may still unlock the vault. */
+async function fromVault(answer: Promise<string>): Promise<string> {
+  try {
+    return await answer;
+  } catch (cause) {
+    throw new BackendError(
+      "retry",
+      "The relay couldn't use its key in this computer's keychain. The owner may have to unlock the keychain, or allow it there.",
+      { cause },
+    );
   }
 }

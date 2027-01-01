@@ -40,6 +40,8 @@ export interface OpenRelay {
   relay: Relay;
   /** For what the host itself keeps, in tables of its own. */
   sql: Sql;
+  /** Resolves when it can't store anything any more, as on a full disk. Close it then, and open another. */
+  broken: Promise<void>;
   /**
    * Lets background work finish, for some seconds at most, and frees the folder. Answer the requests
    * that are under way first.
@@ -63,7 +65,7 @@ export function openRelay({
   samsungTvs,
   links,
 }: OpenOptions): OpenRelay {
-  const { sql, store, close } = openDatabase(folder);
+  const { sql, store, broken, close } = openDatabase(folder);
   const working = new Set<Promise<unknown>>();
   let timer: NodeJS.Timeout | undefined;
   let wakeAt = Number.POSITIVE_INFINITY;
@@ -165,6 +167,7 @@ export function openRelay({
   return {
     relay,
     sql,
+    broken,
     close: () => {
       closing ??= (async () => {
         clearTimeout(timer);

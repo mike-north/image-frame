@@ -24,12 +24,14 @@ test("the command fails when either package is at 1.0", () => {
   try {
     cpSync(import.meta.dirname, join(repo, "scripts"), { recursive: true });
     mkdirSync(join(repo, "npm"));
-    const run = (relay, npm) => {
+    writeFileSync(join(repo, "built.json"), JSON.stringify({ version: "1.0.0" }));
+    const run = (relay, npm, ...more) => {
       writeFileSync(join(repo, "package.json"), JSON.stringify({ version: relay }));
       writeFileSync(join(repo, "npm/package.json"), JSON.stringify({ version: npm }));
-      return spawnSync(process.execPath, [join(repo, "scripts/below-1.0.mjs")]).status;
+      return spawnSync(process.execPath, [join(repo, "scripts/below-1.0.mjs"), ...more]).status;
     };
     assert.equal(run("0.3.2", "0.0.1"), 0);
+    assert.equal(run("0.3.2", "0.0.1", "built.json"), 1);
     assert.equal(run("1.0.0", "0.0.1"), 1);
     assert.equal(run("0.3.2", "1.0.0"), 1);
   } finally {

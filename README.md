@@ -2,7 +2,8 @@
 
 Gets finished pictures onto digital picture frames, gently.
 
-You run your own copy on your own Cloudflare account. It holds the credentials for your frames, and
+You run your own copy, on [your own Cloudflare account](#set-it-up), on
+[your own computer](#on-your-own-computer), or [with Docker](#run-it-with-docker). It holds the credentials for your frames, and
 gives your AI apps (over MCP) and your programs (over REST) one safe way to send a picture:
 
 - **It reaches frames and nothing else.** The same credentials may also open your front door. The
@@ -17,7 +18,8 @@ gives your AI apps (over MCP) and your programs (over REST) one safe way to send
 It works with SwitchBot AI Art Frames today. Support for Samsung's The Frame is new and
 [hasn't been tried on a real TV](#samsung-the-frame). Other makers can be added as adapters.
 
-> **Status:** early. It runs on Cloudflare's free plan and has sent a picture to a real frame.
+> **Status:** early. On Cloudflare's free plan it has sent a picture to a real frame. On your own computer
+> and with Docker it was tested with made-up frames only.
 
 [SPEC.md](SPEC.md) says exactly what it does and never does.
 
@@ -48,6 +50,79 @@ pnpm exec wrangler secret put OWNER_PASSPHRASE
 ```
 
 </details>
+
+## On your own computer
+
+From version 0.4.0 on, the relay also runs on your computer, for the AI apps there. It needs no account and
+no passphrase. It has the same tools and limits as on Cloudflare, but no REST API.
+
+It also works with [Samsung The Frame](#samsung-the-frame). It suits a computer that is on while you use your frames. AI apps on the web or your phone can't reach it.
+For those, use Cloudflare or Docker.
+
+1. Install [Node](https://nodejs.org) 22.19 or later.
+2. Add the relay to your AI app. The app starts it by itself.
+
+   **Claude Desktop:** open Settings, then Developer, then Edit Config. Put this in the file, save it, quit
+   the app completely and open it again:
+
+   ```json
+   {
+     "mcpServers": {
+       "image-frame": {
+         "command": "npx",
+         "args": ["-y", "image-frame@0.4.0"]
+       }
+     }
+   }
+   ```
+
+   **Claude Code:** run this in a terminal.
+
+   ```sh
+   claude mcp add --scope user --transport stdio image-frame -- npx -y image-frame@0.4.0
+   ```
+
+   **Other apps** that can start an MCP server need the same command: `npx -y image-frame@0.4.0`.
+3. Ask the app to list your frames. It gives you a link that works once. Open it in a browser on the same
+   computer, and paste the two values from the SwitchBot app.
+
+Always give the exact version, as above. Without it, npx may run a newer version that you didn't choose, or
+an old one that it still has.
+
+**A picture can only be sent while an AI app that uses the relay is open.** One that still waits when you
+close the last app is kept, and sent the next time one starts. If you use several apps, they share one
+relay, with the same frames and limits. When the app that runs it closes, another one goes on.
+
+**What is kept, and where.** The relay keeps everything in one folder of your user account:
+
+| Computer | Folder |
+| --- | --- |
+| Mac | `~/Library/Application Support/image-frame` |
+| Windows | `%LOCALAPPDATA%\image-frame` |
+| Linux | `~/.local/share/image-frame` |
+
+Your frames' credentials are in it, sealed. On a Mac, the key that opens them is in your keychain. On
+Windows and Linux it is in the same folder, which only your user account can read. So don't share or sync that
+folder, and treat a backup of it like a password. On any of them, a program that you run yourself could get at
+the credentials.
+
+| Setting | What it does |
+| --- | --- |
+| `IMAGE_FRAME_FOLDER` | Another folder, as a full path. It must be on this computer's own disk. Choose one that only you can read, above all on Windows, where the relay can't see to that. Don't use one that a relay in Docker uses |
+| `DEMO_FRAMES` | `true` uses made-up frames, and keeps them apart from your real ones. The token is `fake-token` and the secret `fake-secret` |
+| `VERSION_CHECK` | `off` never looks up versions. See below |
+
+They are environment variables. In Claude Desktop's file, they go in `"env": { }` beside `"args"`.
+
+### Upgrade on your own computer
+
+Change the number in the settings of every AI app that uses the relay, and restart those apps. Your frames and
+waiting pictures stay.
+
+To know about newer and [stopped](#upgrading) versions, the relay reads a small public file on the install
+page, when it starts and then once an hour at most. That shows the page your home's internet address and the
+time, and nothing about you, your frames or your version. With `VERSION_CHECK` set to `off` it never asks, but
+then a version that turns out to be dangerous can't be stopped on your computer.
 
 ## Run it with Docker
 
