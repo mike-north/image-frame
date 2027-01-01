@@ -324,8 +324,8 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
       status,
       front.upgradeAdvice?.(),
     );
-  const showKeys = async (message?: string, status = 200) =>
-    keysPage(await relay.apiKeys(), message, status);
+  const showKeys = async (message?: string, wrong?: "name" | "rights" | "key") =>
+    keysPage(await relay.apiKeys(), message, wrong);
   if (request.method !== "POST") return show();
   const form = await request.formData();
   if (isFromAnotherSite(request) && form.get("action") !== "save") return fromAnotherSite();
@@ -345,17 +345,20 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
     case "key": {
       const name = String(form.get("name") ?? "").trim();
       const rights = form.get("rights");
-      if (!name || name.length > MAX_KEY_NAME) return showKeys("Give the key a short name.", 400);
+      if (!name || name.length > MAX_KEY_NAME)
+        return showKeys("Give the key a short name.", "name");
       if (rights !== "everything" && rights !== "pictures") {
-        return showKeys("Choose what the key may do.", 400);
+        return showKeys("Choose what the key may do.", "rights");
       }
       return keyPage(name, await relay.createApiKey(name, rights));
     }
     case "withdraw": {
       const gone = await relay.deleteApiKey(String(form.get("key") ?? ""));
       return gone === null
-        ? showKeys("Choose the key to withdraw.", 400)
-        : showKeys(`The key "${gone}" has lost its access.`);
+        ? showKeys("Choose the key to withdraw.", "key")
+        : showKeys(
+            `The key "${gone}" has lost its access. Pictures that it sent and that still wait are sent, unless you cancel them.`,
+          );
     }
     case "reset": {
       await relay.deleteApiKeys();

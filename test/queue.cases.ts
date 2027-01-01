@@ -36,6 +36,7 @@ async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: numbe
     const calls: CallLimit = new CallLimit({
       sql,
       clock,
+      maker: "SwitchBot",
       backend: "switchbot",
       limit: options.callsPerDay ?? 1000,
       frames: () => 2,
@@ -59,6 +60,7 @@ async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: numbe
       sql,
       clock,
       connection: () => connection,
+      offers: () => true,
       traits: () => backend.traits,
       wake: () => {},
     });
@@ -671,8 +673,11 @@ export function queueCases(withSql: WithSql): void {
         t.sql.exec(`ALTER TABLE tasks DROP COLUMN ${column}`);
       }
       t.sql.exec("ALTER TABLE frames DROP COLUMN salt");
+      t.sql.exec("ALTER TABLE api_keys DROP COLUMN rights");
+      t.sql.exec("INSERT INTO api_keys (hash, name, created_at) VALUES ('h', 'old', 1)");
       setUpTables(t.sql);
       setUpTables(t.sql);
+      expect(t.sql.exec("SELECT rights FROM api_keys").toArray()).toEqual([{ rights: null }]);
       await t.pass(2 * MINUTE);
       expect(t.state(id)).toBe("probably_showing");
       expect(t.queue.frame("one").maker_fields).toEqual({ displayMode: 0 });

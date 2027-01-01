@@ -31,16 +31,21 @@ export async function setUp(request: Request, relay: Setup, secret: string): Pro
   // Opening the page doesn't use up the link, because chat apps open links to preview them.
   if (request.method !== "POST") return setupPage(forms);
   const form = await request.formData();
-  const result = await relay.setUp(
-    secret,
-    String(form.get("backend")),
-    String(form.get("sealed") ?? ""),
-  );
-  if (!result.ok) return setupPage(forms, result.message, 422);
+  const backend = String(form.get("backend"));
+  const result = await relay.setUp(secret, backend, String(form.get("sealed") ?? ""));
+  // With several forms on the page, the message has to say which one it is about.
+  const title = forms.find(({ id }) => id === backend)?.title;
+  const about = forms.length > 1 && title ? `${title}: ` : "";
+  if (!result.ok) return setupPage(forms, `${about}${result.message}`, 422);
+  const others = forms.filter(({ id, frames }) => id !== backend && frames === null);
+  const more =
+    others.length > 0
+      ? ` To add frames from ${others.map(({ title }) => title).join(" or ")} too, make another setup link.`
+      : "";
   return messagePage(
     result.frames === 0 ? "Connected, but no frames found" : "Your frames are connected",
     result.frames === 0
       ? "The account has no picture frames that its maker shares with other services. Check that Cloud Service is on for each frame in the maker's app."
-      : `Found ${result.frames === 1 ? "1 frame" : `${result.frames} frames`}. You can close this page and go back to your app.`,
+      : `${about}Found ${result.frames === 1 ? "1 frame" : `${result.frames} frames`}. You can close this page and go back to your app.${more}`,
   );
 }

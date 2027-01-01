@@ -60,7 +60,7 @@ describe.each([
     const tv = await startTv({ version, secured });
     const relay = connectTo(tv);
     expect(await relay.pair()).toMatchObject([
-      { device_id: tv.id, name: "Made-up Frame", model: "QE55LS03" },
+      { device_id: tv.id, name: "Made-up Frame", model: "Samsung The Frame QE55LS03" },
     ]);
     const before = await relay.status(tv.id);
     expect(before).toMatchObject({ online: true, battery: null, image_url: null });

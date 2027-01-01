@@ -537,6 +537,39 @@ describe("API keys", () => {
     await set("something new", "Later");
     expect(await status(old, "POST", "setup-links")).toBe(201);
     expect(await status(later, "POST", "setup-links")).toBe(403);
+    const list = (await owner({ action: "keys" })).html;
+    expect(list).toMatch(/Old<\/strong><br>Made on [\d-]{10}\. Everything/);
+    expect(list).toMatch(/Later<\/strong><br>Made on [\d-]{10}\. See frames, send/);
+  });
+
+  it("are limited unless the owner chooses otherwise", async () => {
+    await connect();
+    const { html } = await owner({ action: "keys" });
+    expect(html.match(/<input[^>]* checked>/g)).toEqual([
+      '<input type="radio" name="rights" value="pictures" checked>',
+    ]);
+    const limited = await apiKey("Limited", "pictures");
+    expect(await status(limited)).toBe(200);
+    expect(await status(limited, "POST", "setup-links")).toBe(403);
+    expect(await status(await apiKey("Full"), "POST", "setup-links")).toBe(201);
+  });
+
+  it("take the setup links that they made with them", async () => {
+    const link = async (key: string) => {
+      const made = await SELF.fetch(`${ORIGIN}/api/v1/setup-links`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      return (await made.json<{ url: string }>()).url;
+    };
+    const first = await link(await apiKey("First"));
+    const id = /value="([0-9a-f]{16})"/.exec((await owner({ action: "keys" })).html)?.[1] ?? "";
+    expect((await SELF.fetch(first)).status).toBe(200);
+    await owner({ action: "withdraw", key: id });
+    expect((await SELF.fetch(first)).status).toBe(410);
+    const second = await link(await apiKey("Second"));
+    await owner({ action: "reset" });
+    expect((await SELF.fetch(second)).status).toBe(410);
   });
 });
 
@@ -594,6 +627,21 @@ describe("the setup link", () => {
     expect((await form(path, right)).status).toBe(200);
     expect((await form(path, right)).status).toBe(410);
     expect((await SELF.fetch(`${ORIGIN}${path}`)).status).toBe(410);
+  });
+
+  it("says a mistake first, and moves the focus to it", async () => {
+    const owner = await (await form("/owner", { passphrase: "wrong", action: "setup" })).text();
+    expect(owner).toContain('required aria-describedby="problem"');
+    const path = await setupPath();
+    const setup = await (await form(path, await credentials(path, "wrong-secret"))).text();
+    for (const html of [owner, setup]) {
+      expect(html).toContain("<title>Problem: ");
+      expect(html).toMatch(/<p class="problem"[^>]* id="problem" tabindex="-1" autofocus>/);
+    }
+    for (const fine of ["/owner", await setupPath()]) {
+      const html = await (await SELF.fetch(`${ORIGIN}${fine}`)).text();
+      expect(html).not.toMatch(/<title>Problem|id="problem"|aria-describedby="problem"/);
+    }
   });
 
   it("S4: keeps the credentials sealed, and refuses them in any other form", async () => {

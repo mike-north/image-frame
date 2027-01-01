@@ -10,11 +10,16 @@ export const escapeHtml = (value: string): string =>
 /** What the picture beside the words does: it is larger, still being drawn, or hangs askew. */
 export type Mood = "large" | "drawing" | "fallen" | "";
 
+/** The browser tab's title, where it must say something else than the page's heading. */
+interface PageInit extends ResponseInit {
+  tabTitle?: string;
+}
+
 /** Pages load nothing, can't be framed and are never stored. Only the setup page runs a script. */
 export function page(
   title: string,
   body: string,
-  init: ResponseInit = {},
+  { tabTitle = title, ...init }: PageInit = {},
   mood: Mood = "",
 ): Response {
   const headers = new Headers(init.headers);
@@ -35,7 +40,7 @@ export function page(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>${escapeHtml(title)}</title>
+<title>${escapeHtml(tabTitle)}</title>
 <style>${STYLE}</style>
 <body class="${mood}">
 <div class="wall">${PICTURE}</div>
@@ -50,15 +55,26 @@ ${body}
   );
 }
 
+/**
+ * What went wrong with the form that was just sent. Screen readers often skip an alert that is there
+ * from the start, so it also gets the focus, and the tab's title says it first.
+ */
 const problem = (message?: string) =>
-  message ? `<p class="problem" role="alert">${escapeHtml(message)}</p>` : "";
+  message
+    ? `<p class="problem" role="alert" id="problem" tabindex="-1" autofocus>${escapeHtml(message)}</p>`
+    : "";
+const problemTitle = (title: string, message?: string) => ({
+  tabTitle: message ? `Problem: ${title}` : title,
+});
 
 /** Password managers save a login under a name, and offer it again where they see that name. */
 const LOGIN_NAME = "owner";
 
-const passphrase = `<input name="username" autocomplete="username" value="${LOGIN_NAME}" hidden>
+const passphrase = (
+  message?: string,
+) => `<input name="username" autocomplete="username" value="${LOGIN_NAME}" hidden>
   <label>Your relay's passphrase
-  <input type="password" name="passphrase" autocomplete="current-password" required></label>`;
+  <input type="password" name="passphrase" autocomplete="current-password" required${message ? ' aria-describedby="problem"' : ""}></label>`;
 
 export const homePage = (origin: string) =>
   page(
@@ -80,8 +96,9 @@ export function consentPage(
   const source = details.clientDomain
     ? `It is published by <strong>${escapeHtml(details.clientDomain)}</strong>.`
     : "It registered itself, so its name isn't verified.";
+  const title = `Let ${details.clientName} use your frames?`;
   return page(
-    `Let ${details.clientName} use your frames?`,
+    title,
     `${problem(message)}
 <p>${source} Access goes to <strong>${escapeHtml(details.redirectHost)}</strong>.</p>
 ${
@@ -92,11 +109,11 @@ ${
 <p>It will be able to list your frames, send pictures to them, and make links for setting up the relay. It can't see your maker's token or reach any other device.</p>
 <form method="post">
   <input type="hidden" name="handle" value="${escapeHtml(handle)}">
-  ${passphrase}
+  ${passphrase(message)}
   <button name="decision" value="approve">Allow</button>
   <button name="decision" value="deny" class="quiet" formnovalidate>Deny</button>
 </form>`,
-    init,
+    { ...init, ...problemTitle(title, message) },
   );
 }
 
@@ -110,21 +127,21 @@ export const ownerPage = (
 ) =>
   page(
     "Your relay",
-    `${problem(stopped)}
+    `${stopped ? `<p class="problem">${escapeHtml(stopped)}</p>` : ""}
 ${problem(message)}
 <form method="post">
-  ${passphrase}
+  ${passphrase(message)}
   <button name="action" value="setup">Connect my frames</button>
-  <button name="action" value="keys" class="quiet">API keys</button>
-  <button name="action" value="reset" class="quiet">Sign everything out</button>
+  <button name="action" value="keys" class="quiet" aria-describedby="about-access">API keys</button>
+  <button name="action" value="reset" class="quiet" aria-describedby="about-access">Sign everything out</button>
 </form>
-<p class="small">An API key is for your own programs. Signing everything out cancels every API key and every app's access. Your frames stay connected.</p>
+<p class="small" id="about-access">An API key is for your own programs, and each can have one of its own. Signing everything out cancels every API key and every app's access. Your frames stay connected.</p>
 <h2>Version ${escapeHtml(version)}</h2>
 <p>It works with frames from ${escapeHtml(makers.join(", "))}.</p>
 ${advice ? `<p>${escapeHtml(advice)}</p>` : ""}
 ${
   advice && upgrade_url
-    ? `<p><a href="${escapeHtml(upgrade_url)}">More about upgrading</a></p>`
+    ? `<p class="links"><a href="${escapeHtml(upgrade_url)}">More about upgrading</a></p>`
     : ""
 }
 ${
@@ -133,7 +150,7 @@ ${
 <p><a class="button" href="${escapeHtml(upgrade_url)}">Upgrade</a></p>`
     : ""
 }`,
-    { status },
+    { status, ...problemTitle("Your relay", message) },
   );
 
 /**
@@ -157,12 +174,20 @@ export const savePage = (given: string) =>
 export const MAX_KEY_NAME = 100;
 
 const RIGHTS: Record<KeyRights, string> = {
-  pictures: "See frames and send pictures",
+  pictures: "See frames, send pictures, and follow and cancel any that wait",
   everything: "Everything, also other commands, notes about frames, and setup links",
 };
 
+const invalid = (yes: boolean): string =>
+  yes ? ' aria-invalid="true" aria-describedby="problem"' : "";
+
 /** Two forms, so that the Enter key in the first can never withdraw a key. */
-export const keysPage = (keys: ApiKey[], message?: string, status = 200) =>
+export const keysPage = (
+  keys: ApiKey[],
+  message?: string,
+  /** The field that the message is about. Left out if nothing went wrong. */
+  wrong?: "name" | "rights" | "key",
+) =>
   page(
     "API keys",
     `${problem(message)}
@@ -170,8 +195,8 @@ export const keysPage = (keys: ApiKey[], message?: string, status = 200) =>
 <h2 id="make">Make a key</h2>
 <form method="post" aria-labelledby="make">
   <label>Name
-  <input name="name" maxlength="${MAX_KEY_NAME}" autocomplete="off" required></label>
-  <fieldset>
+  <input name="name" maxlength="${MAX_KEY_NAME}" autocomplete="off" required${invalid(wrong === "name")}></label>
+  <fieldset${invalid(wrong === "rights")}>
   <legend>What may it do?</legend>
   ${Object.entries(RIGHTS)
     .map(
@@ -180,7 +205,7 @@ export const keysPage = (keys: ApiKey[], message?: string, status = 200) =>
     )
     .join("\n  ")}
   </fieldset>
-  ${passphrase}
+  ${passphrase()}
   <button name="action" value="key">Make a key</button>
 </form>
 ${
@@ -188,7 +213,7 @@ ${
     ? ""
     : `<h2 id="withdraw">Withdraw a key</h2>
 <form method="post" aria-labelledby="withdraw">
-  <fieldset>
+  <fieldset${invalid(wrong === "key")}>
   <legend>Which key?</legend>
   ${keys
     .map(
@@ -197,12 +222,12 @@ ${
     )
     .join("\n  ")}
   </fieldset>
-  ${passphrase}
+  ${passphrase()}
   <button name="action" value="withdraw" class="quiet">Withdraw the key</button>
 </form>`
 }
 <p><a href="/owner">Back to your relay</a></p>`,
-    { status },
+    { status: wrong ? 400 : 200, ...problemTitle("API keys", wrong && message) },
   );
 
 export const keyPage = (name: string, key: string) =>
@@ -217,11 +242,24 @@ export const setupPage = (forms: SetupForm[], message?: string, status = 200) =>
   page(
     "Connect your frames",
     `${problem(message)}
+${forms.length > 1 ? "<p>Fill in the form of one maker. To connect another one later, use a new link.</p>" : ""}
 ${forms
   .map(
-    ({ id, title, fields, help, publicKey }) => `<h2>${escapeHtml(title)}</h2>
-<ol>${help.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
-<form method="post" autocomplete="off" data-key="${escapeHtml(publicKey)}">
+    ({
+      id,
+      title,
+      fields,
+      help,
+      publicKey,
+      frames,
+    }) => `<h2 id="${escapeHtml(id)}">${escapeHtml(title)}</h2>
+${
+  frames === null
+    ? ""
+    : `<p>Connected now, with ${frames === 1 ? "1 frame" : `${frames} frames`}. What you enter here replaces what the relay has for ${escapeHtml(title)}.</p>`
+}
+<ol role="list">${help.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
+<form method="post" autocomplete="off" aria-labelledby="${escapeHtml(id)}" data-key="${escapeHtml(publicKey)}">
   <p role="alert"></p>
   <input type="hidden" name="backend" value="${escapeHtml(id)}">
   <input type="hidden" name="sealed">
@@ -231,7 +269,8 @@ ${forms
   <input type="password" data-field="${escapeHtml(name)}" autocomplete="off" required></label>`,
     )
     .join("\n  ")}
-  <button disabled>Connect</button>
+  <button disabled aria-label="Connect ${escapeHtml(title)}">Connect</button>
+  <p role="status"></p>
 </form>`,
   )
   .join("\n")}
@@ -240,6 +279,7 @@ ${forms
 <script src="/seal.js" defer></script>`,
     {
       status,
+      ...problemTitle("Connect your frames", message),
       headers: {
         "Content-Security-Policy":
           "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",

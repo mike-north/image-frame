@@ -29,6 +29,8 @@ import {
 } from "./version.ts";
 
 const MINUTE = 60_000;
+/** How long an answer waits for the makers' lists. */
+const LIST_WAIT_MS = 5_000;
 const SETUP_LINK_MS = 15 * MINUTE;
 /** The list of frames is asked for again when it is older than this and someone asks. */
 const LIST_AGE_MS = 60 * MINUTE;
@@ -87,6 +89,8 @@ export interface SetupLink {
 export type SetupForm = Pick<Backend, "id" | "title" | "fields" | "help"> & {
   /** The browser seals the credentials for the relay with this. */
   publicKey: string;
+  /** How many frames are connected. Null if this maker isn't. */
+  frames: number | null;
 };
 
 export type SetupResult = { ok: true; frames: number } | { ok: false; message: string };
@@ -148,6 +152,7 @@ export class Relay {
       connection: (backend) =>
         whyStopped(this.#latest()) ? null : (this.#connections.get(backend) ?? null),
       traits: (backend) => this.#backend(backend).traits,
+      offers: (backend) => this.#backends.has(backend),
       wake: () => this.#schedule(),
       whileWaiting: host.whileWaiting,
     });
@@ -294,15 +299,24 @@ export class Relay {
 
   async listFrames(): Promise<FrameList> {
     this.#mustBeSetUp();
-    for (const [id, connection] of this.#connections) {
+    const old = [...this.#connections].filter(([id]) => {
       const { listed_at } = this.#sql
         .exec<{ listed_at: number }>("SELECT listed_at FROM connections WHERE backend = ?", id)
         .one();
-      if (this.#clock.now() - listed_at < LIST_AGE_MS) continue;
-      // The list we have still serves when the maker doesn't answer.
-      await this.#readList(id, connection).catch((error: unknown) =>
-        console.warn("The list of frames could not be read.", String(error)),
+      return this.#clock.now() - listed_at >= LIST_AGE_MS;
+    });
+    if (old.length > 0) {
+      // All at once, so that no maker holds up the others. The list we have still serves when one
+      // doesn't answer, or not in time.
+      const reading = Promise.all(
+        old.map(([id, connection]) =>
+          this.#readList(id, connection).catch((error: unknown) =>
+            console.warn("The list of frames could not be read.", id, String(error)),
+          ),
+        ),
       );
+      this.#host.background(reading);
+      await within(LIST_WAIT_MS, reading);
     }
     await this.queue.refresh();
     return {
@@ -376,6 +390,7 @@ export class Relay {
       fields,
       help,
       publicKey,
+      frames: this.#connections.has(id) ? this.queue.countFrames(id) : null,
     }));
   }
 
@@ -486,12 +501,15 @@ export class Relay {
       .find((each) => idOf(each) === id);
     if (!row) return null;
     this.#sql.exec("DELETE FROM api_keys WHERE hash = ?", row.hash);
+    // It may have made a link, and whoever opens that can replace the maker's credentials.
+    if (rightsOf(row) === "everything") this.#sql.exec("DELETE FROM setup_links");
     this.mustBeStored();
     return row.name;
   }
 
   deleteApiKeys(): number {
     const { rowsWritten } = this.#sql.exec("DELETE FROM api_keys");
+    this.#sql.exec("DELETE FROM setup_links");
     this.mustBeStored();
     return rowsWritten;
   }
@@ -577,10 +595,11 @@ export class Relay {
       () => this.#open(backend.id, sealed),
       fenced(backend.reach, (deviceId) => this.queue.isFrame(backend.id, deviceId), this.#fetch),
     );
-    const { id, traits } = backend;
+    const { id, title, traits } = backend;
     const calls = new CallLimit({
       sql: this.#sql,
       backend: id,
+      maker: title,
       clock: this.#clock,
       limit: traits.callsPerDay,
       frames: () => this.queue.countFrames(id),
@@ -611,7 +630,9 @@ export class Relay {
       this.#clock.now(),
       backend,
     );
-    this.queue.sync(backend, await connection.listFrames());
+    const devices = await connection.listFrames();
+    // Meanwhile the owner may have connected another account, whose frames these aren't.
+    if (this.#connections.get(backend) === connection) this.queue.sync(backend, devices);
   }
 
   #schedule(): void {
