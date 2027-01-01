@@ -386,6 +386,7 @@ describe("what every adapter must do", () => {
     return {
       backend: samsung(),
       credentials: { address: "127.0.0.1" },
+      wrongCredentials: null,
       fetch: home.over(fetch),
       frames: [tv.id],
       others: [],
@@ -393,6 +394,8 @@ describe("what every adapter must do", () => {
       setOnline: (_, online) => {
         tv.standby = !online;
       },
+      setBattery: null,
+      cutList: null,
       report: (_, fields) => {
         tv.reported = { ...fields };
       },
