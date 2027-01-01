@@ -27,6 +27,11 @@ One code base runs on Cloudflare and in Node. Everything in `src/` is shared, ex
   10 ms of processor time a request.
 - `src/node/` is for Node: a SQLite file that one process at a time can use, and a timer.
   `openRelay` in `src/node/open.ts` puts them together.
+- `src/node/samsung/` talks to Samsung TVs at home. The adapter in `src/backends/samsung/` is like any
+  other, but calls an address that exists nowhere, and `home.ts` answers it. `channel.ts` holds the only
+  list of what a TV is ever asked.
+- `src/download.ts` with `src/node/links.ts` is the only code that opens a sender's link, so a change to
+  either needs a review of its own.
 - `src/node/docker.ts` is what the container runs, on `src/node/serve.ts`: Node's own web server, and a
   table in the same database in place of Cloudflare's KV. `pnpm test:docker` builds the image and tries it
   from outside. It needs Docker, so `pnpm check` leaves it out, and CI runs it.
@@ -164,7 +169,8 @@ an error code that no test has seen. So a change to the API comes with a change 
 
 ## Conventions
 
-- Tests never call a real maker. Use `FakeSwitchBot`, which behaves the way the real one was seen to.
+- Tests never call a real maker. Use `FakeSwitchBot`, which behaves the way the real one was seen to, and
+  `FakeTv`, which behaves the way others recorded it from real TVs.
 - MCP code uses version 2 of the SDK (`@modelcontextprotocol/server`).
 - Work on a branch, and keep `pnpm check` passing.
 - Never commit keys, device ids, real frame or room names, or private links. Use made-up examples.

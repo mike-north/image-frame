@@ -16,6 +16,10 @@ const { metafile } = await build({
   format: "esm",
   target: "node24",
   alias: { "cloudflare:workers": "./src/node/workers-stub.ts" },
+  // The library for WebSockets loads Node's own modules with `require`, which a file like this doesn't have.
+  banner: {
+    js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+  },
   legalComments: "none",
   logLevel: "warning",
 });
