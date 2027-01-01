@@ -35,6 +35,8 @@ const LIST_AGE_MS = 60 * MINUTE;
 const LATEST_AGE_MS = 60 * MINUTE;
 /** When to ask again after that failed. */
 const LATEST_RETRY_MS = 5 * MINUTE;
+/** At home, a call to a maker asks again sooner: the network often comes back after the computer. */
+const LATEST_RETRY_AT_HOME_MS = 30_000;
 /** How long a request waits for it, where the relay doesn't run all the time. */
 const LATEST_WAIT_MS = 3000;
 
@@ -106,6 +108,8 @@ export class Relay {
   readonly #connections = new Map<string, LimitedConnection>();
   readonly #mcp: ReturnType<typeof createMcp>;
   #asking: Promise<void> | null = null;
+  /** Whether the last look-up since the start worked. */
+  #heard = false;
   readonly queue: FrameQueue;
 
   constructor(host: Host) {
@@ -146,7 +150,7 @@ export class Relay {
 
   async alarm(): Promise<void> {
     // First, so that a version that was stopped doesn't send anything more.
-    await this.#news();
+    await this.#newsBeforeCalls();
     await this.queue.tick();
     this.#schedule();
   }
@@ -173,7 +177,7 @@ export class Relay {
 
   /** Call it before doing anything for an app. At home, what was last heard may be days old. */
   async mustBeReady(): Promise<void> {
-    if (this.#host.runsAs) await within(LATEST_WAIT_MS, this.#news());
+    if (this.#host.runsAs) await within(LATEST_WAIT_MS, this.#newsBeforeCalls());
     this.mustNotBeStopped();
   }
 
@@ -210,13 +214,18 @@ export class Relay {
   }
 
   /** Looks up what is new if that is due. Everyone who waits shares one look-up. */
-  #news(): Promise<void> {
-    if (!this.#asking && this.#latestDueAt() <= this.#clock.now()) {
+  #news(early = 0): Promise<void> {
+    if (!this.#asking && this.#latestDueAt() - early <= this.#clock.now()) {
       this.#asking = this.#askLatest().finally(() => {
         this.#asking = null;
       });
     }
     return this.#asking ?? Promise.resolve();
+  }
+
+  #newsBeforeCalls(): Promise<void> {
+    const soon = this.#host.runsAs && !this.#heard;
+    return this.#news(soon ? LATEST_RETRY_MS - LATEST_RETRY_AT_HOME_MS : 0);
   }
 
   /** When there is no answer, the last one still counts, and without any the relay just works. */
@@ -226,6 +235,7 @@ export class Relay {
       "INSERT INTO latest (id, asked_at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET asked_at = excluded.asked_at",
       this.#clock.now() - LATEST_AGE_MS + LATEST_RETRY_MS,
     );
+    this.#heard = false;
     try {
       const response = await fetch(LATEST_URL, {
         redirect: "manual",
@@ -238,6 +248,7 @@ export class Relay {
         JSON.stringify(latest),
         this.#clock.now(),
       );
+      this.#heard = true;
       this.#schedule();
     } catch (error) {
       console.warn("The latest version could not be looked up.", String(error));
@@ -353,7 +364,7 @@ export class Relay {
     const hash = await sha256Hex(secret);
     const gone = { ok: false, message: "This link has been used or has expired." } as const;
     if (!this.#linkWorks(hash)) return gone;
-    if (this.#host.runsAs) await within(LATEST_WAIT_MS, this.#news());
+    if (this.#host.runsAs) await within(LATEST_WAIT_MS, this.#newsBeforeCalls());
     const stopped = whyStopped(this.#latest());
     if (stopped) return { ok: false, message: stopped };
     const backend = this.#backends.get(backendId);

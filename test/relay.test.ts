@@ -352,6 +352,10 @@ describe("the health check", () => {
     }
     expect(await (await SELF.fetch(`${ORIGIN}/owner`)).text()).toContain("was stopped");
     expect(makerCalls.length).toBe(before);
+    latest = { ...good, stopped: [version, "99.0.0"] };
+    await lookAgain();
+    await runDurableObjectAlarm(relay());
+    expect(await call("list_frames")).toContain("No fixed version is out yet");
 
     // When the look-up fails, what was heard last still counts.
     latest = null;

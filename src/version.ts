@@ -96,8 +96,10 @@ const NO_FIX = "No fixed version is out yet, so try again later.";
 const isOut = (latest: Latest) => !latest.stopped.includes(latest.version);
 
 /** What to do about a version that was stopped. */
-export const nextStep = (latest: Latest | null, upgrade: Upgrade): string =>
-  latest && !isOut(latest) ? NO_FIX : upgrade.nextStep(latest?.version ?? null);
+export const nextStep = (latest: Latest | null, upgrade: Upgrade, own = version): string =>
+  latest && !(isOut(latest) && isOlder(own, latest.version))
+    ? NO_FIX
+    : upgrade.nextStep(latest?.version ?? null);
 
 /** What to do about a newer version. Null if there is none. */
 export function advice(latest: Latest | null, upgrade: Upgrade, own = version): string | null {

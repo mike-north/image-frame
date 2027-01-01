@@ -271,6 +271,32 @@ describe("news about versions", () => {
     await third.close();
   });
 
+  it("S18: hears of a stop before the first call when the network comes back late", async () => {
+    const { fake, news, open } = setting();
+    let online = true;
+    const opened = open({
+      fetch: async (input, init) => {
+        if (!online) throw new TypeError("fetch failed");
+        return fake.fetch(input, init);
+      },
+    });
+    news.answer = good;
+    await connect(opened, fake);
+    await pass(10_000);
+    await opened.relay.send(picture);
+
+    online = false;
+    news.answer = null;
+    vi.setSystemTime(Date.now() + 24 * 60 * MINUTE);
+    await pass(31_000);
+    online = true;
+    news.answer = { ...good, stopped: [version] };
+    const before = fake.requestCount;
+    await pass(20 * MINUTE);
+    expect(fake.requestCount).toBe(before);
+    await opened.close();
+  });
+
   it("S17: asks again 5 minutes after a failure, and never makes anyone wait long", async () => {
     const { fake, news, open } = setting();
     const opened = open();
