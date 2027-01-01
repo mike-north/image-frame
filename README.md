@@ -247,8 +247,8 @@ means is up to you.
 ## Frames of several makers
 
 One relay can hold frames of more than one maker. Make a setup link for each maker, and fill in its form.
-They are all in one list. Each maker keeps its own limits. One that doesn't answer can delay
-the others' pictures by a few minutes, but doesn't stop them.
+They are all in one list. Each maker keeps its own limits. One that doesn't answer doesn't
+hold up the others.
 In REST, a frame's `maker` is the same as `backend` in `limits`. Elsewhere, its `model` tells them apart.
 
 Filling in a maker's form again replaces what the relay has for that maker, and leaves the others alone.
