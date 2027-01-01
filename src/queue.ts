@@ -480,11 +480,16 @@ export class FrameQueue {
       this.#setFrame(frameId, { rested_from: sentAt });
       this.#lastLook.delete(frameId);
       try {
-        return await this.#connection(row).command(row.device_id, command, parameter);
+        const answer = await this.#connection(row).command(row.device_id, command, parameter);
+        // The answer may have taken a while, and the frame may have done it just before.
+        this.#setFrame(frameId, { rested_from: this.#clock.now() });
+        return answer;
       } catch (error) {
         const nothingDone = !(error instanceof BackendError) || error.failure !== "unknown";
         // A look in the meantime may have shown a change, and then the frame rests from that.
-        if (nothingDone && restedFrom() === sentAt) {
+        if (!nothingDone) {
+          this.#setFrame(frameId, { rested_from: this.#clock.now() });
+        } else if (restedFrom() === sentAt) {
           this.#setFrame(frameId, { rested_from });
           // A picture given in the meantime doesn't have to wait for that rest.
           this.#options.wake();
@@ -750,7 +755,7 @@ export class FrameQueue {
     if (status.image_key === row.image_key) return status;
 
     const late = this.#lastSent(frame.frame_id);
-    const recent = now - (late?.sent_at ?? 0) < LATE_CHANGE_MS;
+    const recent = asked - (late?.sent_at ?? 0) < LATE_CHANGE_MS;
     if (recent && late?.state === "unconfirmed" && late.baseline_key === row.image_key) {
       this.#noteShowing(
         frame,
@@ -926,7 +931,7 @@ export class FrameQueue {
         this.#setFrame(frame.frame_id, {
           image_key: status.image_key,
           silent: 0,
-          changed_at: now,
+          changed_at: this.#clock.now(),
           changed_by: null,
         });
       } else if (silent) this.#setFrame(frame.frame_id, { silent: 1 });

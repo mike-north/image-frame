@@ -1358,6 +1358,18 @@ export function queueCases(withSql: WithSql): void {
       expect(t.state(id)).toBe("sent");
     });
 
+    test("S6: make the frame rest from the answer, however long it took", async (t) => {
+      t.behaveSlowly(MINUTE);
+      await t.queue.command("one", "next", "default");
+      const answered = t.clock.time;
+      t.behaveSlowly(0);
+      t.send("A");
+      await t.pass(answered + 6 * MINUTE - 1 - t.clock.time);
+      expect(t.sent()).toEqual([]);
+      await t.pass(MINUTE);
+      expect(t.sent()).toEqual(["A"]);
+    });
+
     test("don't rest after a command that the maker refused", async (t) => {
       await expect(t.queue.command("one", "nonsense", "default")).rejects.toThrow(/not supported/);
       await t.queue.command("one", "next", "default");

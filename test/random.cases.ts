@@ -428,6 +428,7 @@ class World {
           () => {
             this.#mustTake(frame);
             this.#change(frame, `command ${this.#order}`);
+            Object.assign(command, { at: this.#now, wall: this.wall() });
             return {};
           },
           () => {
@@ -824,8 +825,8 @@ class World {
       Object.assign(frame, { present: true, online: true, silent: false });
     // Long enough for every try to end, and for a new day if the day's calls may be used up.
     await this.#pass(this.#traits.callsPerDay < 1000 ? 26 * HOUR + this.#setBack : 3 * HOUR);
-    // Twice, because a list can be an hour old before it is read again.
-    for (let times = 0; times < 2; times++) {
+    // A list can be an hour old before it is read again, or two after the clock was set back.
+    for (let times = 0; times < 3; times++) {
       this.#ask((relay) => relay.listFrames());
       await this.#pass(61 * MINUTE);
     }
