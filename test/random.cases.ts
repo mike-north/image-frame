@@ -424,19 +424,20 @@ class World {
         if (frame.sending) this.#broken("It sends a command while a picture is on its way");
         const command = { at: this.#now, wall: this.wall(), refused: false };
         frame.commands.push(command);
+        let done = {};
         return call(
           device,
           () => {
             this.#mustTake(frame);
             this.#change(frame, `command ${this.#order}`);
-            // After a restart the relay knows only when it sent the command.
-            if (life === this.#life) Object.assign(command, { at: this.#now, wall: this.wall() });
+            done = { at: this.#now, wall: this.wall() };
             return {};
           },
           () => {
             command.refused = true;
           },
-        );
+          // After a restart no answer arrives, and the relay knows only when it sent the command.
+        ).finally(() => Object.assign(command, done));
       },
     };
     return {
