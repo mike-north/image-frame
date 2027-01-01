@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { handleApi } from "./api.ts";
 import {
   type Backend,
@@ -143,6 +144,13 @@ export class Relay {
   readonly #fetch: typeof fetch;
   readonly #connections = new Map<string, LimitedConnection>();
   readonly #mcp: ReturnType<typeof createMcp>;
+  /**
+   * What the makers gave out during a setup, still sealed, by the setup link's hash and the maker. It is
+   * stored only together with the connection. Until then it is there for another try with the same link.
+   */
+  readonly #given = new Map<string, Map<string, string>>();
+  /** The setup that the work at hand belongs to. */
+  readonly #setup = new AsyncLocalStorage<Map<string, string>>();
   #asking: Promise<void> | null = null;
   /** Whether the last look-up since the start worked. */
   #heard = false;
@@ -432,6 +440,7 @@ export class Relay {
     const now = this.#clock.now();
     const secret = newSecret();
     this.#sql.exec("DELETE FROM setup_links WHERE expires_at <= ?", now);
+    this.#forgetGiven();
     this.#sql.exec(
       "INSERT INTO setup_links (hash, expires_at) VALUES (?, ?)",
       await sha256Hex(secret),
@@ -496,10 +505,15 @@ export class Relay {
       return { ok: false, message: "Fill in every field." };
     }
     const connection = this.#connect(backend, sealed);
+    const attempt = `${hash} ${backendId}`;
+    const given = this.#given.get(attempt) ?? new Map<string, string>();
+    this.#given.set(attempt, given);
     let devices: Awaited<ReturnType<Connection["listFrames"]>>;
     try {
-      await connection.pair();
-      devices = await connection.listFrames();
+      devices = await this.#setup.run(given, async () => {
+        await connection.pair();
+        return connection.listFrames();
+      });
     } catch (error) {
       const known = error instanceof BackendError || error instanceof CallLimitError;
       return { ok: false, message: known ? error.message : "The maker could not be reached." };
@@ -507,6 +521,10 @@ export class Relay {
     // Checked again, because someone else may have used it in the meantime.
     if (!this.#linkWorks(hash)) return gone;
     this.#sql.exec("DELETE FROM setup_links WHERE hash = ?", hash);
+    this.#forgetGiven();
+    for (const [name, value] of given) {
+      this.#sql.exec("INSERT OR REPLACE INTO secrets (name, sealed) VALUES (?, ?)", name, value);
+    }
     this.#sql.exec(
       "INSERT OR REPLACE INTO connections (backend, sealed, listed_at) VALUES (?, ?, ?)",
       backendId,
@@ -518,6 +536,13 @@ export class Relay {
     this.queue.sync(backendId, devices);
     this.mustBeStored();
     return { ok: true, frames: devices.length };
+  }
+
+  /** What was given out with links that don't work any more is of no use. */
+  #forgetGiven(): void {
+    for (const attempt of this.#given.keys()) {
+      if (!this.#linkWorks(attempt.split(" ")[0] ?? "")) this.#given.delete(attempt);
+    }
   }
 
   #linkWorks(hash: string): boolean {
@@ -709,18 +734,19 @@ export class Relay {
   /** What a maker gives out only after the setup, such as a TV's token. Kept sealed too. */
   readonly secrets = {
     get: async (name: string): Promise<string | null> => {
-      const row = this.#sql
-        .exec<{ sealed: string }>("SELECT sealed FROM secrets WHERE name = ?", name)
-        .toArray()[0];
-      return row ? open(await this.#openKeyPair(), `secret ${name}`, row.sealed) : null;
+      const sealed =
+        this.#setup.getStore()?.get(name) ??
+        this.#sql
+          .exec<{ sealed: string }>("SELECT sealed FROM secrets WHERE name = ?", name)
+          .toArray()[0]?.sealed;
+      return sealed ? open(await this.#openKeyPair(), `secret ${name}`, sealed) : null;
     },
+    /** Only during a setup, when a maker may give out something. */
     set: async (name: string, value: string): Promise<void> => {
+      const given = this.#setup.getStore();
+      if (!given) throw new Error("A maker gave out a secret outside of a setup.");
       const { publicKey } = await this.#keyPair();
-      this.#sql.exec(
-        "INSERT OR REPLACE INTO secrets (name, sealed) VALUES (?, ?)",
-        name,
-        await seal(publicKey, `secret ${name}`, value),
-      );
+      given.set(name, await seal(publicKey, `secret ${name}`, value));
     },
   };
 
