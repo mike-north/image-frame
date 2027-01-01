@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { demoFetch } from "./backends/demo.ts";
+import { demoFetch, switchDemo } from "./backends/demo.ts";
 import { createBackends } from "./backends/index.ts";
 import type { Checkup } from "./checkup.ts";
 import type { Env } from "./env.ts";
@@ -23,6 +23,7 @@ export class RelayObject extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     const demo = env.DEMO_FRAMES === "true";
+    const isSwitched = switchDemo(ctx.storage.sql, demo);
     this.#relay = new Relay({
       sql: ctx.storage.sql,
       wakeAt: (time) => ctx.waitUntil(ctx.storage.setAlarm(time)),
@@ -33,6 +34,8 @@ export class RelayObject extends DurableObject<Env> {
       openLink: null,
       upgrade: INSTALL_PAGE,
     });
+    // Pictures for frames that weren't there until now may have waited for long, and without an alarm.
+    if (isSwitched) this.#relay.resume();
   }
 
   override alarm(): Promise<void> {

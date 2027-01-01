@@ -350,7 +350,11 @@ it("goes on with made-up frames after a restart, and keeps them apart from real 
 
   const real = open();
   await expect(real.relay.listFrames()).rejects.toThrow("isn't connected");
+  for (const table of ["tasks", "frames", "connections", "demo"]) {
+    expect(real.sql.exec(`SELECT * FROM ${table}`).toArray()).toEqual([]);
+  }
   await connect(real.relay, ...SWITCHBOT);
-  expect((await real.relay.listFrames()).frames.map(({ name }) => name)).toEqual(["Hall"]);
+  const { frames } = await real.relay.listFrames();
+  expect(frames.map((frame) => [frame.frame_id, frame.maker])).toEqual([["hall", "switchbot"]]);
   expect(fake.uploads).toHaveLength(0);
 });

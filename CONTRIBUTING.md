@@ -16,7 +16,8 @@ pnpm dev
 ```
 
 Open http://localhost:8787/owner and choose "Connect my frames". The token is `fake-token` and the
-secret `fake-secret`. The made-up frames start again whenever the relay restarts.
+secret `fake-secret`. Nothing of the made-up frames is left
+once `DEMO_FRAMES` is off.
 
 ## How it fits together
 

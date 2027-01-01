@@ -1,8 +1,10 @@
 # Set up Image Frame with Docker
 
-The relay runs on a computer of yours that is always on, such as a home server. Nothing of it is on Cloudflare.
-Your own programs can use it over REST, and AI apps over MCP. It takes about 20 minutes, a part of it
-waiting.
+The relay runs on a computer of yours that is always on, such as a home server. Your own programs can use it over
+REST, and AI apps over MCP. It takes about 20 minutes, a part of it waiting.
+
+Nothing of it is on Cloudflare. SwitchBot frames still get their pictures through SwitchBot's own cloud. The relay
+also looks up newer versions, which you can [turn off](../README.md#upgrade-with-docker).
 
 Not sure? See the [other ways to run it](../README.md#set-it-up).
 
@@ -17,19 +19,21 @@ Not sure? See the [other ways to run it](../README.md#set-it-up).
 
 ## 1. Make two files
 
+The commands in this guide are for Linux and Mac. On Windows, use them in a
+[WSL](https://learn.microsoft.com/windows/wsl/install) terminal.
+
 Make a folder, such as `image-frame`, and open a terminal in it.
 
-**`passphrase.txt`** holds the passphrase that you sign in to your relay with. On Linux and Mac, this makes a
-random one and shows it:
+**`passphrase.txt`** holds the passphrase that you sign in to your relay with. This makes a random one
+and shows it:
 
 ```sh
 LC_ALL=C tr -dc 'a-km-np-z2-9' </dev/urandom | head -c 20 | sed 's/..../&-/g;s/-$//' > passphrase.txt
-cat passphrase.txt
+cat passphrase.txt; echo
 ```
 
-On Windows, make the file with a text editor, and put at least 16 characters in it. Save the passphrase in your
-password manager too. The relay reads the file as user 1000, which is not you on every computer, so the file must
-stay readable for others.
+Save the passphrase in your password manager too. The relay reads the file as user 1000, which
+isn't you on every computer, so the file must stay readable for others.
 
 **`compose.yaml`** tells Docker what to run:
 
@@ -113,7 +117,7 @@ relay is ready. If it doesn't, `docker compose logs` says why.
 
 **Done.** You can send any picture that has a link which everyone can open. A frame rests for 6 minutes between
 pictures, so a second one waits for a while. [REST](../README.md#rest) has everything else that a program can do,
-and this script sends a picture and waits for it:
+and this script sends a picture and waits for it. Save it as `send.sh`:
 
 ```sh
 #!/bin/sh
@@ -137,6 +141,8 @@ echo "$answer"
 claude mcp add --scope user --transport http image-frame http://localhost:8787/mcp
 claude mcp login image-frame
 ```
+
+If you do step 5 later, run `claude mcp remove --scope user image-frame`, and add it again with your https address.
 
 Then ask it to list your picture frames, and to send one of them a picture.
 
@@ -177,7 +183,7 @@ frames are gone then. Do step 3 again with the values from the SwitchBot app. Yo
 | --- | --- |
 | `docker compose up` ends with an error | `docker compose logs` says what is wrong, in a sentence |
 | The passphrase file can't be read | Run `chmod 644 passphrase.txt`, and start it again |
-| "Too many tries" | Each time that you type the passphrase counts, also when it is right: ten in 15 minutes. Wait, and go on |
+| "Too many tries" | Ten wrong passphrases in 15 minutes lock you out. Wait 15 minutes |
 | "port is already allocated" | Another program uses 8787. Change the first number, as in `"127.0.0.1:8788:8787"`, and use it in every address |
 | The owner page doesn't open from another computer | It works only on the computer itself, or over https |
 | "This link no longer works" | A link to connect frames works once, for 15 minutes. Start again at `/owner` |

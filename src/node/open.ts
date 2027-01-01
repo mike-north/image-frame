@@ -1,6 +1,6 @@
 import { version } from "../../package.json";
 import type { Backend } from "../backends/backend.ts";
-import { demoFetch } from "../backends/demo.ts";
+import { demoFetch, switchDemo } from "../backends/demo.ts";
 import { createBackends } from "../backends/index.ts";
 import { samsung } from "../backends/samsung/index.ts";
 import type { Checkup } from "../checkup.ts";
@@ -149,9 +149,10 @@ export function openRelay({
       set: (name, value) => relay.secrets.set(name, value),
     },
   });
-  const toMakers = home.over(demo ? demoFetch(sql) : fetch);
-  const open = (): Relay =>
-    new Relay({
+  const open = (): Relay => {
+    switchDemo(sql, demo);
+    const toMakers = home.over(demo ? demoFetch(sql) : fetch);
+    return new Relay({
       sql,
       store,
       wakeAt: (time) => {
@@ -172,6 +173,7 @@ export function openRelay({
       ...(vault && { vault }),
       ...(whileWaiting && { whileWaiting }),
     });
+  };
   let relay: Relay;
   let ranLast: string;
   try {

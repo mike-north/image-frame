@@ -3,6 +3,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { version } from "../package.json";
 import { FakeSwitchBot } from "../src/backends/switchbot/fake.ts";
+import { RelayObject } from "../src/cloudflare.ts";
 import type { Env } from "../src/env.ts";
 import worker from "../src/index.ts";
 import { sha256Hex } from "../src/picture.ts";
@@ -903,5 +904,31 @@ describe("the REST API", () => {
     expect(broken.status).toBe(400);
     expect(await broken.json()).toMatchObject({ error: { code: "invalid_input" } });
     expect((await call("nothing")).status).toBe(404);
+  });
+});
+
+describe("made-up frames on Cloudflare", () => {
+  const restart = (DEMO_FRAMES: string) =>
+    runInDurableObject(relay(), async (_, state) => {
+      await state.storage.deleteAlarm();
+      const makers = new RelayObject(state, { ...(env as unknown as Env), DEMO_FRAMES }).makers();
+      // The alarm is set in the background.
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return { makers, alarm: await state.storage.getAlarm() };
+    });
+
+  it("offers only them while they are on, and goes on with real pictures afterwards", async () => {
+    await connect();
+    await relay().handleApi(
+      new Request("https://relay.example/api/v1/frames/hall/pictures", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${await relay().addApiKey("test", "everything")}` },
+        body: JSON.stringify({ image_url: "https://art.example/a.png" }),
+      }),
+    );
+    expect((await restart("true")).makers).toEqual(["SwitchBot (made up)"]);
+    const { makers, alarm } = await restart("");
+    expect(makers).toEqual(["SwitchBot"]);
+    expect(alarm).not.toBeNull();
   });
 });

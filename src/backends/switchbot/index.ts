@@ -208,7 +208,7 @@ function messageFor(error: SwitchBotError): string {
     case "upload_limit":
       return "The frame's upload limit is reached. Remove pictures from its album in the SwitchBot app.";
     case "unauthorized":
-      return "SwitchBot refused the token and secret, or its daily limit of 10,000 calls is used up. Copy both values again, and check that they aren't swapped.";
+      return "SwitchBot refused the token and secret, or its daily limit of 10,000 calls is used up.";
     case "device_not_found":
       return "SwitchBot doesn't know this frame.";
     default:

@@ -40,14 +40,15 @@ Skip this step if you want to use your own frames.
 2. Open **Settings**. Under **Variables and Secrets**, choose **Add**.
 3. Choose the type **Secret**, the name `DEMO_FRAMES` and the value `true`. Then press **Deploy**.
 
-Your relay now has two made-up frames, Hall and Stairs. Nothing that you send them leaves the relay.
+Your relay now offers two made-up frames, Hall and Stairs. You connect them in the next step. Nothing that you send
+them leaves the relay, and links to pictures aren't opened.
 
 ## 4. Connect your frames
 
 1. Open `https://<your relay>/owner`, type your passphrase and press **Connect my frames**.
 2. Fill in the two values. The page says where the SwitchBot app shows them. Made-up frames have made-up values,
    which the page shows too.
-3. Press **Connect**. The page says how many frames it found.
+3. Press **Connect**. The page says how many frames it found. Your AI app comes next.
 
 ## 5. Add it to your AI app
 
@@ -78,8 +79,9 @@ pictures, so a second one waits for a while.
 
 ## Change from made-up frames to your own
 
-Delete `DEMO_FRAMES` in the same place in Cloudflare's dashboard, and deploy. The made-up frames are gone then. Do
-step 4 again with the values from the SwitchBot app. Your AI app stays connected.
+Delete `DEMO_FRAMES` in the same place in Cloudflare's dashboard, and deploy if it asks you to. The made-up frames
+are gone then, and the relay has none until you do step 4 again with the values from the SwitchBot app. Your AI
+app stays connected.
 
 ## If something doesn't work
 
