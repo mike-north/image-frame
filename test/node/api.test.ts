@@ -29,6 +29,7 @@ describeApi(async ({ connected, ready }) => {
     demo: false,
     fetch: fake.fetch,
     upgrade: { url: "https://upgrade.example", nextStep: () => "", advice: () => "" },
+    runsAs: "docker",
   });
   onTestFinished(stop);
   const origin = `http://127.0.0.1:${port}`;
