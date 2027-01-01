@@ -25,6 +25,11 @@
     // Say in LEAKED too which of them may have let the maker's credentials leak.
     "STOPPED": "",
     "LEAKED": "",
-    "MAKERS": "SwitchBot AI Art Frames"
+    "MAKERS": "SwitchBot AI Art Frames",
+    // The same for relays that run with npx and in Docker. The version is the newest one that is out there.
+    // While it is empty, its line isn't published, and those relays read the settings above. After that
+    // they read only their own line, so a version that is bad everywhere goes into every list.
+    "NPX": { "version": "", "oldest_good": "", "stopped": [], "leaked": [] },
+    "DOCKER": { "version": "", "oldest_good": "", "stopped": [], "leaked": [] }
   }
 }

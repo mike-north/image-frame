@@ -16,6 +16,15 @@ export interface Env {
   LEAKED: string;
   /** The makers that the release works with. */
   MAKERS: string;
+  /** What relays that run with npx, or in Docker, are told instead. Left out until there is a version. */
+  NPX?: Latest;
+  DOCKER?: Latest;
+}
+
+/** A relay that runs at home reads its own part if there is one, and otherwise the top level. */
+interface VersionFile extends Latest {
+  npx?: Latest;
+  docker?: Latest;
 }
 
 const RELEASES = "https://github.com/mike-north/image-frame/releases/download";
@@ -36,7 +45,7 @@ export default {
     const ready = env.CLIENT_ID !== "" && version !== "" && !stopped.includes(version);
     if (pathname === "/") return welcomePage(env, ready);
     if (pathname === "/latest.json" && version !== "") {
-      return Response.json(latest(env), {
+      return Response.json(versionFile(env), {
         headers: { "Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*" },
       });
     }
@@ -52,6 +61,13 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 /** Every relay reads this once an hour, to know whether it is behind, or was stopped. */
+const versionFile = (env: Env): VersionFile => ({
+  ...latest(env),
+  ...(env.NPX?.version && { npx: env.NPX }),
+  ...(env.DOCKER?.version && { docker: env.DOCKER }),
+});
+
+/** For relays on Cloudflare, which are the ones that this page installs. */
 const latest = (env: Env): Latest => ({
   version: env.RELEASE_TAG.replace(/^v/, ""),
   oldest_good: env.OLDEST_GOOD,
