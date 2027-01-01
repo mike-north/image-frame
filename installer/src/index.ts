@@ -87,7 +87,7 @@ async function finish(
   const code = query.get("code");
   if (!state || !verifier || query.get("state") !== state) {
     return problemPage(
-      "This sign-in has expired or was already used. If your install had finished before, your relay is fine.",
+      "This sign-in has expired or was already used. If your install had finished before, your relay is fine. Lost its passphrase? Start again, and at the end you can get a new one.",
       400,
     );
   }

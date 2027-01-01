@@ -83,7 +83,7 @@ beforeEach(async () => {
         code: await text(form.get("index.js")),
       };
     }
-    // Cloudflare documents 5 to 50 for accounts.
+    // Cloudflare documents 5 as the smallest page of accounts.
     if (name === "GET /accounts") expect(Number(searchParams.get("per_page"))).toBeGreaterThan(4);
     const result = answers[name];
     return result === undefined
@@ -289,8 +289,14 @@ describe("the install page", () => {
   });
 
   it("doesn't frighten someone who reloads the finished page", async () => {
-    const response = await get("/callback?code=c&state=s");
-    expect(await response.text()).toContain("your relay is fine");
+    const finished = await signIn();
+    await finished.text();
+    expect(finished.headers.get("Set-Cookie")).toContain("Max-Age=0");
+    calls = [];
+    // So the browser asks for the same address again, without the cookie.
+    const again = await get("/callback?code=c&state=s");
+    expect(await again.text()).toContain("your relay is fine");
+    expect(calls).toEqual([]);
   });
 
   it("refuses a sign-in that it didn't start, or that was denied", async () => {
