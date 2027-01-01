@@ -463,6 +463,7 @@ it("plans again when the clock was set back", async () => {
   await pass(8 * MINUTE, () => fake.uploads.length > 0);
   expect(fake.uploads).toHaveLength(1);
   await close();
+});
 
 it("only looks when it is asked to, also when a picture is overdue", async () => {
   const { fake, news, open } = setting();
