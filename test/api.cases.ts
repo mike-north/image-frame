@@ -5,6 +5,7 @@ import { version } from "../package.json";
 import { MAX_WAIT_SECONDS } from "../src/api.ts";
 import type { FakeSwitchBot } from "../src/backends/switchbot/fake.ts";
 import { HTTP_STATUS } from "../src/errors.ts";
+import type { KeyRights } from "../src/relay.ts";
 import * as shapes from "../src/shapes.ts";
 import { Contract, inlined } from "./contract.ts";
 
@@ -25,6 +26,8 @@ export interface ApiOptions {
   connected: boolean;
   /** Whether the owner has set a passphrase. */
   ready: boolean;
+  /** What the key may do. */
+  rights: KeyRights;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -36,8 +39,8 @@ const PNG = `iVBORw0KGgo${"A".repeat(89)}`;
 export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>): void {
   const contract = new Contract();
 
-  async function api({ connected = true, ready = true } = {}) {
-    const setting = await open({ connected, ready });
+  async function api(options: Partial<ApiOptions> = {}) {
+    const setting = await open({ connected: true, ready: true, rights: "everything", ...options });
     const call = async (
       method: string,
       path: string,
@@ -277,6 +280,31 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
         state: "failed",
         sends_at: null,
       });
+    });
+
+    it("S20: for a key that may only look at frames and send pictures", async () => {
+      const { call, refused } = await api({ rights: "pictures" });
+      await call("GET", "/frames");
+      await call("GET", "/frames/hall");
+      await call("GET", "/frames/hall/current-picture");
+      const sent = await call("POST", PICTURES, { image_url: LINK });
+      expect(sent.status).toBe(202);
+      const { task_id } = (await sent.json()) as { task_id: string };
+      expect((await call("GET", `/tasks/${task_id}`)).status).toBe(200);
+      expect((await call("DELETE", `/tasks/${task_id}`)).status).toBe(200);
+
+      for (const [method, path, body] of [
+        ["PATCH", "/frames/hall", { room: "Hall" }],
+        ["POST", COMMANDS, { command: "next" }],
+        ["POST", "/setup-links", undefined],
+        // Ways to write the same that must not get around it.
+        ["POST", "/frames/hall/%63ommands", { command: "next" }],
+        ["POST", "/%73etup-links", undefined],
+        ["POST", "/frames/hall/pictures/../commands", { command: "next" }],
+        ["GET", "/nothing", undefined],
+      ] as const) {
+        expect(await refused(method, path, body)).toBe("403 not_allowed");
+      }
     });
 
     it("before the owner has set a passphrase", async () => {

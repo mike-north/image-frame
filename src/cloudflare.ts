@@ -1,7 +1,14 @@
 import { DurableObject } from "cloudflare:workers";
 import { createBackends, createFetch } from "./backends/index.ts";
 import type { Env } from "./env.ts";
-import { Relay, type SetupForm, type SetupLink, type SetupResult } from "./relay.ts";
+import {
+  type ApiKey,
+  type KeyRights,
+  Relay,
+  type SetupForm,
+  type SetupLink,
+  type SetupResult,
+} from "./relay.ts";
 import { INSTALL_PAGE, type VersionInfo } from "./version.ts";
 
 /**
@@ -63,8 +70,16 @@ export class RelayObject extends DurableObject<Env> {
     return this.#relay.setUp(secret, backend, sealed);
   }
 
-  createApiKey(name: string): Promise<string> {
-    return this.#relay.createApiKey(name);
+  createApiKey(name: string, rights: KeyRights): Promise<string> {
+    return this.#relay.createApiKey(name, rights);
+  }
+
+  apiKeys(): ApiKey[] {
+    return this.#relay.apiKeys();
+  }
+
+  deleteApiKey(id: string): string | null {
+    return this.#relay.deleteApiKey(id);
   }
 
   deleteApiKeys(): number {

@@ -173,7 +173,12 @@ describe("the container", () => {
   });
 
   it("lists frames and sends a picture over REST", async () => {
-    const page = await post("/owner", { passphrase: PASSPHRASE, action: "key" });
+    const page = await post("/owner", {
+      passphrase: PASSPHRASE,
+      action: "key",
+      name: "test",
+      rights: "pictures",
+    });
     apiKey = /ifr_[\w-]{43}/.exec(await page.text())?.[0] ?? "";
     const { frames } = (await api("/frames")) as { frames: { frame_id: string }[] };
     assert.equal(frames.length, 2);
