@@ -10,7 +10,7 @@ export interface Installed {
   origin: string;
   /** Null when a relay was already there and kept the one it has. */
   passphrase: string | null;
-  /** False when its owner turned this address off, which an upgrade leaves as it is. */
+  /** False when this address is off: its owner wanted that, or Cloudflare failed to turn it on. */
   reachable: boolean;
 }
 
@@ -81,12 +81,17 @@ export async function install(
   form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
   form.append(MODULE, new Blob([code], { type: "application/javascript+module" }), MODULE);
   await call("PUT", script, form);
-  // Without a new passphrase it is a plain upgrade, and an owner may have turned the address off.
-  const reachable =
-    passphrase !== null ||
-    (await orNull(call<{ enabled?: boolean }>("GET", `${script}/subdomain`)))?.enabled !== false;
-  if (passphrase)
-    await call("POST", `${script}/subdomain`, { enabled: true, previews_enabled: false });
+  // The relay is in place by now, so a failure here isn't a failed install. Without a new passphrase
+  // it is a plain upgrade, and its owner may have turned the address off.
+  const reachable = await (passphrase
+    ? call("POST", `${script}/subdomain`, { enabled: true, previews_enabled: false }).then(
+        () => true,
+        () => false,
+      )
+    : call<{ enabled?: boolean }>("GET", `${script}/subdomain`).then(
+        ({ enabled }) => enabled !== false,
+        () => true,
+      ));
   return { origin: `https://${SCRIPT}.${subdomain}.workers.dev`, passphrase, reachable };
 }
 

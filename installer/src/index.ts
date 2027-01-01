@@ -252,6 +252,11 @@ const FINISHED =
 /** The rest happens on the relay itself: the credentials for the frames are typed there, never here. */
 function done({ origin, passphrase, reachable }: Installed, healthy: boolean): string {
   const address = escapeHtml(origin);
+  if (passphrase && !reachable) {
+    return `${FINISHED}<h1 class="result">One step is left</h1>
+<p>Your relay is installed, but Cloudflare didn't turn on its address. Wait a minute, then try that step again. You get a new passphrase with it.</p>
+<p><a class="button" href="/start?passphrase=new">Finish the install</a></p>`;
+  }
   return passphrase
     ? `${FINISHED}<h1 class="result">Your relay is ready</h1>
 <form method="post" action="${address}/owner" target="_blank">

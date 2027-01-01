@@ -173,7 +173,9 @@ describe("the install page", () => {
 
   it("finishes an install that stopped halfway, with a new passphrase", async () => {
     delete answers[`POST ${SUBDOMAIN}`];
-    expect(await (await signIn()).text()).toContain("That didn't work");
+    const halfway = await (await signIn()).text();
+    expect(halfway).toContain("One step is left");
+    expect(halfway).toContain('href="/start?passphrase=new"');
 
     answers[SETTINGS] = { bindings: RELAY_BINDINGS };
     answers[`GET ${SUBDOMAIN}`] = { enabled: false };
