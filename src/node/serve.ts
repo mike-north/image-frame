@@ -30,6 +30,7 @@ export async function serve(options: ServeOptions): Promise<Serving> {
   const open = openRelay({ fetch: createFetch(demo), ...rest });
   const front: Omit<Front, "caller" | "isPrivate"> = {
     relay: open.relay,
+    upgradeAdvice: () => open.relay.upgradeAdvice(),
     hasInstallPage: false,
     lastingRelay: () => open.relay,
     OAUTH_KV: createKv(open.sql),

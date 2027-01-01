@@ -70,6 +70,8 @@ export interface Front {
   caller(request: Request): string;
   /** Whether nobody on the way can read this request. Only then may it carry the passphrase. */
   isPrivate(request: Request): boolean;
+  /** What the owner does to upgrade, where no page does it for them. Null if there is nothing to do. */
+  upgradeAdvice?(): string | null;
   /** Whether the install page, which is another site, may hand over the passphrase to be saved. */
   hasInstallPage: boolean;
   /** The relay for use after this request, because what comes with a request may end with it. */
@@ -304,7 +306,13 @@ async function authorize(request: Request, front: FrontWithOAuth): Promise<Respo
 async function owner(request: Request, front: FrontWithOAuth): Promise<Response> {
   const { relay } = front;
   const show = async (message?: string, status = 200) =>
-    ownerPage(await relay.version(), await relay.makers(), message, status);
+    ownerPage(
+      await relay.version(),
+      await relay.makers(),
+      message,
+      status,
+      front.upgradeAdvice?.(),
+    );
   if (request.method !== "POST") return show();
   const form = await request.formData();
   if (isFromAnotherSite(request) && form.get("action") !== "save") return fromAnotherSite();

@@ -8,7 +8,15 @@ import worker from "../src/index.ts";
 import { sha256Hex } from "../src/picture.ts";
 import { TASK_STATES } from "../src/queue.ts";
 import { createKeyPair } from "../src/seal.ts";
-import { compare, LATEST_URL, type Latest, readLatest, UPGRADE_URL } from "../src/version.ts";
+import {
+  advice,
+  compare,
+  INSTALL_PAGE,
+  LATEST_URL,
+  type Latest,
+  readLatest,
+  UPGRADE_URL,
+} from "../src/version.ts";
 import { sealFor } from "./seal.ts";
 import frozenTools from "./tools.json";
 
@@ -403,6 +411,17 @@ describe("the health check", () => {
     expect(
       compare({ version: "0.0.1", oldest_good: "0.0.1", stopped: [], leaked: [] }),
     ).not.toHaveProperty("upgrade_url");
+  });
+
+  it("advises an upgrade only to a version that works", () => {
+    const about = (own: string, stopped: string[], oldest_good = "0.1.0") =>
+      advice({ version: "0.5.0", oldest_good, stopped, leaked: [] }, INSTALL_PAGE, own);
+    expect(about("0.4.0", [])).toContain(UPGRADE_URL);
+    expect(about("0.5.0", [])).toBeNull();
+    // The newest one was stopped. That is nothing to worry about for who has another that works.
+    expect(about("0.4.0", ["0.5.0"])).toBeNull();
+    expect(about("0.4.0", ["0.5.0"], "0.4.5")).toContain("No fixed version");
+    expect(about("0.5.0", ["0.5.0"])).toContain("No fixed version");
   });
 
   it("answers 503 without a passphrase", async () => {
