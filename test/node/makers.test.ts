@@ -42,7 +42,7 @@ async function home(name = "Hall") {
       fetch: (...call) => ways.fetch(...call),
       samsungTvs: {
         ports: tv.ports,
-        isAtHome: (address) => address === "127.0.0.1",
+        isAtHome: (address) => address.startsWith("127.0.0."),
         times: { beforeTransferMs: 0 },
       },
       ...options,
@@ -295,4 +295,34 @@ it("leaves out frames of a maker that it doesn't offer, and has them again later
   const again = open();
   expect((await again.relay.listFrames()).frames).toHaveLength(2);
   await until(() => again.relay.queue.task(task_id).finished);
+});
+
+it("keeps a TV's token only with the connection, and doesn't ask again on the next try", async () => {
+  const { open, tv } = await home();
+  const { relay, sql } = open();
+  const { url } = await relay.createSetupLink("http://localhost");
+  const secret = url.split("/").at(-1) ?? "";
+  const key = (await relay.setupForms(secret))?.[0]?.publicKey ?? "";
+  const attempt = async (address: string) =>
+    relay.setUp(secret, "samsung", await sealFor(key, "samsung", JSON.stringify({ address })));
+  const secrets = () => sql.exec("SELECT * FROM secrets").toArray().length;
+  // Nobody answers at the second address.
+  const failed = await attempt("127.0.0.1, 127.0.0.2");
+  expect(failed.ok).toBe(false);
+  expect([tv.asked, secrets()]).toEqual([1, 0]);
+  expect(await attempt("127.0.0.1")).toEqual({ ok: true, frames: 1 });
+  expect([tv.asked, secrets()]).toEqual([1, 1]);
+});
+
+it("doesn't store a TV's token when its link then connects another maker", async () => {
+  const { open } = await home();
+  const { relay, sql } = open();
+  const { url } = await relay.createSetupLink("http://localhost");
+  const secret = url.split("/").at(-1) ?? "";
+  const key = (await relay.setupForms(secret))?.[0]?.publicKey ?? "";
+  const attempt = async (backend: string, values: object) =>
+    relay.setUp(secret, backend, await sealFor(key, backend, JSON.stringify(values)));
+  expect((await attempt("samsung", { address: "127.0.0.1, 127.0.0.2" })).ok).toBe(false);
+  expect((await attempt(...SWITCHBOT)).ok).toBe(true);
+  expect(sql.exec("SELECT * FROM secrets").toArray()).toEqual([]);
 });
