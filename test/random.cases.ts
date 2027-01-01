@@ -141,7 +141,7 @@ function planFrom(seed: number): Plan {
 interface Attempt {
   at: number;
   wall: number;
-  /** What the maker said that it showed just before. */
+  /** What the maker last said that it showed. Null if it never did. */
   before: string | null;
   /** The relay heard the maker say no. Otherwise it may have arrived, as far as the relay can know. */
   refused: boolean;
@@ -159,6 +159,7 @@ interface Given {
 
 interface Look {
   asked: number;
+  askedWall: number;
   key: string | null;
 }
 
@@ -170,8 +171,8 @@ interface Frame {
   silent: boolean;
   /** What it shows, by the maker's name for it. */
   key: string;
-  changes: { at: number; wall: number }[];
-  /** Answered looks. */
+  changes: { at: number; wall: number; key: string }[];
+  /** Looks whose answer the relay got. */
   looks: Look[];
   /** Calls about it that have no answer yet. */
   open: number;
@@ -223,6 +224,7 @@ class World {
   readonly #given: Given[] = [];
   readonly #calls: { at: number; wall: number }[] = [];
   #problem: Error | null = null;
+  #over = false;
 
   constructor(machine: Machine, seed: number) {
     this.#machine = machine;
@@ -286,6 +288,7 @@ class World {
 
   async #settle(): Promise<void> {
     for (let turn = 0; turn < TURNS; turn++) await null;
+    if (this.#over) return;
     if (this.#problem) throw this.#problem;
     this.#checkTasks();
   }
@@ -313,6 +316,10 @@ class World {
   readonly warned = (...words: unknown[]): void => {
     if (!words.join(" ").includes("gave an answer that could not be used")) return;
     this.#unexpected(new Error(`It warned: ${words.join(" ")}`));
+  };
+
+  readonly complained = (...words: unknown[]): void => {
+    this.#unexpected(new Error(`It complained: ${words.join(" ")}`));
   };
 
   // ---- The relay
@@ -377,20 +384,21 @@ class World {
             .filter(({ present }) => present)
             .map(({ id, device }) => ({ device_id: device, name: id, model: "M", extra: {} })),
         ),
-      status: (device) => {
-        const asked = this.#now;
-        return call(device, (frame): DeviceStatus => {
-          const key = frame.silent ? null : frame.key;
-          frame.looks.push({ asked, key });
-          return {
+      status: async (device) => {
+        const [asked, askedWall] = [this.#now, this.wall()];
+        const status = await call(
+          device,
+          (frame): DeviceStatus => ({
             online: frame.online,
             battery: 50,
             firmware: "1",
-            image_key: key,
+            image_key: frame.silent ? null : frame.key,
             image_url: null,
             extra: {},
-          };
-        });
+          }),
+        );
+        this.#frame(device).looks.push({ asked, askedWall, key: status.image_key });
+        return status;
       },
       send: async (device, { value }) => {
         const frame = this.#frame(device);
@@ -525,7 +533,7 @@ class World {
   #change(frame: Frame, key: string): void {
     this.#note(`${frame.id} shows: ${key}`);
     frame.key = key;
-    frame.changes.push({ at: this.#now, wall: this.wall() });
+    frame.changes.push({ at: this.#now, wall: this.wall(), key });
   }
 
   // ---- The promises
@@ -559,7 +567,11 @@ class World {
     const look = frame.looks.at(-1);
     if (!look || look.key === null) return;
     const seen = frame.changes.filter(({ at }) => at <= look.asked).at(-1);
-    if (seen && this.#tooSoon(seen, restMs - SLOWEST_MS)) {
+    // The relay counts from when it asked, and the change may have come just before the answer (#90).
+    const first = frame.looks.find(({ key }) => key === seen?.key);
+    const early = first && seen && first.asked < seen.at;
+    const since = early ? { at: first.asked, wall: first.askedWall } : seen;
+    if (since && this.#tooSoon(since, restMs)) {
       this.#broken("S6: no rest since the last change, which the relay had seen");
     }
   }
@@ -598,7 +610,8 @@ class World {
         this.#broken(`S11: it sends ${value} again without having seen that nothing changed`);
       }
     }
-    const attempt = { at: this.#now, wall: this.wall(), before: frame.key, refused: false };
+    const before = frame.looks.findLast(({ key }) => key !== null)?.key ?? null;
+    const attempt = { at: this.#now, wall: this.wall(), before, refused: false };
     given.attempts.push(attempt);
     return attempt;
   }
@@ -631,6 +644,13 @@ class World {
     }
   }
 
+  #sawChange(id: string, first: Attempt | undefined): boolean {
+    const looks = this.#frames.find((frame) => frame.id === id)?.looks ?? [];
+    return looks.some(
+      ({ asked, key }) => first && asked >= first.at && key !== null && key !== first.before,
+    );
+  }
+
   #checkTasks(): void {
     if (!this.#running) return;
     this.#checkPrompt();
@@ -641,7 +661,11 @@ class World {
       given.ended = true;
       const { value } = given.input.picture.image;
       this.#note(`${value} is ${state}: ${message}`);
-      const tries = given.attempts.filter(({ refused }) => !refused).length;
+      const tried = given.attempts.filter(({ refused }) => !refused);
+      const tries = tried.length;
+      if (state === "probably_showing" && !this.#sawChange(given.frame, tried[0])) {
+        this.#broken(`S12: ${value} is ${state}, but the maker never said that anything changed`);
+      }
       if (attempts !== tries) this.#broken(`${value} says ${attempts} attempts, not ${tries}`);
       const sent = tries > 0;
       if (sent && (state === "failed" || state === "cancelled" || state === "replaced")) {
@@ -675,7 +699,7 @@ class World {
     const order = this.#given.length + 1;
     const value = `picture ${order}`;
     const sendBefore =
-      random() < 0.3 ? this.wall() + between(random, 2 * SECOND, 15 * MINUTE) : null;
+      random() < 0.4 ? this.wall() + between(random, 2 * SECOND, 10 * MINUTE) : null;
     const input = {
       frame_id: frame.id,
       request_id: `request ${order}`,
@@ -779,6 +803,15 @@ class World {
     }
   }
 
+  /** Stops the relay, so that its host can let go of everything. */
+  async end(): Promise<void> {
+    this.#over = true;
+    void this.#running?.stop();
+    this.#running = null;
+    this.#life++;
+    await this.#pass(10 * SECOND);
+  }
+
   async run({ actions }: Plan): Promise<void> {
     this.#start();
     this.#ask((relay) => relay.listFrames());
@@ -840,6 +873,7 @@ async function tryOut(withMachine: WithMachine, plan: Plan): Promise<Outcome> {
     vi.stubGlobal("setTimeout", world.setTimeout);
     vi.stubGlobal("clearTimeout", world.clearTimeout);
     vi.spyOn(console, "warn").mockImplementation(world.warned);
+    vi.spyOn(console, "error").mockImplementation(world.complained);
     try {
       await world.run(plan);
       outcome = { broken: null, log: world.log };
@@ -847,6 +881,7 @@ async function tryOut(withMachine: WithMachine, plan: Plan): Promise<Outcome> {
       const { message, stack } = error as Error;
       outcome = { broken: error instanceof BrokenPromise ? message : `${stack}`, log: world.log };
     } finally {
+      await world.end();
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
     }

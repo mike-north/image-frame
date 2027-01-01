@@ -192,7 +192,8 @@ what descriptions say, such as a limit in words, so look at those yourself.
 
 `test/random.cases.ts` makes up orders of events: pictures, cancels, restarts, rate limits, lost answers,
 frames that go offline, wrong clocks. It runs the relay through them with its own clock and a pretend maker,
-and checks after every step that the promises in the spec hold. `pnpm check` tries the same few orders each
+and checks after every step that the promises about sending hold: S6, S7, S9 to S12, and that
+nothing is held up. `pnpm check` tries the same few orders each
 time. After a change to `src/queue.ts` or `src/calls.ts`, try more, and begin at another seed:
 
 ```sh
