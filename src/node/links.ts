@@ -78,6 +78,12 @@ export function openLinks({ mayConnect = isPublic, port = 443, ca }: LinkOptions
       });
       asked.on("response", resolve);
       asked.on("error", reject);
+      // Without these, some answers, such as HTTP 101, would end neither way.
+      asked.on("upgrade", (_, socket) => {
+        socket.destroy();
+        reject(new Error("The server wants to speak something other than HTTP."));
+      });
+      asked.on("close", () => reject(new Error("The connection ended without an answer.")));
       asked.end();
     });
     const { statusCode = 0, headers } = response;

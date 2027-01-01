@@ -15,6 +15,8 @@ export type FakeStore =
   /** Stores the file and never says so. */
   | "silent"
   | "full"
+  /** Takes the file first, and then says that it is full. */
+  | "full-after"
   /** Someone begins to watch while the file is being stored. */
   | "watching";
 
@@ -35,6 +37,8 @@ export class FakeTv {
   /** Whether the transfer of a file is encrypted. */
   secured = true;
   artAnswers = true;
+  /** Accepts connections, and then says nothing at all. */
+  silent = false;
   nextStores: FakeStore[] = [];
   tokens = new Set<string>();
   /** How often it asked its owner. */
@@ -59,7 +63,13 @@ export class FakeTv {
   async start(): Promise<this> {
     this.#info = createServer((_, response) => response.end(JSON.stringify(this.#describe())));
     this.#channel = createSecureServer(this.certificate);
-    const sockets = new WebSocketServer({ server: this.#channel });
+    const sockets = new WebSocketServer({ noServer: true });
+    this.#channel.on("upgrade", (request, socket, head) => {
+      if (this.silent) return;
+      sockets.handleUpgrade(request, socket, head, (each) =>
+        sockets.emit("connection", each, request),
+      );
+    });
     this.#sockets = sockets;
     sockets.on("connection", (socket, request) => this.#greet(socket, request.url ?? ""));
     this.ports = {
@@ -181,6 +191,9 @@ export class FakeTv {
         if (store === "full") return fail(-11);
         const port = await this.#receive((file) => {
           const content_id = `MY_F${String(this.pictures.size + 1).padStart(4, "0")}`;
+          if (store === "full-after") {
+            return tell({ event: "error", error_code: "-11", request_id: request.id });
+          }
           this.pictures.set(content_id, file);
           if (store === "watching") this.artMode = "off";
           // The 2022 TV doesn't say which upload it means.

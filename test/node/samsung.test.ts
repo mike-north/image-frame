@@ -279,8 +279,8 @@ describe("when something goes wrong", () => {
     await expect(relay.send(tv.id, base64(JPEG), {})).rejects.toMatchObject({ failure: "unknown" });
   });
 
-  it("says so when the TV is full", async () => {
-    const tv = await startTv({ nextStores: ["full"] });
+  it.each(["full", "full-after"] as const)("says so when the TV is %s", async (store) => {
+    const tv = await startTv({ nextStores: [store] });
     const relay = connectTo(tv);
     await relay.pair();
     await expect(relay.send(tv.id, base64(JPEG), {})).rejects.toMatchObject({
@@ -310,16 +310,51 @@ describe("when something goes wrong", () => {
     });
   });
 
-  it("remembers the picture of a TV that was turned off, and claims nothing before it saw one", async () => {
+  it("says nothing about the picture of a TV that is off, so that no second try is made", async () => {
     const tv = await startTv();
     const relay = connectTo(tv);
     await relay.pair();
-    const { image_key } = await relay.status(tv.id);
+    await relay.send(tv.id, base64(JPEG), {});
     await tv.stop();
-    expect(await relay.status(tv.id)).toMatchObject({ online: false, image_key });
-    await expect(relay.restart().status(tv.id)).rejects.toMatchObject({ failure: "retry" });
+    expect(await relay.status(tv.id)).toMatchObject({ online: false, image_key: null });
     // Left out of the list, its waiting picture would count as failed.
     await expect(relay.listFrames()).rejects.toMatchObject({ failure: "retry" });
+  });
+
+  it("S12: takes no answer about the picture for an answer", async () => {
+    const tv = await startTv();
+    const relay = connectTo(tv);
+    await relay.pair();
+    tv.reported = { content_id: undefined };
+    await expect(relay.status(tv.id)).rejects.toMatchObject({ reason: "no_answer" });
+  });
+
+  it("works again after a TV went silent in the middle of connecting", async () => {
+    const tv = await startTv();
+    const relay = connectTo(tv, { times: { ...times, connectMs: 200 } });
+    await relay.pair();
+    const { channel } = tv.ports;
+    tv.silent = true;
+    await relay.status(tv.id).catch(() => {});
+    tv.silent = false;
+    expect(tv.ports.channel).toBe(channel);
+    expect(await relay.status(tv.id)).toMatchObject({ online: true });
+  });
+
+  it("asks nothing and keeps nothing once the setup was given up", async () => {
+    const tv = await startTv();
+    const { home, kept } = connectTo(tv);
+    const address = "https://samsung-tv.invalid/tvs";
+    const init = {
+      method: "POST",
+      headers: { "tv-addresses": "127.0.0.1" },
+      signal: AbortSignal.abort(),
+    };
+    await home
+      .over(fetch)(address, init)
+      .catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect([tv.asked, kept.size]).toEqual([0, 0]);
   });
 
   it("sends nothing to another TV that has taken over the address", async () => {
@@ -406,10 +441,19 @@ it("works through the whole relay over REST, and S4: keeps the TV's token sealed
   });
   const tv = await startTv();
   const links = await servePicture(PNG);
+  let inVault = "";
   const opened = openRelay({
     links,
     folder: tempFolder(),
     upgrade: { url: "https://upgrade.example", nextStep: "Upgrade it.", advice: "Upgrade it." },
+    // As on a computer with a place for secrets.
+    vault: {
+      put: async (_, privateKey) => {
+        inVault = privateKey;
+        return "in the vault";
+      },
+      get: async () => inVault,
+    },
     samsungTvs: { ports: tv.ports, isAtHome, times: { beforeTransferMs: 0 } },
   });
   onTestFinished(() => opened.close());

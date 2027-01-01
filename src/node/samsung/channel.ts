@@ -120,14 +120,13 @@ class Channel {
     const query = new URLSearchParams({ name: APP_NAME, ...(access && { token: access.token }) });
     const socket = new WebSocket(`wss://${address}:${port}/api/v2/channels/${name}?${query}`, {
       createConnection: () => connection,
-      handshakeTimeout: times.connectMs,
       maxPayload: 4_000_000,
       perMessageDeflate: false,
     });
     // Made before the connection opens, so that no early message is missed.
     const channel = new Channel(socket, certificate);
     try {
-      await once(socket, "open");
+      await once(socket, "open", { signal: AbortSignal.timeout(times.connectMs) });
       return channel;
     } catch (error) {
       channel.close();
@@ -140,9 +139,9 @@ class Channel {
   }
 
   /** The first message for which `find` gives something. Null if none came in time. */
-  async next<T>(find: (message: Json) => T | undefined, ms: number): Promise<T | null> {
+  async next<T>(find: (message: Json) => T | undefined, ms: number, from = 0): Promise<T | null> {
     const until = Date.now() + ms;
-    for (let index = 0; ; ) {
+    for (let index = from; ; ) {
       for (; index < this.#messages.length; index++) {
         const found = find(this.#messages[index] ?? {});
         if (found !== undefined) return found;
@@ -159,6 +158,11 @@ class Channel {
         this.#waiters.add(done);
       });
     }
+  }
+
+  /** How many messages came so far, to look only at later ones. */
+  get received(): number {
+    return this.#messages.length;
   }
 
   close(): void {
@@ -222,6 +226,15 @@ const MESSAGES: Record<number, [BackendReason, string]> = {
   [-14]: ["frame_full", "The TV has no room for more pictures. Delete some under My Photos."],
 };
 
+function refusedWith({ error_code }: Json): TvError {
+  const code = Number(error_code);
+  const [reason, message] = MESSAGES[code] ?? [
+    "refused",
+    `The TV refused, with its error ${code}.`,
+  ];
+  return new TvError(reason, message, { code });
+}
+
 /** The TV's art channel, which is undocumented. What is known comes from others' work on it. */
 export class ArtChannel {
   readonly #channel: Channel;
@@ -264,14 +277,7 @@ export class ArtChannel {
       (message) => artMessage(message, ({ request_id, id: old }) => (request_id ?? old) === id),
       this.#place.times.answerMs,
     );
-    if (reply?.event === "error") {
-      const code = Number(reply.error_code);
-      const [reason, message] = MESSAGES[code] ?? [
-        "refused",
-        `The TV refused, with its error ${code}.`,
-      ];
-      throw new TvError(reason, message, { code });
-    }
+    if (reply?.event === "error") throw refusedWith(reply);
     return reply;
   }
 
@@ -328,6 +334,8 @@ export class ArtChannel {
       );
       const length = Buffer.alloc(4);
       length.writeUInt32BE(header.length);
+      // Some TVs don't say which upload they mean, so at least nothing from before counts.
+      const before = this.#channel.received;
       socket.write(Buffer.concat([length, header]));
       socket.end(file);
       const added = await this.#channel.next(
@@ -340,7 +348,9 @@ export class ArtChannel {
             );
           }),
         times.storeMs,
+        before,
       );
+      if (added?.event === "error") throw refusedWith(added);
       if (added?.event === "image_added" && typeof added.content_id === "string") {
         return added.content_id;
       }

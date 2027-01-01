@@ -457,7 +457,7 @@ export class Relay {
       const row = this.#sql
         .exec<{ sealed: string }>("SELECT sealed FROM secrets WHERE name = ?", name)
         .toArray()[0];
-      return row ? open(await this.#keyPair(), `secret ${name}`, row.sealed) : null;
+      return row ? open(await this.#openKeyPair(), `secret ${name}`, row.sealed) : null;
     },
     set: async (name: string, value: string): Promise<void> => {
       const { publicKey } = await this.#keyPair();

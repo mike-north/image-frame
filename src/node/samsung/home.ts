@@ -63,8 +63,6 @@ export class SamsungHome {
   readonly #isAtHome: (address: string) => boolean;
   /** Where each TV was found last. */
   readonly #addresses = new Map<string, string>();
-  /** What was selected when a TV last answered, for while it is off. */
-  readonly #selected = new Map<string, string>();
   /** A file that a TV stored and hasn't shown yet, so that a second try doesn't store it twice. */
   readonly #stored = new Map<string, { file: string; contentId: string }>();
   /** One conversation with a TV at a time. */
@@ -105,7 +103,10 @@ export class SamsungHome {
   async #do(request: Request): Promise<unknown> {
     const [, , id = "", what = ""] = new URL(request.url).pathname.split("/");
     const addresses = this.#addressesIn(request);
-    if (id === "") return request.method === "POST" ? this.#pair(addresses) : this.#list(addresses);
+    if (id === "")
+      return request.method === "POST"
+        ? this.#pair(addresses, request.signal)
+        : this.#list(addresses);
     const device = decodeURIComponent(id);
     return this.#inTurn(device, async () => {
       if (what === "status") return this.#status(device, addresses);
@@ -133,11 +134,11 @@ export class SamsungHome {
    * Lets the TVs ask the owner, who is filling in the setup page. Nothing else may make a TV ask: another
    * device at its address could take its place, and the question would come up while someone watches.
    */
-  async #pair(addresses: string[]): Promise<object> {
+  async #pair(addresses: string[], signal: AbortSignal): Promise<object> {
     const done = await Promise.allSettled(
       addresses.map(async (address) => {
         const tv = await this.#describe(address);
-        await this.#inTurn(tv.id, () => this.#makeSureOfAccess(tv));
+        await this.#inTurn(tv.id, () => this.#makeSureOfAccess(tv, signal));
       }),
     );
     for (const each of done) if (each.status === "rejected") throw each.reason;
@@ -197,7 +198,7 @@ export class SamsungHome {
     throw new UnreachableError();
   }
 
-  async #makeSureOfAccess(tv: Tv): Promise<void> {
+  async #makeSureOfAccess(tv: Tv, signal: AbortSignal): Promise<void> {
     const access = await this.#access(tv.id);
     if (access) {
       try {
@@ -207,6 +208,8 @@ export class SamsungHome {
         if (!(error instanceof NotAllowedError)) throw error;
       }
     }
+    // The owner was told that it failed, and isn't at the TV any more.
+    mustNotBeLate(signal);
     const given = await askToAllow(this.#place(tv));
     const art = await ArtChannel.open(this.#place(tv), given);
     try {
@@ -214,6 +217,7 @@ export class SamsungHome {
     } finally {
       art.close();
     }
+    mustNotBeLate(signal);
     await this.#secrets.set(secretName(tv.id), JSON.stringify(given));
   }
 
@@ -236,10 +240,9 @@ export class SamsungHome {
       return await this.#look(tv);
     } catch (error) {
       isOff ||= error instanceof UnreachableError;
-      // A TV that is off still has its picture. Without having seen it, nothing can be said.
-      const selected = this.#selected.get(id);
-      if (!isOff || selected === undefined || error instanceof NotAllowedError) throw error;
-      return { online: false, content_id: selected, extra: {} };
+      if (!isOff || error instanceof NotAllowedError) throw error;
+      // What it showed before doesn't count: a picture may have been sent since.
+      return { online: false, content_id: null, extra: {} };
     }
   }
 
@@ -249,8 +252,10 @@ export class SamsungHome {
       const mode = await artMode(art);
       const { event, id, request_id, target_client_id, ...current } =
         await art.need("get_current_artwork");
-      const content_id = String(current.content_id ?? "");
-      this.#selected.set(tv.id, content_id);
+      const { content_id } = current;
+      if (typeof content_id !== "string" || content_id === "") {
+        throw new TvError("no_answer", "The TV didn't say which picture it shows.");
+      }
       return {
         online: mode === "on" && !isAsleep(tv, mode),
         content_id,
@@ -268,10 +273,6 @@ export class SamsungHome {
     extra: MakerFields,
     signal: AbortSignal,
   ): Promise<void> {
-    // A try that was given up must not change the TV later.
-    const mustNotBeLate = () => {
-      if (signal.aborted) throw tookTooLong();
-    };
     const type = typeOf(bytes);
     const tv = await this.#find(id, addresses);
     const art = await this.#openArt(tv);
@@ -279,7 +280,7 @@ export class SamsungHome {
       await mustShowArt(tv, art);
       const file = createHash("sha256").update(JSON.stringify(extra)).update(bytes).digest("hex");
       const stored = this.#stored.get(id);
-      mustNotBeLate();
+      mustNotBeLate(signal);
       if (stored?.file === file) {
         const found = await select(art, stored.contentId);
         // Used once: the same picture sent again later is a new one, and the TV has to say so.
@@ -291,7 +292,7 @@ export class SamsungHome {
       this.#stored.set(id, { file, contentId });
       // Storing takes a while, and someone may have begun to watch.
       await mustShowArt(tv, art);
-      mustNotBeLate();
+      mustNotBeLate(signal);
       const found = await select(art, contentId);
       this.#stored.delete(id);
       if (!found) {
@@ -340,6 +341,11 @@ async function read(address: string, port: number, ms: number): Promise<string> 
 
 const tookTooLong = () =>
   new TvError("no_answer", "The TV took too long, so it isn't known what it did.");
+
+/** What was given up must not change anything later. */
+function mustNotBeLate(signal: AbortSignal): void {
+  if (signal.aborted) throw tookTooLong();
+}
 
 const PNG_START = Buffer.from("89504e470d0a1a0a", "hex");
 

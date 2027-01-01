@@ -38,7 +38,7 @@ export const SAMSUNG_TRAITS: FrameTraits = {
 
 /** Longer than the relay's side waits for a TV in the usual case. Nothing may hold up other frames. */
 const CALL_MS = MINUTE;
-/** The owner has to find the remote. This holds nothing up. */
+/** The owner has to find the remote. */
 const PAIR_MS = 2 * MINUTE;
 
 /** All that the home side can do: let TVs ask their owner, list them, look at one, show a picture. */
@@ -81,8 +81,8 @@ export interface TvAnswer {
 
 export interface TvStatusAnswer {
   online: boolean;
-  /** The TV's own id for the picture that is selected for Art Mode. */
-  content_id: string;
+  /** The TV's own id for the picture that is selected for Art Mode. Null while it is off. */
+  content_id: string | null;
   extra: MakerFields;
 }
 
@@ -123,7 +123,7 @@ const isTv = (value: unknown): value is TvAnswer =>
 const isStatus = (value: unknown): value is MakerFields & TvStatusAnswer =>
   isObject(value) &&
   typeof value.online === "boolean" &&
-  typeof value.content_id === "string" &&
+  (typeof value.content_id === "string" || value.content_id === null) &&
   isObject(value.extra);
 
 const noAnswer = (cause?: unknown) =>

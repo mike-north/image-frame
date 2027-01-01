@@ -36,7 +36,7 @@ export async function download(
   const signal = AbortSignal.timeout(maxMs);
   let url = checked(link);
   for (let redirects = 0; ; redirects++) {
-    const opened = await open(url, signal).catch(cantOpen);
+    const opened = await inTime(open(url, signal), signal).catch(cantOpen);
     try {
       const { status, location } = opened;
       if ([301, 302, 303, 307, 308].includes(status) && location !== null) {
@@ -51,6 +51,14 @@ export async function download(
       opened.close();
     }
   }
+}
+
+/** Nothing may wait longer, whatever a host does with the signal, because other frames wait too. */
+function inTime<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    work.then(resolve, reject);
+  });
 }
 
 const bad = (message: string) => new BackendError("permanent", message, { reason: "bad_picture" });

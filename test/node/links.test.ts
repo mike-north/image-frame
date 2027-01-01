@@ -203,6 +203,24 @@ describe("downloading a picture for a maker that takes files alone", () => {
     expect(String(error)).not.toContain("SECRET");
   });
 
+  it("ends when the server wants another protocol, or when a host never answers", async () => {
+    const server = createServer(certificate);
+    server.on("connection", (socket) => socket.on("error", () => {}));
+    server.on("request", (request) =>
+      request.socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n",
+      ),
+    );
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => void server.close());
+    const { port } = server.address() as AddressInfo;
+    const opener = openLinks({ port, ca: certificate.cert, mayConnect: () => true });
+    const limits = { maxBytes: 1000, maxMs: 300 };
+    await expect(download("https://localhost/", opener, limits)).rejects.toMatchObject(CANT_OPEN);
+    const never = () => new Promise<never>(() => {});
+    await expect(download("https://localhost/", never, limits)).rejects.toMatchObject(CANT_OPEN);
+  });
+
   it("tells the status, and nothing of what it found or where", async () => {
     const { open } = await serve((request, response) => {
       response.writeHead(Number(request.url?.slice(1)), { location: "" }).end("SECRET");
