@@ -1,0 +1,1088 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Image Frame Relay",
+    "version": "v1",
+    "summary": "Gets finished pictures onto digital picture frames, gently.",
+    "description": "The REST API of a relay that its owner runs. It passes finished pictures on to the maker of the frames, and never resizes, crops or recolours one.\n\n**Sending.** `POST /frames/{frame_id}/pictures` answers at once with a task. The relay sends the picture when the frame has rested, and nothing can skip that rest. Only the newest waiting picture for a frame is kept. Follow the task with `GET /tasks/{task_id}?wait=50`.\n\n**Errors.** Every error is JSON with a `code` for programs, and a `message` and a `next_step` for people. An address or method that isn't described here answers 404 with the code `not_found`, if the key is right. Where the relay runs has limits of its own, such as on the size of a request, and so has a proxy in front of it. Their errors may not be JSON. Neither is the answer of a relay whose owner hasn't set a passphrase yet: it answers every request with 503 and a web page.\n\n**What may be added.** Ignore fields and codes you don't know. The relay ignores fields it doesn't know in a request.\n\n**Times** are ISO 8601 in UTC."
+  },
+  "servers": [
+    {
+      "url": "https://{relay}/api/v1",
+      "description": "Your own relay",
+      "variables": {
+        "relay": {
+          "default": "relay.example",
+          "description": "The address of the relay, without https://."
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "key": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Frames"
+    },
+    {
+      "name": "Tasks"
+    },
+    {
+      "name": "Setting up"
+    }
+  ],
+  "paths": {
+    "/frames": {
+      "get": {
+        "operationId": "listFrames",
+        "tags": ["Frames"],
+        "summary": "List the frames",
+        "description": "Lists the frames by name. The relay first asks the maker about each one that it hasn't asked about in the last 5 minutes, and waits at most 5 seconds for that. Once an hour at most, it also reads the maker's list of frames again, which finds new frames and can take up to 30 seconds more when the maker is slow. If the maker doesn't answer, this gives what was last known: see `checked_at`.",
+        "responses": {
+          "200": {
+            "description": "The frames, and how many calls to the maker are left.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "`not_set_up`: no maker is connected yet. Make a setup link for the owner.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Stopped"
+          }
+        }
+      }
+    },
+    "/frames/{frame_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/frame_id"
+        }
+      ],
+      "get": {
+        "operationId": "getFrame",
+        "tags": ["Frames"],
+        "summary": "Get one frame",
+        "description": "Asks the maker first, unless it did so in the last 5 minutes, and waits at most 5 seconds for that. It doesn't look for new frames: only the list does.",
+        "responses": {
+          "200": {
+            "description": "The frame.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Frame"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "`frame_not_found`: there is no such frame. `next_step` lists the frames there are. This is also the answer while no maker is connected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Stopped"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "describeFrame",
+        "tags": ["Frames"],
+        "summary": "Note a frame's room and size",
+        "description": "Notes what the maker's API doesn't say, so that senders can prepare the right picture. The relay doesn't check pictures against it. What is left out stays as it is, and null forgets a value. A frame has both a width and a height or neither, so a change that leaves it with only one is refused. If the maker reports a room, that one replaces yours when the list is next read.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameDetails"
+              },
+              "example": {
+                "room": "Dining room",
+                "width": 1200,
+                "height": 1600
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The frame as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Frame"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_input`: the body is not JSON, or something in it is wrong. `message` says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "`frame_not_found`: there is no such frame. `next_step` lists the frames there are. This is also the answer while no maker is connected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Stopped"
+          }
+        }
+      }
+    },
+    "/frames/{frame_id}/current-picture": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/frame_id"
+        }
+      ],
+      "get": {
+        "operationId": "getCurrentPicture",
+        "tags": ["Frames"],
+        "summary": "Get a link to the current picture",
+        "description": "Asks the maker for a temporary link to the picture that it believes is showing. Anyone with the link can open it until it expires.",
+        "responses": {
+          "200": {
+            "description": "The link, or null if the maker gives none.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentPicture"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "`frame_not_found`: there is no such frame. `next_step` lists the frames there are. This is also the answer while no maker is connected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`limit_reached`: the day's calls to the maker are used up, apart from those kept for sending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "502": {
+            "description": "`backend_failed`: the maker didn't answer, or refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Stopped"
+          }
+        }
+      }
+    },
+    "/frames/{frame_id}/pictures": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/frame_id"
+        }
+      ],
+      "post": {
+        "operationId": "sendPicture",
+        "tags": ["Frames"],
+        "summary": "Send a picture",
+        "description": "Queues a finished picture for the frame. It is passed on unchanged when the frame has rested. A picture that is still waiting for that frame is replaced, and its task ends as `replaced`.\n\nA call with a `request_id` that was used before, for the same frame, picture and `maker_fields`, sends nothing. It answers 202 with the task of the first call as it is now, which may be finished. The relay forgets a `request_id` together with its task.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Picture"
+              },
+              "example": {
+                "image_url": "https://example.com/finished.png",
+                "reference": "my-picture",
+                "request_id": "2027-01-01-hall"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The task.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "required": true,
+                "description": "The task's address, as a path from the relay's root.",
+                "schema": {
+                  "type": "string",
+                  "example": "/api/v1/tasks/task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_input`: the body is not JSON, or something in it is wrong. `message` says what. Also when the `request_id` was used for another frame or picture, or with other `maker_fields`. Those must be the same JSON, with the fields in the same order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "`frame_not_found`: there is no such frame. `next_step` lists the frames there are.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_set_up`: no maker is connected yet. Make a setup link for the owner.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`file_too_large`: the file in `image_base64` is larger than the frame's `max_file_bytes`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Stopped"
+          }
+        }
+      }
+    },
+    "/frames/{frame_id}/commands": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/frame_id"
+        }
+      ],
+      "post": {
+        "operationId": "sendCommand",
+        "tags": ["Frames"],
+        "summary": "Send another command",
+        "description": "Rarely needed. Sends the frame a command of its maker's own API, other than a picture. It is passed on as given, also when the relay doesn't know it. It is never queued: it goes out at once or not at all. The frame rests after it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Command"
+              },
+              "example": {
+                "command": "next"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The maker accepted the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_input`: the body is not JSON, or something in it is wrong. `message` says what. Also when the command deletes or resets, or would send a picture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "`frame_not_found`: there is no such frame. `next_step` lists the frames there are.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_set_up`: no maker is connected yet. `resting`: the frame rests until its `next_send_at`. This is also the answer when the day's calls to the maker are used up, apart from some that are kept for pictures already sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "502": {
+            "description": "`backend_failed`: the frame is offline, or the maker refused the command or didn't answer. `next_step` says whether it may have been done all the same.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Stopped"
+          }
+        }
+      }
+    },
+    "/tasks/{task_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/task_id"
+        }
+      ],
+      "get": {
+        "operationId": "getTask",
+        "tags": ["Tasks"],
+        "summary": "Get a task, or wait for it",
+        "parameters": [
+          {
+            "name": "wait",
+            "in": "query",
+            "description": "How many seconds to wait for the task to finish. It answers as soon as the task is finished, or after this time with where it stands. More than 50 counts as 50. Less than 0, or text that isn't a number, counts as 0.",
+            "schema": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The task as it is now, finished or not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "`task_not_found`: there is no such task, or it finished more than 30 days ago and was forgotten.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Stopped"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "cancelTask",
+        "tags": ["Tasks"],
+        "summary": "Cancel a task",
+        "description": "Cancels a picture that waits. Cancelling it again gives the same answer.",
+        "responses": {
+          "200": {
+            "description": "The cancelled task.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "`task_not_found`: there is no such task, or it finished more than 30 days ago and was forgotten.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_late`: the picture is being sent or was sent, or the task ended in another way.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Stopped"
+          }
+        }
+      }
+    },
+    "/setup-links": {
+      "post": {
+        "operationId": "createSetupLink",
+        "tags": ["Setting up"],
+        "summary": "Make a setup link",
+        "description": "Makes a link for the owner to connect the relay to the frames' maker, or to replace the credentials. Give it only to the owner. The request has no body.",
+        "responses": {
+          "201": {
+            "description": "The link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupLink"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Stopped"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "key": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "An API key, which the owner makes at `/owner` on the relay."
+      }
+    },
+    "parameters": {
+      "frame_id": {
+        "name": "frame_id",
+        "in": "path",
+        "required": true,
+        "description": "The `frame_id` from the list of frames.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "hall"
+      },
+      "task_id": {
+        "name": "task_id",
+        "in": "path",
+        "required": true,
+        "description": "The `task_id` of a task.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "`unauthorized`: the API key is missing or wrong.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "WWW-Authenticate": {
+            "required": true,
+            "description": "How to sign in.",
+            "schema": {
+              "type": "string",
+              "example": "Bearer"
+            }
+          }
+        }
+      },
+      "Internal": {
+        "description": "`internal`: something unexpected went wrong in the relay. Its log says what.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Stopped": {
+        "description": "`stopped`: this version of the relay has a serious problem, so it does nothing until the owner upgrades it. Nothing that waits is lost.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Picture": {
+        "type": "object",
+        "description": "A finished picture. Give either `image_url` or `image_base64`.",
+        "oneOf": [
+          {
+            "required": ["image_url"]
+          },
+          {
+            "required": ["image_base64"]
+          }
+        ],
+        "properties": {
+          "image_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "A direct https link to a finished JPEG or PNG, of at most 4,000 characters. The frames' maker opens it when the picture is sent, so it must still work at the task's `sends_at`."
+          },
+          "image_base64": {
+            "type": "string",
+            "description": "Or the JPEG or PNG file itself as base64, with or without `data:image/png;base64,` or `data:image/jpeg;base64,` in front. It is passed on exactly as given. The frame's `max_file_bytes` is the most the file may have."
+          },
+          "maker_fields": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Rarely needed. More fields for the maker's own request, by the maker's names. They are passed on untouched, and the relay doesn't check that the maker knows them. At most 100,000 characters as JSON. They can't hold the picture itself."
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "What you call this picture. It comes back with the task and the frame."
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Any text of your own. Repeating a call with the same one never sends twice."
+          }
+        }
+      },
+      "FrameDetails": {
+        "type": "object",
+        "properties": {
+          "room": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "Dining room",
+            "description": "The room it hangs in. Spaces around it are removed first."
+          },
+          "width": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 20000,
+            "description": "Width in pixels of the pictures it takes."
+          },
+          "height": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 20000,
+            "description": "Height in pixels of the pictures it takes."
+          }
+        }
+      },
+      "Command": {
+        "type": "object",
+        "required": ["command"],
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "next",
+            "description": "The maker's own name for it."
+          },
+          "parameter": {
+            "description": "What the maker wants with it, of any type, passed on untouched. At most 100,000 characters as JSON. Left out or null: the text `default`."
+          }
+        }
+      },
+      "CommandAnswer": {
+        "type": "object",
+        "required": ["frame_id", "command", "maker_answer"],
+        "properties": {
+          "frame_id": {
+            "type": "string",
+            "example": "hall",
+            "description": "The frame's id. It stays the same when the frame is renamed."
+          },
+          "command": {
+            "type": "string",
+            "description": "The command, as it was given."
+          },
+          "maker_answer": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What the maker answered. It accepted the command, no more."
+          }
+        }
+      },
+      "Task": {
+        "type": "object",
+        "description": "One picture on its way to one frame.",
+        "required": [
+          "task_id",
+          "frame_id",
+          "state",
+          "finished",
+          "message",
+          "etag",
+          "reference",
+          "created_at",
+          "sends_at",
+          "sent_at",
+          "finished_at"
+        ],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "example": "task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f",
+            "description": "The task's id."
+          },
+          "frame_id": {
+            "type": "string",
+            "example": "hall",
+            "description": "The frame's id. It stays the same when the frame is renamed."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "sending",
+              "sent",
+              "probably_showing",
+              "unconfirmed",
+              "failed",
+              "cancelled",
+              "replaced"
+            ],
+            "description": "- `waiting`: waits to be sent, because the frame rests, is offline, or the day's calls are used up. A task can come back to this from `sending` or `sent` when sending has to be tried again.\n- `sending`: on its way to the maker.\n- `sent`: the maker accepted it and the frame draws it, or the maker's answer was lost and the relay watches whether the frame changes. `message` says which.\n- `probably_showing`: the maker reports it as the current picture. Only a look at the wall proves it.\n- `unconfirmed`: it was sent, but the maker never reported it as the current picture.\n- `failed`: it can't be sent. `message` says why.\n- `cancelled`: cancelled before it was sent.\n- `replaced`: a newer picture took its place before it was sent, or before it was tried again."
+          },
+          "finished": {
+            "type": "boolean",
+            "description": "True once the relay does nothing more for it. Its state can still change once: an `unconfirmed` picture becomes `probably_showing` if the frame changes within about 30 minutes after it was sent."
+          },
+          "message": {
+            "type": "string",
+            "description": "What is going on, for people."
+          },
+          "etag": {
+            "type": "string",
+            "example": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            "description": "SHA-256, in hex, of the text given as `image_url` or `image_base64`, exactly as it was given. It doesn't say what the picture looks like."
+          },
+          "reference": {
+            "type": ["string", "null"],
+            "description": "What the sender calls the picture."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the relay took the picture."
+          },
+          "sends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "While it waits: when it will probably be sent. Otherwise null."
+          },
+          "sent_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When it was last handed to the maker. Null before that, and again while it waits for another try."
+          },
+          "finished_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When `finished` became true, or when an `unconfirmed` picture turned out to be showing. Null until then."
+          }
+        }
+      },
+      "Frame": {
+        "type": "object",
+        "required": [
+          "frame_id",
+          "name",
+          "room",
+          "model",
+          "width",
+          "height",
+          "orientation",
+          "online",
+          "battery",
+          "needs_update",
+          "checked_at",
+          "last_changed_at",
+          "last_changed_by",
+          "next_send_at",
+          "last_sent",
+          "maker_fields",
+          "max_file_bytes",
+          "task"
+        ],
+        "properties": {
+          "frame_id": {
+            "type": "string",
+            "example": "hall",
+            "description": "The frame's id. It stays the same when the frame is renamed."
+          },
+          "name": {
+            "type": "string",
+            "example": "Hall",
+            "description": "Its name in the maker's app."
+          },
+          "room": {
+            "type": ["string", "null"],
+            "description": "The room it hangs in, if the maker or the owner said so."
+          },
+          "model": {
+            "type": "string",
+            "description": "The maker's name for this kind of frame."
+          },
+          "width": {
+            "type": ["number", "null"],
+            "description": "Width in pixels of the pictures it takes, if it was noted."
+          },
+          "height": {
+            "type": ["number", "null"],
+            "description": "Height in pixels of the pictures it takes, if it was noted."
+          },
+          "orientation": {
+            "type": ["string", "null"],
+            "enum": ["portrait", "landscape", "square", null],
+            "description": "Follows from the width and height. Null without them."
+          },
+          "online": {
+            "type": ["boolean", "null"],
+            "description": "Null until the maker has answered about this frame."
+          },
+          "battery": {
+            "type": ["number", "null"],
+            "description": "Percent."
+          },
+          "needs_update": {
+            "type": ["boolean", "null"],
+            "description": "True if its firmware is older than on another frame of the same model here. Null if there is none to compare with."
+          },
+          "checked_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the maker last answered about this frame."
+          },
+          "last_changed_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When its picture was last seen to change. Null if not since the relay was set up."
+          },
+          "last_changed_by": {
+            "type": ["string", "null"],
+            "enum": ["relay", "elsewhere", null],
+            "description": "Who made that change: the relay, or something else such as the maker's app."
+          },
+          "next_send_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The earliest time at which a new picture could be sent."
+          },
+          "last_sent": {
+            "type": ["object", "null"],
+            "required": ["task_id", "etag", "reference", "sent_at"],
+            "properties": {
+              "task_id": {
+                "type": "string",
+                "example": "task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f",
+                "description": "The task's id."
+              },
+              "etag": {
+                "type": "string",
+                "example": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                "description": "SHA-256, in hex, of the text given as `image_url` or `image_base64`, exactly as it was given. It doesn't say what the picture looks like."
+              },
+              "reference": {
+                "type": ["string", "null"],
+                "description": "What the sender calls the picture."
+              },
+              "sent_at": {
+                "type": ["string", "null"],
+                "format": "date-time",
+                "description": "When it was last handed to the maker. Null before that, and again while it waits for another try."
+              }
+            },
+            "description": "A receipt for the last picture the relay sent. If `last_changed_by` is `elsewhere`, something else is probably showing."
+          },
+          "maker_fields": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Whatever else the maker reports about it, by the maker's own names."
+          },
+          "max_file_bytes": {
+            "type": "number",
+            "description": "The most bytes a file given as `image_base64` may have, counted before the encoding."
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Task"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The picture waiting or being sent, or else the last one. If one waits while another is being sent, this is the one that waits."
+          }
+        }
+      },
+      "FrameList": {
+        "type": "object",
+        "required": ["notice", "frames", "limits"],
+        "properties": {
+          "notice": {
+            "type": ["string", "null"],
+            "description": "Something to tell the owner about the relay itself, such as that it needs an upgrade."
+          },
+          "frames": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Frame"
+            }
+          },
+          "limits": {
+            "type": "array",
+            "description": "One for each maker that is connected.",
+            "items": {
+              "type": "object",
+              "required": ["backend", "calls_per_day", "calls_left", "rest_minutes"],
+              "properties": {
+                "backend": {
+                  "type": "string",
+                  "example": "switchbot",
+                  "description": "The relay's name for the maker."
+                },
+                "calls_per_day": {
+                  "type": "number",
+                  "description": "The most calls the relay makes to this maker in any 24 hours."
+                },
+                "calls_left": {
+                  "type": "number",
+                  "description": "How many of those are left now. The last ones are kept for sending pictures and following them, so other requests can be refused a little before this is 0."
+                },
+                "rest_minutes": {
+                  "type": "number",
+                  "description": "How long a frame rests after a change."
+                }
+              }
+            }
+          }
+        }
+      },
+      "CurrentPicture": {
+        "type": "object",
+        "required": [
+          "frame_id",
+          "image_url",
+          "image_url_expires_at",
+          "last_changed_at",
+          "last_changed_by"
+        ],
+        "properties": {
+          "frame_id": {
+            "type": "string",
+            "example": "hall",
+            "description": "The frame's id. It stays the same when the frame is renamed."
+          },
+          "image_url": {
+            "type": ["string", "null"],
+            "description": "The maker's own copy of the picture."
+          },
+          "image_url_expires_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the link stops working. Null without a link."
+          },
+          "last_changed_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When its picture was last seen to change. Null if not since the relay was set up."
+          },
+          "last_changed_by": {
+            "type": ["string", "null"],
+            "enum": ["relay", "elsewhere", null],
+            "description": "Who made that change: the relay, or something else such as the maker's app."
+          }
+        }
+      },
+      "SetupLink": {
+        "type": "object",
+        "required": ["url", "expires_at"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Where the owner fills in the maker's credentials. It works once, for 15 minutes."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it stops working."
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message", "next_step"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "invalid_input",
+                  "unauthorized",
+                  "not_found",
+                  "frame_not_found",
+                  "task_not_found",
+                  "not_set_up",
+                  "resting",
+                  "too_late",
+                  "file_too_large",
+                  "limit_reached",
+                  "backend_failed",
+                  "stopped",
+                  "internal"
+                ],
+                "description": "For programs. The answers of each request say which ones it gives. More may be added."
+              },
+              "message": {
+                "type": "string",
+                "description": "What went wrong, for people."
+              },
+              "next_step": {
+                "type": "string",
+                "description": "What to do about it, for people."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

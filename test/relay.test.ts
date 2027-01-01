@@ -405,6 +405,16 @@ describe("saving the passphrase", () => {
 });
 
 describe("guessing the passphrase", () => {
+  it("counts nothing that another site sends, except from the install page (S3)", async () => {
+    const headers = { "CF-Connecting-IP": "198.51.100.8", "Sec-Fetch-Site": "cross-site" };
+    for (let count = 0; count < 12; count++) {
+      const refused = await form("/owner", { passphrase: "wrong", action: "key" }, headers);
+      expect(await refused.text()).toContain("Another site sent this");
+    }
+    const saved = await form("/owner", { passphrase: PASSPHRASE, action: "save" }, headers);
+    expect(saved.status).toBe(200);
+  });
+
   it("stops after ten tries, even with the right one", async () => {
     const headers = { "CF-Connecting-IP": "198.51.100.9" };
     for (let count = 0; count < 10; count++) {
