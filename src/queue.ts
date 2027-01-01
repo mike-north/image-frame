@@ -805,6 +805,7 @@ export class FrameQueue {
       } else if (failure === "retry") {
         this.#retryLater(this.#task(taskId), textOf(error), codeOf(error));
       } else {
+        this.#setTask(taskId, { attempts: 0 });
         this.#finishTask(
           this.#task(taskId),
           "failed",
@@ -820,7 +821,9 @@ export class FrameQueue {
    * tried again at the next check if that can help. It is never said that nothing was changed.
    */
   #refusedAgain(first: TaskRow, failure: BackendFailure, problem: string): void {
-    const refused = `The first try changed nothing, and the second was refused. ${problem}`;
+    const refused = `The first try hasn't shown, and the second was refused. ${problem}`;
+    const { sent_at, attempts } = first;
+    this.#setTask(first.task_id, { state: "sent", sent_at, attempts });
     const mayTryAgain =
       failure === "retry" &&
       this.#known(first.frame_id).present === 1 &&
@@ -830,9 +833,6 @@ export class FrameQueue {
       return;
     }
     this.#setTask(first.task_id, {
-      state: "sent",
-      sent_at: first.sent_at,
-      attempts: first.attempts,
       failing_since: first.failing_since ?? this.#options.clock.now(),
       message: `${refused} It will be tried again.`,
     });
@@ -850,7 +850,8 @@ export class FrameQueue {
       status = await connection.status(frame.device_id, "follow");
     } catch (error) {
       // Without a status there's no telling whether it was drawn, so don't send it again blindly.
-      if (now - sentAt < GIVE_UP_MS) throw error;
+      const givesWay = wasRefused(active) && this.#waiting(frame.frame_id);
+      if (now - sentAt < GIVE_UP_MS && !givesWay) throw error;
       return this.#giveUp(
         active,
         "The frame stopped answering, so it isn't known whether it is showing.",
@@ -872,10 +873,11 @@ export class FrameQueue {
       if (changed) {
         this.#setFrame(frame.frame_id, {
           image_key: status.image_key,
+          silent: 0,
           changed_at: now,
           changed_by: null,
         });
-      }
+      } else if (silent) this.#setFrame(frame.frame_id, { silent: 1 });
       return;
     }
     if (status.image_key === null && active.baseline_key !== null) {
@@ -907,7 +909,7 @@ export class FrameQueue {
       if (late || !frame.present || this.#waiting(frame.frame_id)) {
         return this.#giveUp(
           active,
-          "The first try changed nothing, and the second was refused each time.",
+          "The first try never showed, and the second was refused each time.",
         );
       }
     }
@@ -1120,7 +1122,8 @@ export class FrameQueue {
     const { restMs, drawMs } = this.#options.traits(row.backend);
     const active = this.#active(row.frame_id);
     const rested = active
-      ? (active.sent_at ?? now) + drawMs + restMs
+      ? // Its rest starts when it is done with, and that can't be before now.
+        Math.max((active.sent_at ?? now) + drawMs, now) + restMs
       : (row.rested_from ?? now) + restMs;
     return Math.max(now, rested, this.#options.connection(row.backend)?.calls.freeAt("start") ?? 0);
   }

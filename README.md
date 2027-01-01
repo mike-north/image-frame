@@ -130,7 +130,7 @@ stopped until you upgrade.
 | `send_picture` | Queues a picture and returns a task at once |
 | `wait_for_task` | Answers when a task is finished, or after up to 50 seconds |
 | `cancel_task` | Cancels a picture that hasn't been sent |
-| `get_current_picture` | A temporary link to what the maker believes is showing |
+| `get_current_picture` | A temporary link to what the maker believes is showing. It is the maker's own, and may contain its id for the frame |
 | `describe_frame` | Notes a frame's room and picture size, which SwitchBot doesn't report |
 | `create_setup_link` | A link for connecting the frames, or replacing the credentials |
 
