@@ -11,7 +11,9 @@ const sendJson = z.object({ ...picture, ...sending });
 export async function handleApi(relay: Relay, request: Request): Promise<Response> {
   try {
     relay.mustNotBeStopped();
-    return await route(relay, request);
+    const response = await route(relay, request);
+    relay.mustBeStored();
+    return response;
   } catch (error) {
     const known = asRelayError(error);
     return Response.json({ error: known.toBody() }, { status: known.httpStatus });
