@@ -82,8 +82,8 @@ export interface Device {
 }
 
 export interface DeviceStatus {
-  /** Whether a picture that is sent now would be taken. */
-  online: boolean;
+  /** Whether a picture that is sent now would be taken. Null if the maker doesn't say. */
+  online: boolean | null;
   /** 0 to 100. */
   battery: number | null;
   firmware: string | null;
