@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { MIN_PASSPHRASE } from "../front.ts";
 import type { Upgrade } from "../version.ts";
 import { FolderInUseError } from "./database.ts";
-import { serve } from "./serve.ts";
+import { type Serving, serve } from "./serve.ts";
 import { readVersionCheck } from "./version-check.ts";
 
 const PORT = 8787;
@@ -112,7 +112,22 @@ function explain(error: unknown): string | null {
 
 async function start(): Promise<void> {
   const { origin, ...settings } = readSettings(process.env);
-  const serving = await serve({
+  let serving: Serving | undefined;
+  let exitCode: number | undefined;
+  const stop = (code: number) => {
+    exitCode = Math.max(exitCode ?? 0, code);
+    // Nothing is lost by ending while it still starts.
+    if (!serving) process.exit(exitCode);
+    return serving.stop().then(
+      () => process.exit(exitCode),
+      (error: unknown) => {
+        console.error("The relay didn't stop cleanly.", error);
+        process.exit(1);
+      },
+    );
+  };
+  for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => stop(0));
+  serving = await serve({
     ...settings,
     origin,
     host: "0.0.0.0",
@@ -131,18 +146,13 @@ async function start(): Promise<void> {
   console.log(
     `The relay is ready${frames}. Open ${origin ?? `http://localhost:${PORT}`}/owner to set it up.`,
   );
-  const stop = (code: number) =>
-    serving.stop().then(
-      () => process.exit(code),
-      (error: unknown) => {
-        console.error("The relay didn't stop cleanly.", error);
-        process.exit(1);
-      },
-    );
-  for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => stop(0));
   void serving.broken.then(() => {
+    const next =
+      exitCode === undefined
+        ? " With a restart policy, as in the guide, Docker starts it again."
+        : "";
     console.error(
-      `The relay stops, because it can't store its data in ${FOLDER} any more. Is the disk full? With a restart policy, as in the guide, Docker starts it again.`,
+      `The relay stops, because it can't store its data in ${FOLDER} any more. Is the disk full?${next}`,
     );
     return stop(1);
   });
