@@ -136,7 +136,8 @@ echo "$answer"
 echo "$answer" | grep -q '"state":"probably_showing"'
 ```
 
-It says when the picture will be sent, and then nothing until it is done. It fails if the picture never showed.
+It says when the picture will be sent, and then nothing until it is done. It succeeds only if it ends with
+`probably_showing`. If it fails, read its last line: the picture may still be waiting or even be showing.
 
 **With Claude Code on the same computer,** run this, and sign in with your passphrase in the browser that opens:
 
