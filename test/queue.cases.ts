@@ -72,9 +72,12 @@ async function create(
       connection: () => connection,
       offers: () => true,
       traits: () => backend.traits,
-      wake: () => {},
+      wake: () => {
+        wakes++;
+      },
     });
   };
+  let wakes = 0;
   const context = {
     sql,
     clock,
@@ -104,6 +107,7 @@ async function create(
     },
     send: (name: string, input: Partial<Parameters<FrameQueue["add"]>[0]> = {}) =>
       context.queue.add({ frame_id: "one", picture: picture(name), ...input }).task_id,
+    wakes: () => wakes,
     sent: () => fake.uploads.map(({ image }) => image),
     /** Every answer of the maker takes this long from now on. */
     behaveSlowly: (ms: number) => {
@@ -979,6 +983,100 @@ export function queueCases(withSql: WithSql): void {
     });
   });
 
+  describe("a clock that was set back", () => {
+    test("doesn't hold a picture up", async (t) => {
+      t.send("A");
+      await t.pass(2 * MINUTE);
+      t.clock.time -= 48 * HOUR;
+      const id = t.send("B");
+      await t.pass(6 * MINUTE - SECOND);
+      expect(t.sent()).toEqual(["A"]);
+      await t.pass(2 * MINUTE);
+      expect(t.state(id)).toBe("probably_showing");
+    });
+
+    test("doesn't hold up one that is under way or tried again, also if the relay was off", async (t) => {
+      t.send("A");
+      t.behave("normal", "rate_limited");
+      await t.pass(5 * SECOND);
+      const retried = t.send("B", { frame_id: "two" });
+      await t.pass(5 * SECOND);
+      expect(t.state(retried)).toBe("waiting");
+      t.clock.time -= 48 * HOUR;
+      t.restart();
+      await t.pass(15 * MINUTE);
+      expect(t.queue.frame("one").task).toMatchObject({ state: "probably_showing" });
+      expect(t.state(retried)).toBe("probably_showing");
+    });
+
+    test("doesn't make a picture wait after a refused command", async (t) => {
+      await t.pass(10 * MINUTE);
+      // The clock goes back while each call is under way.
+      t.behaveSlowly(-2 * MINUTE);
+      await expect(t.queue.command("one", "nonsense", "default")).rejects.toThrow(/not supported/);
+      t.behaveSlowly(0);
+      const id = t.send("A");
+      await t.pass(5 * SECOND);
+      expect(t.state(id)).toBe("sent");
+    });
+
+    test("S6, S11: is nothing to go by once it is put right again", async (t) => {
+      const jump = async (ms: number) => {
+        t.clock.time -= ms;
+        t.queue.nextAt();
+        await t.pass(5 * SECOND);
+        t.clock.time += ms;
+      };
+      t.send("A");
+      await t.pass(10 * SECOND);
+      await jump(HOUR);
+      await t.pass(30 * SECOND);
+      expect(t.sent()).toEqual(["A"]);
+      await t.pass(MINUTE);
+      const { last_sent, last_changed_by } = t.queue.frame("one");
+      expect(last_changed_by).toBe("relay");
+      t.send("B");
+      await jump(HOUR);
+      expect(t.queue.frame("one").last_sent).toEqual(last_sent);
+      await t.pass(4 * MINUTE);
+      expect(t.sent()).toEqual(["A"]);
+      await t.pass(2 * MINUTE);
+      expect(t.sent()).toEqual(["A", "B"]);
+    });
+
+    test(
+      "S7: gives out no more calls once it is put right again",
+      async (t) => {
+        for (let count = 0; count < 40; count++)
+          await t.queue.currentPicture("one").catch(() => {});
+        const before = t.fake.requestCount;
+        t.clock.time -= 48 * HOUR;
+        t.queue.nextAt();
+        await t.queue.currentPicture("one").catch(() => {});
+        t.clock.time += 48 * HOUR;
+        for (let count = 0; count < 5; count++) await t.queue.currentPicture("one").catch(() => {});
+        expect(t.fake.requestCount).toBe(before);
+      },
+      { callsPerDay: 30 },
+    );
+
+    test(
+      "S7: doesn't keep the day's calls used up, and doesn't give them out again",
+      async (t) => {
+        for (let count = 0; count < 40; count++)
+          await t.queue.currentPicture("one").catch(() => {});
+        const before = t.fake.requestCount;
+        t.clock.time -= 48 * HOUR;
+        const id = t.send("A");
+        await t.pass(23 * HOUR);
+        expect(t.fake.requestCount - before).toBeLessThanOrEqual(30);
+        await t.pass(2 * HOUR);
+        expect(t.state(id)).toBe("probably_showing");
+      },
+      { callsPerDay: 30 },
+    );
+  });
+
   describe("changes made elsewhere", () => {
     test("are noticed, and the frame rests from then", async (t) => {
       t.send("A");
@@ -1096,6 +1194,16 @@ export function queueCases(withSql: WithSql): void {
       const both = ["next", "next"].map((name) => t.queue.command("two", name, "default"));
       const results = (await Promise.allSettled(both)).map(({ status }) => status);
       expect(results.sort()).toEqual(["fulfilled", "rejected"]);
+    });
+
+    test("get a waiting picture as soon as the maker has refused a command", async (t) => {
+      const command = t.queue.command("one", "nonsense", "default");
+      const id = t.send("A");
+      const wakes = t.wakes();
+      await expect(command).rejects.toThrow(/not supported/);
+      expect(t.wakes()).toBeGreaterThan(wakes + 1);
+      await t.pass(5 * SECOND);
+      expect(t.state(id)).toBe("sent");
     });
 
     test("don't rest after a command that the maker refused", async (t) => {
