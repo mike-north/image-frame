@@ -59,6 +59,13 @@ version, so only the maintainer decides it. Release a fixed version first if tha
 
 It can't stop a relay whose code someone has changed, and it says nothing about who is affected.
 
+## The home page
+
+`home/` is the page at image-frame.com: plain files and no code of ours on the server. The paintings are
+in the public domain, and the fonts (Young Serif and Instrument Sans) are under the SIL Open Font License.
+Until anyone can finish the install, its buttons say "Opening soon". Deploy it with
+`pnpm exec wrangler deploy -c home/wrangler.jsonc`.
+
 ## Releases
 
 [Changesets](https://github.com/changesets/changesets) keeps the version and the changelog.
