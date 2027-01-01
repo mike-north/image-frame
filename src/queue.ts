@@ -294,7 +294,8 @@ export function isOlder(version: string, other: string): boolean {
 export class FrameQueue {
   readonly #options: QueueOptions;
   readonly #sql: Sql;
-  #ticking: Promise<void> | null = null;
+  /** The frames that `tick` is working on. Each is worked on by itself, and only once at a time. */
+  readonly #busy = new Set<string>();
   readonly #observing = new Map<string, Promise<DeviceStatus>>();
   readonly #lastLook = new Map<string, { at: number; status: DeviceStatus }>();
   readonly #waiters = new Map<string, Set<() => void>>();
@@ -596,25 +597,37 @@ export class FrameQueue {
   /** When `tick` next has something to do. Null when there are no frames. */
   nextAt(): number | null {
     const times = this.#rows<FrameRow>("SELECT * FROM frames")
-      .map((row) => this.#plan(row)?.at)
+      .map((row) =>
+        // It calls `wake` when it is done. If the relay stops before that, this is when it goes on.
+        this.#busy.has(row.frame_id) ? this.#options.clock.now() + MINUTE : this.#plan(row)?.at,
+      )
       .filter((at) => at !== undefined);
     return times.length > 0 ? Math.min(...times) : null;
   }
 
-  /** Does whatever is due by the clock. Calls made while one is running share it. */
-  tick(): Promise<void> {
-    this.#ticking ??= Promise.all(
-      this.#rows<FrameRow>("SELECT * FROM frames").map((frame) =>
-        this.#step(frame).catch((error: unknown) => {
-          console.warn("A frame could not be checked.", frame.frame_id, textOf(error));
-        }),
-      ),
-    )
-      .then(() => undefined)
-      .finally(() => {
-        this.#ticking = null;
-      });
-    return this.#ticking;
+  /**
+   * Does whatever is due by the clock, and ends when that is done. It may be called again before, because
+   * a maker that hangs must not hold up the other frames. What is still under way is left alone then.
+   */
+  async tick(): Promise<void> {
+    const steps: Promise<void>[] = [];
+    for (const frame of this.#rows<FrameRow>("SELECT * FROM frames")) {
+      if (this.#busy.has(frame.frame_id)) continue;
+      const plan = this.#plan(frame);
+      if (!plan || plan.at > this.#options.clock.now()) continue;
+      this.#busy.add(frame.frame_id);
+      steps.push(
+        this.#step(frame, plan)
+          .finally(() => {
+            this.#busy.delete(frame.frame_id);
+            this.#options.wake();
+          })
+          .catch((error: unknown) => {
+            console.warn("A frame could not be checked.", frame.frame_id, textOf(error));
+          }),
+      );
+    }
+    await Promise.all(steps);
   }
 
   /** The next thing to do for a frame, and when. */
@@ -668,9 +681,7 @@ export class FrameQueue {
     return look(Math.min(frame.polled_at + IDLE_LOOK_MS, late ?? Number.POSITIVE_INFINITY));
   }
 
-  async #step(frame: FrameRow): Promise<void> {
-    const plan = this.#plan(frame);
-    if (!plan || plan.at > this.#options.clock.now()) return;
+  async #step(frame: FrameRow, plan: Plan): Promise<void> {
     if (plan.what === "follow") {
       const active = this.#active(frame.frame_id);
       if (active) await this.#follow(frame, active);
@@ -777,6 +788,8 @@ export class FrameQueue {
     const { rested_from, image_key } = this.#known(frame.frame_id);
     if ((rested_from ?? now) + this.#options.traits(frame.backend).restMs > now) return;
     if (status.online === false) return this.#retryLater(task, "The frame is offline.", "offline");
+    // An earlier try may have been under way while the computer slept. This one is new.
+    this.#interrupted.delete(task.task_id);
     this.#setTask(task.task_id, {
       state: "sending",
       sent_at: now,

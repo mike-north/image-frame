@@ -18,6 +18,7 @@ describeApi(async ({ connected, ready, rights }) => {
   const fake = new FakeSwitchBot([
     { deviceId: "SECRET-DEVICE", name: "Hall", imageUrl: "https://images.example/old.jpg?sig=1" },
   ]);
+  let asking = 0;
   const { port, relay, sql, stop } = await serve({
     folder: tempFolder(),
     host: "127.0.0.1",
@@ -27,7 +28,14 @@ describeApi(async ({ connected, ready, rights }) => {
     origin: null,
     behindProxy: false,
     demo: false,
-    fetch: fake.fetch,
+    fetch: async (...call) => {
+      asking++;
+      try {
+        return await fake.fetch(...call);
+      } finally {
+        asking--;
+      }
+    },
     upgrade: { url: "https://upgrade.example", nextStep: () => "", advice: () => "" },
     runsAs: "docker",
   });
@@ -48,9 +56,12 @@ describeApi(async ({ connected, ready, rights }) => {
       sql.exec(query, ...values);
     },
     wake: async () => {
-      // The first may only join work that the relay had begun by itself, before the latest change.
-      await relay.alarm();
-      await relay.alarm();
+      // The relay may have begun work by itself before the latest change, and an alarm doesn't wait for that.
+      for (let times = 0; times < 2; times++) {
+        await relay.alarm();
+        do await new Promise((resolve) => setTimeout(resolve, 10));
+        while (asking > 0);
+      }
     },
   };
 });

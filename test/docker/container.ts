@@ -40,6 +40,12 @@ async function start(...options: string[]): Promise<void> {
     ...options,
     image,
   );
+  await untilHealthy();
+}
+
+const isRunning = () => docker("inspect", "--format", "{{.State.Running}}", name) === "true";
+
+async function untilHealthy(): Promise<void> {
   for (let tries = 0; tries < 60; tries++) {
     const state = docker("inspect", "--format", "{{.State.Health.Status}}", name);
     if (state === "healthy") {
@@ -244,6 +250,26 @@ describe("the container", () => {
       last = await (await post("/owner", { passphrase: "wrong", action: "key" }, headers)).text();
     }
     assert.match(last, /Too many tries/);
+  });
+
+  it("stops and says why when its data can't be stored any more", async () => {
+    docker("rm", "--force", "--volumes", name);
+    docker(
+      ...["run", "--detach", "--name", name, "--publish", "127.0.0.1::8787", "--read-only"],
+      ...["--tmpfs", "/data:size=2m,mode=700,uid=1000", "--env", "DEMO_FRAMES=true"],
+      ...["--env", `OWNER_PASSPHRASE=${PASSPHRASE}`, image],
+    );
+    await untilHealthy();
+    spawnSync("docker", ["exec", name, "sh", "-c", "cat /dev/zero > /data/full"]);
+    // Small changes can still fit in the pages that the database already has.
+    for (let i = 0; i < 200 && isRunning(); i++) {
+      await post("/owner", { passphrase: PASSPHRASE, action: "setup" }).catch(() => {});
+    }
+    for (let tries = 0; tries < 20 && isRunning(); tries++) await sleep(500);
+    assert.equal(docker("inspect", "--format", "{{.State.Status}}", name), "exited");
+    assert.equal(docker("inspect", "--format", "{{.State.ExitCode}}", name), "1");
+    const { stderr } = spawnSync("docker", ["logs", name], { encoding: "utf8" });
+    assert.match(stderr, /can't store its data in \/data any more/);
   });
 
   it("doesn't start without a good passphrase, and says what to do", () => {
