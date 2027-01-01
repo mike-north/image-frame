@@ -2,6 +2,7 @@ import { env, reset, runDurableObjectAlarm, runInDurableObject, SELF } from "clo
 import { afterEach, expect, vi } from "vitest";
 import { FakeSwitchBot } from "../src/backends/switchbot/fake.ts";
 import type { Env } from "../src/env.ts";
+import worker from "../src/index.ts";
 import { LATEST_URL } from "../src/version.ts";
 import { describeApi } from "./api.cases.ts";
 import { sealFor } from "./seal.ts";
@@ -13,7 +14,7 @@ afterEach(async () => {
   await reset();
 });
 
-describeApi(async ({ connected }) => {
+describeApi(async ({ connected, ready }) => {
   const fake = new FakeSwitchBot([
     { deviceId: "SECRET-DEVICE", name: "Hall", imageUrl: "https://images.example/old.jpg?sig=1" },
   ]);
@@ -35,7 +36,14 @@ describeApi(async ({ connected }) => {
   return {
     fake,
     key: await relay.createApiKey("test"),
-    fetch: (path, init) => SELF.fetch(`${ORIGIN}${path}`, init),
+    fetch: (path, init) =>
+      ready
+        ? SELF.fetch(`${ORIGIN}${path}`, init)
+        : worker.fetch(
+            new Request(`${ORIGIN}${path}`, init) as never,
+            { ...(env as unknown as Env), OWNER_PASSPHRASE: "" },
+            {} as ExecutionContext,
+          ),
     sql: (query, ...values) =>
       runInDurableObject(relay, (_, { storage }) => {
         storage.sql.exec(query, ...values);

@@ -5,6 +5,7 @@ import {
   type OAuthHelpers,
   OAuthProvider,
 } from "@cloudflare/workers-oauth-provider";
+import { RelayError } from "./errors.ts";
 import { tooManyTries } from "./guesses.ts";
 import { consentPage, homePage, keyPage, messagePage, ownerPage, savePage } from "./pages.ts";
 import { sha256Hex } from "./picture.ts";
@@ -135,14 +136,18 @@ export async function answer(
 ): Promise<Response> {
   const { origin, pathname } = new URL(request.url);
   if (pathname === "/health") return health(front);
+  const isApi = pathname.startsWith("/api/v1/");
   if (!isReady(front)) {
-    return messagePage(
-      "Almost there",
-      `Set the secret OWNER_PASSPHRASE to at least ${MIN_PASSPHRASE} characters ${front.passphraseIsIn}, then reload.`,
-      503,
+    const todo = `Set the secret OWNER_PASSPHRASE to at least ${MIN_PASSPHRASE} characters ${front.passphraseIsIn}`;
+    if (!isApi) return messagePage("Almost there", `${todo}, then reload.`, 503);
+    const error = new RelayError(
+      "not_ready",
+      "The owner hasn't set a passphrase that is long enough yet.",
+      `${todo}.`,
     );
+    return Response.json({ error: error.toBody() }, { status: error.httpStatus });
   }
-  if (pathname.startsWith("/api/v1/")) {
+  if (isApi) {
     const response = await front.relay.handleApi(request);
     return (
       response ??

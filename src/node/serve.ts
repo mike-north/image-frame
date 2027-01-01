@@ -3,22 +3,22 @@ import { createFetch } from "../backends/index.ts";
 import { answer, type Front } from "../front.ts";
 import { type Address, createHttpServer } from "./http.ts";
 import { createKv } from "./kv.ts";
-import { type OpenOptions, openRelay } from "./open.ts";
+import { type OpenOptions, type OpenRelay, openRelay } from "./open.ts";
 
 /** How long requests that are under way get to finish when the relay stops. */
 const FINISH_MS = 3_000;
 
-export interface ServeOptions extends Address, Omit<OpenOptions, "fetch"> {
+export interface ServeOptions extends Address, OpenOptions {
   host: string;
   /** 0 takes any free one. */
   port: number;
   passphrase: string;
   passphraseIsIn: string;
-  /** Made-up frames instead of real ones. */
+  /** Made-up frames instead of real ones, if no `fetch` is given. */
   demo: boolean;
 }
 
-export interface Serving {
+export interface Serving extends Pick<OpenRelay, "relay" | "sql"> {
   port: number;
   /** Stopping at any moment is safe: what waits is stored, and goes on at the next start. */
   stop(): Promise<void>;
@@ -27,7 +27,7 @@ export interface Serving {
 /** Runs the whole relay, with its pages, MCP and REST, on this computer. */
 export async function serve(options: ServeOptions): Promise<Serving> {
   const { host, port, passphrase, passphraseIsIn, demo, origin, behindProxy, ...rest } = options;
-  const open = openRelay({ ...rest, fetch: createFetch(demo) });
+  const open = openRelay({ fetch: createFetch(demo), ...rest });
   const front: Omit<Front, "caller" | "isPrivate"> = {
     relay: open.relay,
     hasInstallPage: false,
@@ -66,6 +66,8 @@ export async function serve(options: ServeOptions): Promise<Serving> {
   };
   let stopping: Promise<void> | undefined;
   return {
+    relay: open.relay,
+    sql: open.sql,
     port: (server.address() as AddressInfo).port,
     stop: () => {
       stopping ??= close();

@@ -253,6 +253,31 @@ describe("an AI app", () => {
     ]);
   });
 
+  it("S13: gets the same refusal as ever for a command when the day's calls are used up", async () => {
+    await connect();
+    const client = await mcpClient();
+    await rest();
+    await runInDurableObject(relay(), (_, { storage }) => {
+      for (let count = 0; count < 1000; count++) {
+        storage.sql.exec("INSERT INTO calls (backend, at) VALUES ('switchbot', ?)", Date.now());
+      }
+    });
+    const refused = await client.callTool({
+      name: "send_command",
+      arguments: { frame_id: "hall", command: "next" },
+    });
+    expect(refused).toMatchObject({
+      isError: true,
+      content: [
+        {
+          text: expect.stringMatching(
+            /^The frame is still resting after its last change\. Try again at \S+Z\. \(resting\)$/,
+          ),
+        },
+      ],
+    });
+  });
+
   it("is told to make a setup link while no frames are connected", async () => {
     const client = await mcpClient();
     const list = await client.callTool({ name: "list_frames", arguments: {} });
