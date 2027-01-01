@@ -188,6 +188,21 @@ and `test/api-stays.test.ts` fails when something in it has gone or changed. Don
 the test pass. If the change can't break any program, teach the test to allow it. The test doesn't read
 what descriptions say, such as a limit in words, so look at those yourself.
 
+## Random orders of events
+
+`test/random.cases.ts` makes up orders of events: pictures, cancels, restarts, rate limits, lost answers,
+frames that go offline, wrong clocks. It runs the relay through them with its own clock and a pretend maker,
+and checks after every step that the promises in the spec hold. `pnpm check` tries the same few orders each
+time. After a change to `src/queue.ts` or `src/calls.ts`, try more, and begin at another seed:
+
+```sh
+SEED=5000 RUNS=2000 pnpm test:random
+```
+
+When a promise is broken, it prints the seed, which repeats the run exactly, and the shortest list of events
+that still breaks it. Add that story to `test/queue.cases.ts` with the fix. A change to the made-up maker or to
+the events changes what every seed means, so old seeds are not worth keeping.
+
 ## Conventions
 
 - Tests never call a real maker. Use `FakeSwitchBot`, which behaves the way the real one was seen to, and
