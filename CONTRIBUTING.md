@@ -48,6 +48,8 @@ never ask for the credentials of the frames: those are typed on the visitor's ow
   so update both values there after a release. Relays read the version from there too
   (`/latest.json`). Raise `OLDEST_GOOD` only when older versions have a problem that their owners should
   know about, because AI apps then tell them.
+- `installer/logo.png` is the logo on Cloudflare's permission page. It was made from the home page's wood
+  and a painting in the public domain, Van Gogh's "Wheat Field with Cypresses".
 - Deploy it with `pnpm exec wrangler deploy -c installer/wrangler.jsonc`.
 
 ### Stopping a version
@@ -65,7 +67,8 @@ It can't stop a relay whose code someone has changed, and it says nothing about 
 
 - A change that users of the relay notice comes with a changeset: run `pnpm changeset`.
 - To release, run `pnpm changeset version` and merge the result. The Release workflow then makes the
-  tag and the GitHub release, with the built `relay.js`.
+  tag and the GitHub release, with the `relay.js` that `pnpm build` makes. That file ends with the licenses
+  of the packages in it, and the build stops if one of them has no license file.
 
 ### No 1.0
 

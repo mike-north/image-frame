@@ -14,6 +14,7 @@ let uploaded: { metadata: Record<string, unknown>; code: string } | null;
 /** What the stand-in for Cloudflare's API answers. Undefined means 404. */
 let answers: Record<string, unknown>;
 let released: string;
+let revokes: boolean;
 /** How often the new relay was checked, and how many checks fail first. */
 let checks: number;
 let unhealthy: number;
@@ -33,6 +34,7 @@ beforeEach(async () => {
   calls = [];
   uploaded = null;
   released = CODE;
+  revokes = true;
   checks = 0;
   unhealthy = 0;
   stale = 0;
@@ -51,6 +53,7 @@ beforeEach(async () => {
     if (hostname === "github.com") return new Response(released);
     if (hostname === "dash.cloudflare.com") {
       calls.push(pathname);
+      if (pathname === "/oauth2/revoke") return new Response(null, { status: revokes ? 200 : 500 });
       return Response.json({ access_token: "TOKEN" });
     }
     if (request.url === `${RELAY}/health`) {
@@ -124,6 +127,18 @@ describe("the install page", () => {
       migrations: { new_tag: "v1", new_sqlite_classes: ["Relay"] },
     });
     expect(calls.at(-1)).toBe("/oauth2/revoke");
+  });
+
+  it("says so when the access could not be given back", async () => {
+    expect(await (await signIn()).text()).not.toContain("couldn't give its access");
+    revokes = false;
+    const installed = await (await signIn()).text();
+    expect(installed).toContain("Your relay is ready");
+    expect(installed).toContain("couldn't give its access");
+    answers[SETTINGS] = { bindings: [] };
+    const failed = await (await signIn()).text();
+    expect(failed).toContain("That didn't work");
+    expect(failed).toContain("couldn't give its access");
   });
 
   it("shows that it is installing before it is done", async () => {

@@ -37,8 +37,6 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm check
-          pnpm exec wrangler deploy --dry-run --minify --outdir dist
-          mv dist/index.js dist/relay.js
           sha256sum dist/relay.js
           awk '/^## /{n++; next} n==1' CHANGELOG.md > notes.md
           gh release create "$TAG" dist/relay.js --target "$GITHUB_SHA" --title "$TAG" --prerelease --notes-file notes.md

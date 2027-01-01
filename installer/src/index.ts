@@ -112,11 +112,12 @@ async function installFor(
   send: (html: string) => void,
 ): Promise<string> {
   let token: string | null = null;
-  try {
+  const work = async (): Promise<string> => {
     // Before any access is asked for, so that a bad release can't leave half an install.
     const release = await relayCode(env);
-    token = await exchangeCode(env.CLIENT_ID, `${origin}/callback`, code, verifier);
-    const call = api(token);
+    const access = await exchangeCode(env.CLIENT_ID, `${origin}/callback`, code, verifier);
+    token = access;
+    const call = api(access);
     const accounts = await call<{ id: string; name: string }[]>("GET", "/accounts?per_page=2");
     const [account] = accounts;
     if (!account || accounts.length > 1) {
@@ -127,15 +128,21 @@ async function installFor(
     const installed = await install(call, account.id, release);
     send('<p class="progress" role="status">Installed. Waiting until its address works…</p>');
     return done(installed, await untilHealthy(installed, latest(env).version));
-  } catch (error) {
+  };
+  const result = await work().catch((error: unknown) => {
     if (error instanceof CloudflareError) return problem(error.message);
     // Only the kind of error, because its text could hold something private.
     console.error("The install failed.", error instanceof Error ? error.name : "unknown");
     return problem("Something went wrong on our side.");
-  } finally {
-    if (token && !(await revoke(env.CLIENT_ID, token))) console.warn("Access was not given back.");
-  }
+  });
+  if (!token || (await revoke(env.CLIENT_ID, token))) return result;
+  console.warn("Access was not given back.");
+  return `${result}\n${KEPT_ACCESS}`;
 }
+
+/** The page promises to give the access back, so it says so when Cloudflare didn't confirm that. */
+const KEPT_ACCESS =
+  '<p class="problem"><strong>One thing to do yourself:</strong> this page couldn\'t give its access to your Cloudflare account back. <a href="https://developers.cloudflare.com/fundamentals/oauth/authorizing-an-application/" target="_blank" rel="noopener">Remove it in your Cloudflare profile</a>.</p>';
 
 /** Only the exact release this page was published for, whatever happens to the repository later. */
 async function relayCode(env: Env): Promise<string> {
