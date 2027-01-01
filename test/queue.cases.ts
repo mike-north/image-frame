@@ -470,6 +470,38 @@ export function queueCases(withSql: WithSql): void {
       }
     });
 
+    test("doesn't send an older picture again while a newer one waits", async (t) => {
+      t.behave("ignored");
+      const old = t.send("A");
+      await t.pass(MINUTE);
+      const id = t.send("B");
+      await t.pass(15 * MINUTE);
+      expect(t.queue.task(old)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+      expect(t.queue.task(old).message).toMatch(/newer picture/);
+      expect(t.state(id)).toBe("probably_showing");
+      expect(t.sent()).toEqual(["A", "B"]);
+    });
+
+    test("doesn't send a picture again to a frame that has left", async (t) => {
+      t.behave("ignored");
+      const id = t.send("A");
+      await t.pass(MINUTE);
+      t.queue.sync("switchbot", []);
+      await t.pass(10 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("S11: sends only once if the maker never says what is showing", async (t) => {
+      t.sql.exec("UPDATE frames SET image_key = NULL");
+      t.fake.learn("device-one", { reported: { imageUrl: "" } });
+      t.behave("ignored", "ignored");
+      const id = t.send("A");
+      await t.pass(HOUR);
+      expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+      expect(t.sent()).toEqual(["A"]);
+    });
+
     test("S6: takes no command while a refused second try may still go out", async (t) => {
       t.behave("ignored", ...Array<"rate_limited">(20).fill("rate_limited"));
       const id = t.send("A");

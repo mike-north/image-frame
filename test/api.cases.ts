@@ -261,9 +261,9 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
       expect(await state()).toBe("probably_showing");
     });
 
-    it("for a second try at a frame that has left", async () => {
+    it("for a picture that could only be sent again to a frame that has left", async () => {
       const { call, rest, wake, sql, fake } = await api();
-      fake.nextUploads.push("ignored", "rate_limited");
+      fake.nextUploads.push("ignored");
       await call("GET", "/frames");
       await rest();
       const sent = await call("POST", PICTURES, { image_url: LINK });
@@ -272,7 +272,7 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
       await sql("UPDATE frames SET present = 0, polled_at = 1");
       await sql("UPDATE tasks SET sent_at = sent_at - 200000");
       await wake();
-      expect(fake.uploads).toHaveLength(2);
+      expect(fake.uploads).toHaveLength(1);
       expect(await (await call("GET", `/tasks/${task_id}`)).json()).toMatchObject({
         state: "unconfirmed",
         sends_at: null,

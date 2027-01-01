@@ -859,7 +859,9 @@ export class FrameQueue {
       if (now - sentAt < GIVE_UP_MS && !givesWay) throw error;
       return this.#giveUp(
         active,
-        "The frame stopped answering, so it isn't known whether it is showing.",
+        error instanceof CallLimitError
+          ? "The day's calls ran out, so it isn't known whether it is showing."
+          : "The frame stopped answering, so it isn't known whether it is showing.",
       );
     }
     this.#noteHealth(frame, status);
@@ -885,7 +887,7 @@ export class FrameQueue {
       } else if (silent) this.#setFrame(frame.frame_id, { silent: 1 });
       return;
     }
-    if (status.image_key === null && active.baseline_key !== null) {
+    if (status.image_key === null) {
       // There's no telling whether to send it again. If it shows later, a late look notices.
       if (now - sentAt < traits.confirmMs) return;
       this.#setFrame(frame.frame_id, { silent: 1 });
@@ -909,14 +911,21 @@ export class FrameQueue {
         "It was sent twice, but the frame never reported that it is showing.",
       );
     }
-    if (wasRefused(active)) {
-      const late = now - sentAt >= LATE_CHANGE_MS;
-      if (late || !frame.present || this.#waiting(frame.frame_id)) {
-        return this.#giveUp(
-          active,
-          "The first try never showed, and the second was refused each time.",
-        );
-      }
+    if (!this.#known(frame.frame_id).present) {
+      return this.#giveUp(active, `The frame never reported that it is showing. ${LEFT}`);
+    }
+    // The newest picture is the one meant to stay, so an older one isn't sent again before it.
+    if (this.#waiting(frame.frame_id)) {
+      return this.#giveUp(
+        active,
+        "The frame never reported that it is showing, and a newer picture is waiting.",
+      );
+    }
+    if (wasRefused(active) && now - sentAt >= LATE_CHANGE_MS) {
+      return this.#giveUp(
+        active,
+        "The first try never showed, and the second was refused each time.",
+      );
     }
     if (calls.freeAt("follow") !== null) {
       return this.#giveUp(
