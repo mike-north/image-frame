@@ -88,7 +88,8 @@ same tools, REST API and limits.
 
 **AI apps on the web, such as Claude, need an https address that the internet can reach.** Put a tunnel or
 a proxy with a certificate in front of the relay. Set `PUBLIC_URL` to its address, and `BEHIND_PROXY` to
-`true`. The proxy must pass on the `Host` header unchanged. Programs on the same
+`true`. The proxy must pass on the `Host` header unchanged. If it sets
+`X-Forwarded-Proto`, that must be `https`, also when there is a second proxy behind the first. Programs on the same
 computer can use `http://localhost:8787`. To let others at home use REST, publish the port as
 `"8787:8787"`. A key then crosses your network unencrypted. The owner page and sign-in only work over https
 or on the computer itself.
@@ -163,7 +164,8 @@ means is up to you.
 ## REST
 
 Make a key at `https://<your relay>/owner`, and send it as `Authorization: Bearer <key>`. All
-addresses start with `/api/v1`.
+addresses start with `/api/v1`. [openapi.json](openapi.json) describes every request and answer, for people and for
+tools that write clients.
 
 `https://<your relay>/health` needs no key. It answers 200 when the relay is ready, and 503 when it isn't.
 
@@ -215,8 +217,8 @@ upgrade it carries on. If the file can't be reached, your relay keeps working.
 
 ## Keeping it safe
 
-- Anyone with your passphrase can use your frames. Ten wrong tries in 15 minutes lock out the address
-  they came from.
+- Anyone with your passphrase can use your frames. Ten tries in 15 minutes lock out the address they
+  came from. For a passphrase you made up yourself, there are limits for the whole day too.
 - If something leaks, "Sign everything out" on the owner page cancels every app's access and every
   API key. Then change `OWNER_PASSPHRASE` too.
 - Your browser seals your maker's credentials before it sends them, with a public key that only your

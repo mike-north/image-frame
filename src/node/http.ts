@@ -14,9 +14,11 @@ import { isPrivateAddress } from "../front.ts";
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 /** For everything but pictures: forms, and apps that register. */
 const MAX_SMALL_BODY_BYTES = 64 * 1024;
-/** What all requests together may hold in memory while they arrive. */
+/** What all large requests together may hold in memory while they arrive. Small ones always fit. */
 const MAX_HELD_BYTES = 8 * MAX_BODY_BYTES;
 const MAX_CONNECTIONS = 200;
+/** How long a request may take to arrive. */
+const MAX_ARRIVAL_MS = 60_000;
 /** This much is still read and thrown away, because most callers listen only once they have sent it all. */
 const MAX_IGNORED_BYTES = 8 * MAX_BODY_BYTES;
 
@@ -48,6 +50,7 @@ export function createHttpServer(address: Address, answer: Answer): Server {
     });
   });
   server.maxConnections = MAX_CONNECTIONS;
+  server.requestTimeout = MAX_ARRIVAL_MS;
   return server;
 }
 
@@ -162,7 +165,7 @@ function headersOf(given: NodeJS.Dict<string[]>): Headers {
 /** Only a picture is large, and only someone with a key or a token may send one. */
 const mayBeLarge = ({ pathname }: URL, { headers }: IncomingMessage): boolean =>
   /^Bearer \S/i.test(headers.authorization ?? "") &&
-  (pathname === "/mcp" || pathname.startsWith("/api/v1/"));
+  (pathname === "/mcp" || pathname.startsWith("/mcp/") || pathname.startsWith("/api/v1/"));
 
 async function readBody(
   incoming: IncomingMessage,
@@ -184,14 +187,15 @@ async function readBody(
       size += part.length;
       if (size > MAX_IGNORED_BYTES) return "too large";
       if (size > max) refused = "too large";
-      else if (held.bytes + part.length > MAX_HELD_BYTES) refused = "busy";
+      const more = size > MAX_SMALL_BODY_BYTES ? size - mine : 0;
+      if (!refused && held.bytes + more > MAX_HELD_BYTES) refused = "busy";
       if (refused) {
         letGo();
         continue;
       }
       parts.push(part);
-      mine += part.length;
-      held.bytes += part.length;
+      mine += more;
+      held.bytes += more;
     }
     return refused ?? Buffer.concat(parts);
   } finally {

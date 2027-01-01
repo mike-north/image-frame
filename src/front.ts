@@ -5,6 +5,7 @@ import {
   type OAuthHelpers,
   OAuthProvider,
 } from "@cloudflare/workers-oauth-provider";
+import { tooManyTries } from "./guesses.ts";
 import { consentPage, homePage, keyPage, messagePage, ownerPage, savePage } from "./pages.ts";
 import { sha256Hex } from "./picture.ts";
 import type { Relay } from "./relay.ts";
@@ -161,7 +162,7 @@ export async function answer(
   if (!front.isPrivate(request)) {
     return messagePage(
       "This address needs https",
-      "Your passphrase could be read on its way here. Open the relay at its https address, or at localhost on the computer that runs it. If you did, your proxy has to pass on the Host header.",
+      "Your passphrase could be read on its way here. Open the relay at its https address, or at localhost on the computer that runs it. If you did, your proxy has to pass on the Host header, and must not set X-Forwarded-Proto to http.",
       403,
     );
   }
@@ -226,16 +227,11 @@ async function handlePages(request: Request, front: FrontWithOAuth): Promise<Res
 
 /** Null if the passphrase is right, or else what to tell the person. */
 async function refusal(request: Request, front: Front, given: string): Promise<string | null> {
-  const address = front.caller(request);
-  const { relay } = front;
-  // Two limits, so that neither one guesser nor many together get far.
-  if (
-    !(await relay.allow(`passphrase:${address}`, 10, 15 * MINUTE)) ||
-    !(await relay.allow("passphrase", 200, 24 * 60 * MINUTE))
-  ) {
-    return "Too many tries. Wait 15 minutes and try again.";
-  }
-  const [a, b] = await Promise.all([sha256Hex(given), sha256Hex(front.OWNER_PASSPHRASE ?? "")]);
+  const passphrase = front.OWNER_PASSPHRASE ?? "";
+  const allow = (name: string, max: number, ms: number) => front.relay.allow(name, max, ms);
+  const tooMany = await tooManyTries(allow, front.caller(request), passphrase);
+  if (tooMany) return tooMany;
+  const [a, b] = await Promise.all([sha256Hex(given), sha256Hex(passphrase)]);
   const right = sameText(a, b);
   return right && isReady(front) ? null : "That isn't the passphrase.";
 }

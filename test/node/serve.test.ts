@@ -171,6 +171,31 @@ it("takes a large upload only with a key or token", async () => {
   expect(withKey.status).toBe(401);
 });
 
+it("still takes small requests while large uploads hold all the memory there is for them", async () => {
+  const { port } = await start();
+  const body = Buffer.alloc(8 * 1024 * 1024 - 1);
+  const stalled = Array.from({ length: 9 }, () => {
+    const path = "/api/v1/frames/hall/pictures";
+    const asking = request({
+      ...{ port, host: "127.0.0.1", path, method: "POST" },
+      headers: { Authorization: "Bearer wrong", "Content-Length": body.length + 1 },
+    });
+    asking.on("error", () => {});
+    return new Promise<typeof asking>((resolve) => asking.write(body, () => resolve(asking)));
+  });
+  const uploads = await Promise.all(stalled);
+  const upload = (size: number) =>
+    fetch(`http://127.0.0.1:${port}/mcp/`, {
+      method: "POST",
+      body: new Uint8Array(size),
+      headers: { Authorization: "Bearer wrong" },
+    });
+  await vi.waitFor(async () => expect((await upload(1024 * 1024)).status).toBe(503));
+  expect((await upload(1000)).status).toBe(401);
+  for (const asking of uploads) asking.destroy();
+  await vi.waitFor(async () => expect((await upload(1024 * 1024)).status).toBe(401));
+});
+
 it("takes its forms only from its own pages (S3)", async () => {
   const { port } = await start();
   const from = (site: string) => ({ "Sec-Fetch-Site": site });
