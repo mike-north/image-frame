@@ -861,6 +861,18 @@ export function queueCases(withSql: WithSql): void {
       expect(t.sent()).toEqual(["A", "C"]);
     });
 
+    test("isn't asked anything else for that frame, even when the next check is due", async (t) => {
+      t.maker().hang((_, id) => id === "device-one");
+      t.send("A");
+      await t.pass(SECOND);
+      t.maker().hang((name) => name === "send");
+      t.maker().held[0]?.answer();
+      await t.maker().settled();
+      t.maker().hang((_, id) => id === "device-one");
+      await t.pass(20 * MINUTE);
+      expect(t.maker().held.map(({ name }) => name)).toEqual(["send"]);
+    });
+
     test("is followed as usual when a try was refused after the computer slept", async (t) => {
       t.maker().hang(only("send"));
       const id = t.send("A");
