@@ -57,6 +57,7 @@ What they share:
 - `src/calls.ts` counts every call to a maker. Nothing else may hold a connection.
 - `src/front.ts` is all that the relay answers over the web: pages, sign-in, MCP and REST.
 - `src/setup.ts` is the page behind a setup link.
+- `src/checkup.ts` has the words of "Check my relay". It gets what the relay knows, and says what needs the owner.
 - `src/mcp.ts` and `src/api.ts` are two ways to the same actions.
 - `src/look.ts` is the look of every page, the install page's too. Pages load nothing, so the picture is
   drawn there and the fonts are the device's own.
@@ -133,6 +134,8 @@ Until anyone can finish the install, its buttons say "Opening soon". Deploy it w
   tag and the GitHub release, with the `relay.js` that `pnpm build` makes. That file ends with the licenses
   of the packages in it, and the build stops if one of them has no license. Some
   packages bring the code of others along: the licenses of those are in `scripts/licenses`.
+- After a release, copy openapi.json from its tag over `test/api-v1.json`, so that what was added to the
+  REST API is promised too.
 
 ### No 1.0
 
@@ -178,6 +181,11 @@ refreshes it by hand, so don't change that file to make a test pass.
 [openapi.json](openapi.json) describes the REST API. `test/api.cases.ts` checks every answer against it, on
 Cloudflare and on the server that the Docker image runs. It fails when the description promises an answer or
 an error code that no test has seen. So a change to the API comes with a change to both.
+
+The REST API only gets additions. `test/api-v1.json` is a copy of openapi.json that holds what is promised,
+and `test/api-stays.test.ts` fails when something in it has gone or changed. Don't change the copy to make
+the test pass. If the change can't break any program, teach the test to allow it. The test doesn't read
+what descriptions say, such as a limit in words, so look at those yourself.
 
 ## Conventions
 

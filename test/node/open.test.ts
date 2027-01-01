@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { version } from "../../package.json";
 import { FakeSwitchBot } from "../../src/backends/switchbot/fake.ts";
+import { findings } from "../../src/checkup.ts";
 import { FolderInUseError, openDatabase } from "../../src/node/database.ts";
 import { type OpenOptions, openRelay } from "../../src/node/open.ts";
 import { readVersionCheck } from "../../src/node/version-check.ts";
@@ -42,13 +43,13 @@ function setting() {
   return { folder, fake, news, open };
 }
 
-async function connect({ relay }: ReturnType<typeof openRelay>, fake: FakeSwitchBot) {
+async function connect({ relay }: ReturnType<typeof openRelay>, fake: FakeSwitchBot, frames = 1) {
   const { url } = await relay.createSetupLink("http://localhost");
   const secret = url.split("/").at(-1) ?? "";
   const [form] = (await relay.setupForms(secret)) ?? [];
   const values = JSON.stringify({ token: fake.token, secret: fake.secret });
   const sealed = await sealFor(form?.publicKey ?? "", "switchbot", values);
-  expect(await relay.setUp(secret, "switchbot", sealed)).toEqual({ ok: true, frames: 1 });
+  expect(await relay.setUp(secret, "switchbot", sealed)).toEqual({ ok: true, frames });
 }
 
 /** Lets the clock run. Each step leaves real time for the cryptography, which no clock controls. */
@@ -88,6 +89,46 @@ it("sends a picture once the frame has rested, without being asked again", async
   expect(fake.uploads.map(({ image }) => image)).toEqual([picture.image_url]);
   // S8: this maker opens links itself.
   expect(mayConnect).not.toHaveBeenCalled();
+  await opened.close();
+});
+
+it("says in a check-up that a rested frame is ready, also while the clock moves on", async () => {
+  const { fake, news, open } = setting();
+  news.answer = { version, oldest_good: version, stopped: [], leaked: [] };
+  const { relay, close } = open();
+  await connect({ relay, close } as ReturnType<typeof openRelay>, fake);
+  await pass(20 * MINUTE);
+  const calls = fake.requestCount;
+  let time = Date.now();
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => time++);
+  const checkup = relay.checkup();
+  clock.mockRestore();
+  expect(JSON.parse(JSON.stringify(checkup))).toEqual(checkup);
+  const found = findings(checkup, { connect: "Connect." });
+  expect(found.find(({ title }) => title === "Hall")?.text).toMatch(/can take a new picture now/);
+  expect(fake.requestCount).toBe(calls);
+  await close();
+});
+
+it("stops calling a key refused for every frame once it works for one", async () => {
+  const { open } = setting();
+  const fake = new FakeSwitchBot(
+    ["Hall", "Den"].map((name) => ({ deviceId: name, name, imageUrl: "https://i.example/1" })),
+  );
+  const opened = open({ fetch: fake.fetch });
+  await connect(opened, fake, 2);
+  await pass(10_000);
+  const { secret } = fake;
+  const troubles = () =>
+    opened.relay.checkup().makers.flatMap((maker) => maker.troubles.map(({ frame }) => frame));
+  Object.assign(fake, { secret: "replaced" });
+  for (const id of ["hall", "den"]) {
+    await expect(opened.relay.queue.currentPicture(id)).rejects.toThrow("refused");
+  }
+  expect(troubles()).toEqual(["Den", "Hall"]);
+  Object.assign(fake, { secret });
+  await opened.relay.queue.currentPicture("hall");
+  expect(troubles()).toEqual([]);
   await opened.close();
 });
 

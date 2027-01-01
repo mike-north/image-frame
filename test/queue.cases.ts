@@ -19,9 +19,6 @@ const picture = (name: string) => ({
   extra: null,
 });
 
-/** Real time, in which calls to the made-up maker get through. */
-const moment = () => new Promise((resolve) => setTimeout(resolve, 20));
-
 type Context = Awaited<ReturnType<typeof create>>;
 
 async function create(
@@ -98,9 +95,8 @@ async function create(
         const at = context.queue.nextAt();
         if (at === null || at > end) break;
         clock.time = Math.max(clock.time, at);
-        // A call that hangs ends no round, so the others get a moment, and then the clock goes on.
-        const hangs = maker.whenHeld().then(moment);
-        await Promise.race([context.queue.tick(), hangs]);
+        // A call that hangs ends no round. Once the other calls have ended, the clock goes on.
+        await Promise.race([context.queue.tick(), maker.settled()]);
       }
       clock.time = end;
     },
@@ -325,6 +321,19 @@ export function queueCases(withSql: WithSql): void {
         last_sent: { task_id: id, reference: "my picture 7", etag: picture("A").etag },
       });
       expect(t.queue.frame("two")).toMatchObject({ last_changed_at: null, last_sent: null });
+    });
+
+    test("remembers what was last sent, however long ago and whatever failed since", async (t) => {
+      const shown = t.send("A");
+      await t.pass(10 * MINUTE);
+      t.behave("dead_link");
+      const refused = t.send("B");
+      await t.pass(2 * HOUR);
+      expect(t.state(refused)).toBe("failed");
+      await t.pass(31 * 24 * HOUR);
+      t.send("C");
+      expect(t.queue.task(shown).state).toBe("probably_showing");
+      expect(t.queue.frame("one").last_sent).toMatchObject({ task_id: shown });
     });
 
     test("S6: rests 6 minutes between pictures and says when it will send", async (t) => {
@@ -825,7 +834,7 @@ export function queueCases(withSql: WithSql): void {
 
         t.maker().hang(() => false);
         t.maker().held[0]?.answer();
-        await moment();
+        await t.maker().settled();
         await t.pass(5 * MINUTE);
         expect(t.state(one)).toBe("probably_showing");
         expect(t.state(two)).toBe("probably_showing");
@@ -846,7 +855,7 @@ export function queueCases(withSql: WithSql): void {
 
       t.maker().hang(() => false);
       t.maker().held[0]?.loseAnswer(new BackendError("unknown", "The answer was lost."));
-      await moment();
+      await t.maker().settled();
       await t.pass(5 * MINUTE);
       expect(t.state(first)).toBe("probably_showing");
       // The frame rests before the next.
@@ -854,6 +863,18 @@ export function queueCases(withSql: WithSql): void {
       await t.pass(10 * MINUTE);
       expect(t.state(newest)).toBe("probably_showing");
       expect(t.sent()).toEqual(["A", "C"]);
+    });
+
+    test("isn't asked anything else for that frame, even when the next check is due", async (t) => {
+      t.maker().hang((_, id) => id === "device-one");
+      t.send("A");
+      await t.pass(SECOND);
+      t.maker().hang((name) => name === "send");
+      t.maker().held[0]?.answer();
+      await t.maker().settled();
+      t.maker().hang((_, id) => id === "device-one");
+      await t.pass(20 * MINUTE);
+      expect(t.maker().held.map(({ name }) => name)).toEqual(["send"]);
     });
 
     test("is followed as usual when a try was refused after the computer slept", async (t) => {
@@ -864,7 +885,7 @@ export function queueCases(withSql: WithSql): void {
       t.queue.resume();
       t.maker().hang(() => false);
       t.maker().held[0]?.fail(new BackendError("retry", "The frame is offline."));
-      await moment();
+      await t.maker().settled();
       await t.pass(10 * MINUTE);
       expect(t.sent()).toEqual(["A"]);
       expect(t.queue.task(id)).toMatchObject({
@@ -1188,11 +1209,8 @@ export function queueCases(withSql: WithSql): void {
         t.sql.exec(`ALTER TABLE tasks DROP COLUMN ${column}`);
       }
       t.sql.exec("ALTER TABLE frames DROP COLUMN salt");
-      t.sql.exec("ALTER TABLE api_keys DROP COLUMN rights");
-      t.sql.exec("INSERT INTO api_keys (hash, name, created_at) VALUES ('h', 'old', 1)");
       setUpTables(t.sql);
       setUpTables(t.sql);
-      expect(t.sql.exec("SELECT rights FROM api_keys").toArray()).toEqual([{ rights: null }]);
       await t.pass(2 * MINUTE);
       expect(t.state(id)).toBe("probably_showing");
       expect(t.queue.frame("one").maker_fields).toEqual({ displayMode: 0 });

@@ -15,6 +15,7 @@ export const STYLE = `
     text-wrap: balance; overflow-wrap: break-word; }
   h1 { margin: 0 0 1rem; font-size: clamp(2rem, 1.5rem + 2vw, 2.9rem); line-height: 1.08; }
   h2 { margin: 2.25rem 0 .5rem; font-size: 1.35rem; line-height: 1.2; }
+  h3 { margin: 1.25rem 0 .2rem; font-size: 1.05rem; line-height: 1.35; overflow-wrap: break-word; }
   p, form { margin: 0 0 1rem; }
   a { color: var(--go); text-underline-offset: .2em; }
   ol { margin: 1.5rem 0; padding: 0; list-style: none; counter-reset: step; }
@@ -40,6 +41,9 @@ export const STYLE = `
   .small { color: var(--soft); font-size: .92rem; }
   .problem { padding: .8rem 1rem; border: 1px solid var(--go); border-radius: 6px; }
   .done { padding: .8rem 1rem; border: 1px solid transparent; border-radius: 6px; background: var(--field); }
+  div.problem { margin-bottom: 1rem; }
+  div.problem > :first-child { margin-top: 0; }
+  div.problem > :last-child { margin-bottom: 0; }
   .problem:focus, .done:focus { outline: none; }
   .links a { display: inline-block; margin-right: 1.5rem; padding: .7rem 0; }
   [role="alert"]:empty, [hidden] { display: none; }

@@ -23,7 +23,8 @@ has to keep that key to art. It reaches only devices that display art, and only 
   more, as a TV does, the relay still offers only the art.
 - **S3.** Only the owner gets in, or an app or program that the owner let in.
 - **S20.** The owner can withdraw each API key alone. One that is limited to frames and pictures can't send
-  another command, change what is noted about a frame or make a setup link.
+  another command, change what is noted about a frame or make a setup link. A version of the relay that
+  doesn't know a key's limit refuses the key.
 
 ## What it protects
 
@@ -49,6 +50,8 @@ has to keep that key to art. It reaches only devices that display art, and only 
 
 - **S13.** The tools are frozen: their names, descriptions, inputs and answers. Some apps keep a copy of
   them until a person refreshes it by hand, so a change would look like a broken product.
+- **S21.** The REST API under `/api/v1` doesn't break either. `openapi.json` describes it, and that only gets
+  additions: nothing in it goes away or changes its meaning, and nothing new is ever required in a request.
 - **S14.** A new field at the maker needs no new version of the relay. Whatever the maker reports about a
   frame is passed on in `maker_fields`, and whatever a sender puts in `maker_fields` goes into the
   maker's request, whether or not the relay knows it. The same goes for a new command. S1, S5, S6 and S19

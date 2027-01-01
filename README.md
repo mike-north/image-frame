@@ -39,6 +39,9 @@ You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and a 
 
 You can also make that link yourself, at `https://<your relay>/owner`.
 
+**Something doesn't work?** Open that same page and choose "Check my relay". It says what is wrong and what to
+do about it. It asks your frames nothing, and shows no keys.
+
 <details>
 <summary>Deploying from the command line instead</summary>
 
@@ -394,11 +397,11 @@ program that asks every 30 seconds can use up the day's calls for checking frame
 
 ## Upgrading
 
-The relay never changes itself. When a newer version is out, its owner page has an **Upgrade** button. It
-opens the install page, which replaces only the code: your frames, apps and passphrase stay as they are.
+The relay never changes itself. When a newer version is out that wasn't stopped, its owner page has an
+**Upgrade** button. It opens the install page, which replaces only the code: your frames, apps and passphrase stay as they are.
 
 Any app can tell you too. `GET /health` needs no sign-in, and answers with the version, the newest one and,
-if yours is older, where to upgrade:
+if yours is older, where to upgrade. That address is left out while the newest version is itself stopped:
 
 ```json
 { "status": "ok", "version": "0.3.0", "latest_version": "0.4.0", "upgrade_url": "https://onboarding.image-frame.com" }
