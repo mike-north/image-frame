@@ -1,6 +1,6 @@
 import { env as workerEnv } from "cloudflare:workers";
 import type { Env } from "./env.ts";
-import { answer, type Providers, type RelayCalls } from "./front.ts";
+import { answer, isPrivateAddress, type Providers, type RelayCalls } from "./front.ts";
 
 // Cloudflare knows the object by this name, in every copy that was ever installed.
 export { RelayObject as Relay } from "./cloudflare.ts";
@@ -19,6 +19,8 @@ export default {
         OWNER_PASSPHRASE: env.OWNER_PASSPHRASE,
         passphraseIsIn: "in this Worker's settings on Cloudflare",
         caller: ({ headers }) => headers.get("CF-Connecting-IP") ?? "unknown",
+        isPrivate: ({ url }) => isPrivateAddress(new URL(url)),
+        hasInstallPage: true,
         lastingRelay: () => relayOf(workerEnv as Env),
         fetchIsPublicOnly: true,
         providers,

@@ -8,7 +8,7 @@ import { serve } from "./serve.ts";
 const PORT = 8787;
 const FOLDER = "/data";
 
-const GUIDE = "https://github.com/mike-north/image-frame#run-it-with-docker";
+const GUIDE = "https://github.com/mike-north/image-frame#upgrade-with-docker";
 const UPGRADE: Upgrade = {
   url: GUIDE,
   nextStep: `The owner can replace the container with a newer one: ${GUIDE} .`,
@@ -74,7 +74,9 @@ async function isHealthy(): Promise<boolean> {
   const response = await fetch(`http://127.0.0.1:${PORT}/health`, {
     signal: AbortSignal.timeout(4_000),
   });
-  return response.ok;
+  // A version that was stopped has to keep running, to say so. Starting it again wouldn't help.
+  const { status } = (await response.json()) as { status: string };
+  return status === "ok" || status === "stopped";
 }
 
 /** For problems that the owner can solve. */
@@ -86,6 +88,12 @@ function explain(error: unknown): string | null {
   const code = (error as { code?: string } | null)?.code ?? "";
   if (["EACCES", "EPERM", "EROFS"].includes(code)) {
     return `The relay can't write to ${FOLDER}. Use a volume, or give the folder on your computer to user ${process.getuid?.()}.`;
+  }
+  const { errcode } = (error ?? {}) as { errcode?: number };
+  // SQLite's codes for a full disk, and for a file that is damaged or not a database.
+  if (errcode === 13) return `The disk that holds ${FOLDER} is full.`;
+  if (errcode === 11 || errcode === 26) {
+    return `The relay's database in ${FOLDER} is damaged. Put back a backup, or start with an empty folder and connect the frames and apps again.`;
   }
   return null;
 }
@@ -101,6 +109,11 @@ async function start(): Promise<void> {
     passphraseIsIn: "where you start the container",
     upgrade: UPGRADE,
   });
+  if (origin && !settings.behindProxy) {
+    console.warn(
+      "PUBLIC_URL is set, but not BEHIND_PROXY. If visitors come through a tunnel or proxy, wrong passphrases of strangers can lock you out. Set BEHIND_PROXY to true.",
+    );
+  }
   const frames = settings.demo ? ", with made-up frames" : "";
   console.log(
     `The relay is ready${frames}. Open ${origin ?? `http://localhost:${PORT}`}/owner to set it up.`,

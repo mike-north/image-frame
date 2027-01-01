@@ -7,9 +7,17 @@ import {
 } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { isPrivateAddress } from "../front.ts";
 
 /** Far above the largest picture that a maker takes as base64. */
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
+/** For everything but pictures: forms, and apps that register. */
+const MAX_SMALL_BODY_BYTES = 64 * 1024;
+/** What all requests together may hold in memory while they arrive. */
+const MAX_HELD_BYTES = 8 * MAX_BODY_BYTES;
+const MAX_CONNECTIONS = 200;
+/** This much is still read and thrown away, because most callers listen only once they have sent it all. */
+const MAX_IGNORED_BYTES = 8 * MAX_BODY_BYTES;
 
 export interface Address {
   /** The relay's public address, such as `https://relay.example`. Null takes it from each request. */
@@ -18,37 +26,55 @@ export interface Address {
   behindProxy: boolean;
 }
 
-export type Answer = (request: Request, caller: string) => Promise<Response>;
+/** What only the connection tells. */
+export interface Arrival {
+  caller: string;
+  /** Whether it came encrypted, or from the same computer. */
+  isPrivate: boolean;
+}
+
+export type Answer = (request: Request, arrival: Arrival) => Promise<Response>;
 
 /** Serves standard requests and responses with Node's own server. */
 export function createHttpServer(address: Address, answer: Answer): Server {
-  return createServer((incoming, outgoing) => {
-    respond(address, answer, incoming, outgoing).catch((error: unknown) => {
+  const held = { bytes: 0 };
+  const server = createServer((incoming, outgoing) => {
+    respond(address, answer, held, incoming, outgoing).catch((error: unknown) => {
       // Never with the address, because a setup link's secret is in it.
       if (!outgoing.destroyed) console.error("A request failed.", error);
       if (outgoing.headersSent) outgoing.destroy();
       else plain(outgoing, 500, "Something went wrong.");
     });
   });
+  server.maxConnections = MAX_CONNECTIONS;
+  return server;
+}
+
+interface Held {
+  bytes: number;
 }
 
 async function respond(
   address: Address,
   answer: Answer,
+  held: Held,
   incoming: IncomingMessage,
   outgoing: ServerResponse,
 ): Promise<void> {
   const url = addressOf(address, incoming);
   if (!url) return plain(outgoing, 400, "This request has no valid address.");
-  if (Number(incoming.headers["content-length"] ?? 0) > MAX_BODY_BYTES) return tooLarge(outgoing);
+  if (Number(incoming.headers["content-length"] ?? 0) > MAX_IGNORED_BYTES)
+    return tooLarge(outgoing);
 
   const gone = new AbortController();
   outgoing.on("close", () => gone.abort());
   const method = incoming.method ?? "GET";
   let body: Buffer<ArrayBuffer> | null = null;
   if (method !== "GET" && method !== "HEAD") {
-    body = await readBody(incoming);
-    if (!body) return tooLarge(outgoing);
+    const read = await readBody(incoming, mayBeLarge(url, incoming), held);
+    if (read === "too large") return tooLarge(outgoing);
+    if (read === "busy") return plain(outgoing, 503, "Too much is arriving at once. Try again.");
+    body = read;
   }
   let request: Request;
   try {
@@ -62,7 +88,10 @@ async function respond(
     return plain(outgoing, 400, "This request can't be read.");
   }
 
-  const response = await answer(request, callerOf(address, incoming));
+  const response = await answer(request, {
+    caller: callerOf(address, incoming),
+    isPrivate: isPrivate(address, incoming),
+  });
   outgoing.statusCode = response.status;
   for (const [name, value] of response.headers) {
     if (name !== "set-cookie") outgoing.setHeader(name, value);
@@ -95,6 +124,21 @@ function addressOf({ origin, behindProxy }: Address, { url = "/", headers }: Inc
 }
 
 /**
+ * With a public address set, the relay may still be open to the home network too, without https. Then the
+ * Host header tells which way a request took.
+ */
+function isPrivate(address: Address, incoming: IncomingMessage): boolean {
+  const { origin } = address;
+  if (!origin) {
+    const asked = addressOf(address, incoming);
+    return asked !== null && isPrivateAddress(asked);
+  }
+  // Nothing else that the request says counts here, because a web page could make it say so.
+  const asked = addressOf({ origin: null, behindProxy: false }, incoming);
+  return asked !== null && (isPrivateAddress(asked) || asked.hostname === new URL(origin).hostname);
+}
+
+/**
  * The proxy adds the address it was called from at the end of X-Forwarded-For. What is before that came
  * from the caller, who can write anything there.
  */
@@ -114,16 +158,44 @@ function headersOf(given: NodeJS.Dict<string[]>): Headers {
   return headers;
 }
 
-/** Null if it is too large. */
-async function readBody(incoming: IncomingMessage): Promise<Buffer<ArrayBuffer> | null> {
+/** Only a picture is large, and only someone with a key or a token may send one. */
+const mayBeLarge = ({ pathname }: URL, { headers }: IncomingMessage): boolean =>
+  /^Bearer \S/i.test(headers.authorization ?? "") &&
+  (pathname === "/mcp" || pathname.startsWith("/api/v1/"));
+
+async function readBody(
+  incoming: IncomingMessage,
+  large: boolean,
+  held: Held,
+): Promise<Buffer<ArrayBuffer> | "too large" | "busy"> {
+  const max = large ? MAX_BODY_BYTES : MAX_SMALL_BODY_BYTES;
   const parts: Buffer[] = [];
   let size = 0;
-  for await (const part of incoming as AsyncIterable<Buffer>) {
-    size += part.length;
-    if (size > MAX_BODY_BYTES) return null;
-    parts.push(part);
+  let mine = 0;
+  let refused: "too large" | "busy" | null = null;
+  const letGo = () => {
+    held.bytes -= mine;
+    mine = 0;
+    parts.length = 0;
+  };
+  try {
+    for await (const part of incoming as AsyncIterable<Buffer>) {
+      size += part.length;
+      if (size > MAX_IGNORED_BYTES) return "too large";
+      if (size > max) refused = "too large";
+      else if (held.bytes + part.length > MAX_HELD_BYTES) refused = "busy";
+      if (refused) {
+        letGo();
+        continue;
+      }
+      parts.push(part);
+      mine += part.length;
+      held.bytes += part.length;
+    }
+    return refused ?? Buffer.concat(parts);
+  } finally {
+    letGo();
   }
-  return Buffer.concat(parts);
 }
 
 function tooLarge(outgoing: ServerResponse): void {

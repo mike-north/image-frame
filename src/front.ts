@@ -18,6 +18,10 @@ const OWNER = "owner";
 const SCOPE = "frames";
 const LOOPBACK = /^(localhost|127(\.\d+){3}|\[::1\])$/;
 
+/** Whether what is sent to this address stays on the same computer, or is encrypted. */
+export const isPrivateAddress = ({ protocol, hostname }: URL): boolean =>
+  protocol === "https:" || LOOPBACK.test(hostname);
+
 /** What the front asks of the relay. On Cloudflare each of these is a call to another object. */
 type Asked =
   | "allow"
@@ -62,6 +66,10 @@ export interface Front {
   passphraseIsIn: string;
   /** Who is asking. The limit on wrong passphrases counts by it, so a caller must not choose it. */
   caller(request: Request): string;
+  /** Whether nobody on the way can read this request. Only then may it carry the passphrase. */
+  isPrivate(request: Request): boolean;
+  /** Whether the install page, which is another site, may hand over the passphrase to be saved. */
+  hasInstallPage: boolean;
   /** The relay for use after this request, because what comes with a request may end with it. */
   lastingRelay(): Pick<RelayCalls, "allow">;
   /**
@@ -124,7 +132,7 @@ export async function answer(
   front: Front,
   ctx: Parameters<OAuthProvider<Front>["fetch"]>[2],
 ): Promise<Response> {
-  const { origin, protocol, hostname, pathname } = new URL(request.url);
+  const { origin, pathname } = new URL(request.url);
   if (pathname === "/health") return health(front);
   if (!isReady(front)) {
     return messagePage(
@@ -150,10 +158,10 @@ export async function answer(
     );
   }
   // The same rule as in the OAuth library. Browsers don't let a page seal the credentials either.
-  if (protocol !== "https:" && !LOOPBACK.test(hostname)) {
+  if (!front.isPrivate(request)) {
     return messagePage(
       "This address needs https",
-      "Your passphrase could be read on its way here. Open the relay at its https address, or at localhost on the computer that runs it.",
+      "Your passphrase could be read on its way here. Open the relay at its https address, or at localhost on the computer that runs it. If you did, your proxy has to pass on the Host header.",
       403,
     );
   }
@@ -183,6 +191,16 @@ async function health(front: Front): Promise<Response> {
   );
 }
 
+/** Browsers say so themselves. The address they give as Origin doesn't help: our pages hide it. */
+const isFromAnotherSite = ({ method, headers }: Request): boolean =>
+  method === "POST" && !["same-origin", "none", null].includes(headers.get("Sec-Fetch-Site"));
+const fromAnotherSite = () =>
+  messagePage(
+    "That didn't work",
+    "Another site sent this. Open this page itself and try again.",
+    403,
+  );
+
 const orNull = <T>(ask: () => Promise<T>): Promise<T | null> => ask().catch(() => null);
 
 async function handlePages(request: Request, front: FrontWithOAuth): Promise<Response> {
@@ -190,6 +208,13 @@ async function handlePages(request: Request, front: FrontWithOAuth): Promise<Res
   if (!["GET", "HEAD", "POST"].includes(request.method)) {
     return messagePage("Not allowed", "This page can't be used that way.", 405);
   }
+  const type = request.headers.get("Content-Type") ?? "";
+  if (request.method === "POST" && !type.startsWith("application/x-www-form-urlencoded")) {
+    return messagePage("That didn't work", "This page takes only its own form.", 400);
+  }
+  // The install page's only button is let through, and checked with the rest of its form.
+  const elsewhere = isFromAnotherSite(request);
+  if (elsewhere && !(front.hasInstallPage && pathname === "/owner")) return fromAnotherSite();
   if (pathname === "/") return homePage(origin);
   if (pathname === "/authorize") return authorize(request, front);
   if (pathname === "/owner") return owner(request, front);
@@ -281,6 +306,7 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
     ownerPage(await relay.version(), await relay.makers(), message, status);
   if (request.method !== "POST") return show();
   const form = await request.formData();
+  if (isFromAnotherSite(request) && form.get("action") !== "save") return fromAnotherSite();
   const given = String(form.get("passphrase") ?? "");
   const refused = await refusal(request, front, given);
   if (refused) return show(refused, 403);

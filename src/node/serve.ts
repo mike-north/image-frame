@@ -28,8 +28,9 @@ export interface Serving {
 export async function serve(options: ServeOptions): Promise<Serving> {
   const { host, port, passphrase, passphraseIsIn, demo, origin, behindProxy, ...rest } = options;
   const open = openRelay({ ...rest, fetch: createFetch(demo) });
-  const front: Omit<Front, "caller"> = {
+  const front: Omit<Front, "caller" | "isPrivate"> = {
     relay: open.relay,
+    hasInstallPage: false,
     lastingRelay: () => open.relay,
     OAUTH_KV: createKv(open.sql),
     OWNER_PASSPHRASE: passphrase,
@@ -38,9 +39,13 @@ export async function serve(options: ServeOptions): Promise<Serving> {
     fetchIsPublicOnly: false,
     providers: new Map(),
   };
-  const server = createHttpServer({ origin, behindProxy }, (request, caller) =>
+  const server = createHttpServer({ origin, behindProxy }, (request, { caller, isPrivate }) =>
     // The OAuth library adds to what it is given, so every request gets its own.
-    answer(request, { ...front, caller: () => caller }, createContext()),
+    answer(
+      request,
+      { ...front, caller: () => caller, isPrivate: () => isPrivate },
+      createContext(),
+    ),
   );
   try {
     await new Promise<void>((resolve, reject) => {

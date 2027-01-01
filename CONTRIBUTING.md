@@ -101,7 +101,9 @@ two days. Then revoke it with `npm trust revoke`, and run the script again.
 ### The Docker image
 
 The workflow "Publish the Docker image" builds the newest release for amd64 and arm64, and puts it on
-GitHub's registry. Only the maintainer starts it. A published version is never replaced.
+GitHub's registry. Only the maintainer starts it, and the first time with "Nothing was ever
+published" ticked. A published version is never replaced. Before a release, put its number in the README's
+`compose.yaml`.
 
 ## Adding a maker
 
