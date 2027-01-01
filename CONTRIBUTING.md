@@ -139,6 +139,10 @@ a device that does more than display art, let `refusal` and `reach` pass only a 
 that proves it. The tools are frozen in `test/tools.json`: apps keep a copy of them until a person
 refreshes it by hand, so don't change that file to make a test pass.
 
+[openapi.json](openapi.json) describes the REST API. `test/api.cases.ts` checks every answer against it, and
+fails when the description promises an answer or an error code that no test has seen. So a change to the API
+comes with a change to both.
+
 ## Conventions
 
 - Tests never call a real maker. Use `FakeSwitchBot`, which behaves the way the real one was seen to.
