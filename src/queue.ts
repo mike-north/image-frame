@@ -37,6 +37,7 @@ const STUCK_MS = 10 * MINUTE;
 
 /** Follows the problem in a message, so that #giveUp can find the problem again. */
 const UNSURE = "It isn't known yet whether the frame got it.";
+const SILENT = "The frame's maker doesn't say which picture is showing.";
 const LEFT = "The frame is no longer in the account.";
 const REPLACED = "A newer picture for this frame took its place, so this one was not sent.";
 
@@ -148,6 +149,8 @@ type FrameRow = {
   /** JSON: what the maker's list and status say beyond the fields above. */
   listed_extra: string | null;
   status_extra: string | null;
+  /** 1 if the maker stopped saying which picture is showing. */
+  silent: number | null;
 };
 
 type TaskRow = {
@@ -621,6 +624,14 @@ export class FrameQueue {
       this.#setFrame(frame.frame_id, { image_key: status.image_key, rested_from: now });
       return status;
     }
+    if (status.image_key === null) {
+      // The maker doesn't say. That is no change, but one may be under way, so the frame rests once.
+      if (row.image_key !== null && !row.silent) {
+        this.#setFrame(frame.frame_id, { silent: 1, rested_from: now });
+      }
+      return status;
+    }
+    if (row.silent) this.#setFrame(frame.frame_id, { silent: 0 });
     if (status.image_key === row.image_key) return status;
 
     const late = this.#lastSent(frame.frame_id);
@@ -632,6 +643,11 @@ export class FrameQueue {
         status,
         "The frame changed much later than usual, so this is probably the picture. Look at the wall to be sure.",
       );
+      return status;
+    }
+    if (row.image_key === null) {
+      // The first that is heard of it. It can't be known since when it has been there.
+      this.#setFrame(frame.frame_id, { image_key: status.image_key, rested_from: now });
       return status;
     }
     const secondCopy = recent && late?.state === "probably_showing" && late.attempts > 1;
@@ -663,14 +679,14 @@ export class FrameQueue {
     if (!task) return;
     const now = this.#options.clock.now();
     // The look may have shown a change made elsewhere, and then the frame rests first.
-    const { rested_from } = this.#known(frame.frame_id);
+    const { rested_from, image_key } = this.#known(frame.frame_id);
     if ((rested_from ?? now) + this.#options.traits(frame.backend).restMs > now) return;
     if (!status.online) return this.#retryLater(task, "The frame is offline.");
     this.#setTask(task.task_id, {
       state: "sending",
       sent_at: now,
       attempts: 1,
-      baseline_key: status.image_key,
+      baseline_key: status.image_key ?? image_key,
       message: "Being sent to the frame.",
     });
     await this.#deliver(frame, task.task_id);
@@ -737,12 +753,15 @@ export class FrameQueue {
     }
     this.#noteHealth(frame, status);
     if (this.#interrupted.delete(active.task_id)) {
-      const changed = status.image_key !== active.baseline_key;
+      const silent = status.image_key === null;
+      const changed = !silent && status.image_key !== active.baseline_key;
       this.#giveUp(
         active,
         changed
           ? "The relay wasn't running when it should have checked. The frame has changed since, probably to this picture."
-          : "The relay wasn't running when it should have checked. The frame hasn't changed since.",
+          : silent
+            ? `The relay wasn't running when it should have checked. ${SILENT}`
+            : "The relay wasn't running when it should have checked. The frame hasn't changed since.",
       );
       // Who changed it can't be known any more.
       if (changed) {
@@ -753,6 +772,11 @@ export class FrameQueue {
         });
       }
       return;
+    }
+    if (status.image_key === null && active.baseline_key !== null) {
+      // There's no telling whether to send it again. If it shows later, a late look notices.
+      if (now - sentAt < traits.confirmMs) return;
+      return this.#giveUp(active, SILENT);
     }
     if (status.image_key !== active.baseline_key) {
       const resent = active.attempts > 1 ? " It had to be sent twice." : "";
@@ -799,6 +823,7 @@ export class FrameQueue {
     this.#finishTask(task, "probably_showing", message);
     this.#setFrame(frame.frame_id, {
       image_key: status.image_key,
+      silent: 0,
       rested_from: now,
       changed_at: now,
       changed_by: "relay",

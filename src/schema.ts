@@ -30,6 +30,7 @@ const SCHEMA = `
     seen_at INTEGER,
     listed_extra TEXT,
     status_extra TEXT,
+    silent INTEGER,
     UNIQUE (backend, device_id)
   ) STRICT;
   CREATE TABLE IF NOT EXISTS tasks (
@@ -72,6 +73,7 @@ const SCHEMA = `
 const ADDED = [
   ["frames", "listed_extra TEXT"],
   ["frames", "status_extra TEXT"],
+  ["frames", "silent INTEGER"],
   ["tasks", "extra TEXT"],
   ["tasks", "extra_etag TEXT"],
 ] as const;
