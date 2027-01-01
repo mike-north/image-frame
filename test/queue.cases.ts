@@ -220,6 +220,11 @@ export function queueCases(withSql: WithSql): void {
         await t.pass(MINUTE);
         expect(t.queue.task(id)).toMatchObject({ ...failed(code), attempts: 0 });
       }
+      t.behave(...Array<"rate_limited">(20).fill("rate_limited"));
+      const refused = t.send("A");
+      await t.pass(HOUR + MINUTE);
+      expect(t.queue.task(refused)).toMatchObject({ ...failed("rate_limited"), attempts: 0 });
+      t.fake.nextUploads.length = 0;
       t.fake.setOnline("device-one", false);
       const offline = t.send("A");
       await t.pass(MINUTE);

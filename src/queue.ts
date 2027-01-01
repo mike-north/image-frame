@@ -802,16 +802,12 @@ export class FrameQueue {
         });
       } else if (first) {
         this.#refusedAgain(first, failure, textOf(error));
-      } else if (failure === "retry") {
-        this.#retryLater(this.#task(taskId), textOf(error), codeOf(error));
       } else {
         this.#setTask(taskId, { attempts: 0 });
-        this.#finishTask(
-          this.#task(taskId),
-          "failed",
-          `${textOf(error)} The frame was not changed.`,
-          codeOf(error),
-        );
+        const task = this.#task(taskId);
+        if (failure === "retry") return this.#retryLater(task, textOf(error), codeOf(error));
+        const message = `${textOf(error)} The frame was not changed.`;
+        this.#finishTask(task, "failed", message, codeOf(error));
       }
     }
   }
