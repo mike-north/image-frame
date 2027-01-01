@@ -70,6 +70,7 @@ export function switchbot(options: Pick<SwitchBotClientOptions, "now"> = {}): Ba
     ],
     traits: SWITCHBOT_TRAITS,
     reach: SWITCHBOT_REACH,
+    takes: ["url", "base64"],
     pictureFields: ["imageUrl", "imageBase64"],
     refusal: (command) => {
       if (command.toLowerCase() === PICTURE_COMMAND.toLowerCase()) {

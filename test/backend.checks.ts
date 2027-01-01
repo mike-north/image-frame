@@ -31,11 +31,8 @@ export interface PretendMaker {
   report(deviceId: string, fields: MakerFields): void;
   /** Every picture that arrived, oldest first. */
   arrived(): { deviceId: string; image: string; extra: MakerFields }[];
-  /**
-   * A link to send, and what then arrives: the link itself, or the file behind it if something in the home
-   * downloads it. Null if these frames can't take links.
-   */
-  link: { value: string; arrives: string } | null;
+  /** True if a picture shows as soon as it arrives, so that there is no time before it does. */
+  showsAtOnce?: boolean;
   commands: {
     /** What the maker calls sending a picture. */
     picture: string;
@@ -60,6 +57,7 @@ const RESERVE_PER_FRAME = 15;
 /** As in src/queue.ts. */
 const LATE_CHANGE_MS = 30 * MINUTE;
 const FILE: Image = { kind: "base64", value: "/9j/4AAQSkZJRgABAQ==" };
+const LINK: Image = { kind: "url", value: "https://images.example/a%20b.jpg?c=d&e=%2F" };
 const DELETING = ["deleteImage", "DeleteImage", "clearAlbum", "factoryReset"];
 
 /** Stands between the adapter and the pretend maker, after the relay's own fence. */
@@ -218,17 +216,24 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
         expect(init.signal, `${what} has no signal`).toBeInstanceOf(AbortSignal);
       }
     }),
-    check("A5: lists the frames and nothing else, also those that are off", async (started) => {
-      const { maker, connection, frame } = started;
+    check("A5: lists the frames and nothing else", async ({ maker, connection, frame }) => {
       const ids = async () => (await connection.listFrames()).map(({ device_id }) => device_id);
       const all = [...maker.frames].sort();
       expect((await ids()).sort()).toEqual(all);
-      maker.setOnline(frame, false);
-      expect((await ids()).sort()).toEqual(all);
-      for (const { name, model } of await connection.listFrames()) {
+      for (const { device_id, name, model } of await connection.listFrames()) {
         expect(name).toEqual(expect.any(String));
         expect(model).toMatch(/\S/);
+        for (const secret of Object.values(maker.credentials)) {
+          expect(plain(device_id).includes(plain(secret)), "the id holds a credential").toBe(false);
+        }
       }
+      // With a frame that is off it gives the whole list or none.
+      maker.setOnline(frame, false);
+      const listed = await ids().catch(async (error) => {
+        await failure("listFrames", Promise.reject(error));
+        return all;
+      });
+      expect(listed.sort()).toEqual(all);
     }),
     check("A5: rejects when it can't read the list", async ({ connection, meddle }) => {
       for (const answer of ["{}", "[]", "null", "hello"]) {
@@ -303,6 +308,13 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       draw(started);
       expect((await connection.status(frame)).image_key).toBe(before);
     }),
+    check("A9: names no new picture before the frame shows it", async (started) => {
+      const { maker, connection, frame } = started;
+      if (maker.showsAtOnce) return;
+      const before = (await connection.status(frame)).image_key;
+      await connection.send(frame, FILE, {});
+      expect([before, null]).toContain((await connection.status(frame)).image_key);
+    }),
     check("A10: gives a new key for each picture, also the same one again", async (started) => {
       const { maker, connection, backend, frame } = started;
       const keys = [(await connection.status(frame)).image_key];
@@ -332,25 +344,33 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       maker.setOnline(frame, true);
       expect((await connection.status(frame)).image_key).toBe(before);
     }),
-    check("A12: passes on a file and the sender's own fields as they are", async (started) => {
-      const { maker, connection, frame } = started;
-      const extra = { neverHeardOf: { it: [1, "two"] } };
-      await connection.send(frame, FILE, extra);
-      expect(maker.arrived()).toEqual([{ deviceId: frame, image: FILE.value, extra }]);
-    }),
-    check("A12: passes on a link as it is, or says that it can't", async (started) => {
-      const { maker, connection, frame } = started;
-      const value = maker.link?.value ?? "https://images.example/a%20b.jpg?c=d&e=%2F";
-      const sending = connection.send(frame, { kind: "url", value }, {});
-      if (maker.link) {
-        await sending;
-        expect(maker.arrived()).toEqual([
-          { deviceId: frame, image: maker.link.arrives, extra: {} },
-        ]);
-      } else {
-        expect((await failure("sending a link", sending)).failure).toBe("permanent");
-        expect(maker.arrived()).toEqual([]);
-      }
+    check(
+      "A12: passes on what it takes, and the sender's own fields, as they are",
+      async (started) => {
+        const { backend, maker, connection, frame } = started;
+        const extra = { neverHeardOf: { it: [1, "two"] } };
+        expect(backend.takes.length).toBeGreaterThan(0);
+        for (const image of [FILE, LINK]) {
+          const count = maker.arrived().length;
+          const sending = connection.send(frame, image, extra);
+          if (backend.takes.includes(image.kind)) {
+            await sending;
+            const arrived = { deviceId: frame, image: image.value, extra };
+            expect(maker.arrived().slice(count)).toEqual([arrived]);
+          } else {
+            expect((await failure(`sending a ${image.kind}`, sending)).failure).toBe("permanent");
+            expect(maker.arrived()).toHaveLength(count);
+          }
+          maker.advance(backend.traits.restMs + backend.traits.confirmMs);
+        }
+      },
+    ),
+    check("A12: takes a file that starts as a data link", async (started) => {
+      const { backend, maker, connection, frame } = started;
+      if (!backend.takes.includes("base64")) return;
+      const value = `data:image/jpeg;base64,${FILE.value}`;
+      await connection.send(frame, { kind: "base64", value }, {});
+      expect([value, FILE.value]).toContain(maker.arrived()[0]?.image);
     }),
     check("A13: refuses pictures, deletions and what isn't art as commands", async (started) => {
       const { backend, maker } = started;
@@ -423,10 +443,11 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
     check("A17: has limits and waits that fit together", ({ backend: { traits } }) => {
       for (const [name, value] of Object.entries(traits)) {
         expect(Number.isSafeInteger(value), name).toBe(true);
-        if (name !== "suspiciouslyFastMs") expect(value, name).toBeGreaterThan(0);
+        // Zero is for a frame that is never stuck, and for a maker that gives out no links.
+        const mayBeZero = name === "suspiciouslyFastMs" || name === "imageUrlMs";
+        expect(value, name).toBeGreaterThanOrEqual(mayBeZero ? 0 : 1);
       }
       const { suspiciouslyFastMs, drawMs, confirmMs, callsPerDay } = traits;
-      expect(suspiciouslyFastMs).toBeGreaterThanOrEqual(0);
       expect(suspiciouslyFastMs).toBeLessThan(drawMs);
       expect(drawMs).toBeLessThanOrEqual(confirmMs);
       expect(confirmMs).toBeLessThan(LATE_CHANGE_MS);

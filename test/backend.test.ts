@@ -6,8 +6,6 @@ import { switchbot } from "../src/backends/switchbot/index.ts";
 import { backendChecks, type PretendMaker } from "./backend.checks.ts";
 import { FakeTvs, pretendTv } from "./pretend-tv.ts";
 
-const LINK = "https://images.example/a%20b.jpg?c=d&e=%2F";
-
 function pretendSwitchBot(): PretendMaker {
   let time = 1_800_000_000_000;
   const now = () => time;
@@ -40,7 +38,6 @@ function pretendSwitchBot(): PretendMaker {
     setOnline: (id, online) => fake.setOnline(id, online),
     report: (id, fields) => fake.learn(id, { listed: { ...fields }, reported: { ...fields } }),
     arrived: () => fake.uploads.map(({ deviceId, image, extra }) => ({ deviceId, image, extra })),
-    link: { value: LINK, arrives: LINK },
     commands: {
       picture: "uploadImage",
       allowed: "next",
@@ -64,7 +61,6 @@ function pretendTvs(backend: Backend = pretendTv): PretendMaker {
     setOnline: (id, on) => tvs.change(id, { on }),
     report: (id, more) => tvs.change(id, { more }),
     arrived: () => tvs.arrived,
-    link: null,
     commands: {
       picture: "art",
       allowed: "nextPicture",
@@ -195,6 +191,14 @@ const faults: [line: string, fault: string, Backend][] = [
     })),
   ],
   [
+    "A9",
+    "names a picture that isn't showing yet",
+    asking((fetch) => async (input, init) => {
+      const text = await (await fetch(input, init)).text();
+      return new Response(text.replace('"shown":false', '"shown":true'));
+    }),
+  ],
+  [
     "A10",
     "takes its key from what was sent",
     broken(({ status, send }) => {
@@ -233,6 +237,7 @@ const faults: [line: string, fault: string, Backend][] = [
       send: (id, { value }, extra) => send(id, { kind: "base64", value }, extra),
     })),
   ],
+  ["A12", "doesn't say what it takes", { ...pretendTv, takes: [] }],
   ["A13", "refuses nothing", { ...pretendTv, refusal: () => null }],
   [
     "A13",

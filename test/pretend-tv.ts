@@ -12,13 +12,12 @@ import {
 /*
  * A made-up TV and the adapter for it. Nobody sells it. It shows that the contract in ADAPTERS.md isn't
  * only about SwitchBot, because it works differently wherever it can: it also does other things than
- * display art, it can't open links, it says nothing about its picture while it is off, and its names for
- * pictures are numbers.
+ * display art, it can't open links, it says nothing about its picture while it is off, and it names a new
+ * picture before it shows it.
  */
 
 const ORIGIN = "https://pretend-tv.invalid";
 const ART_COMMANDS = ["nextPicture"];
-const NO_LINKS = "This TV can't open links. Send the file itself.";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
@@ -38,6 +37,7 @@ export const pretendTv: Backend = {
     suspiciouslyFastMs: 0,
     imageUrlMs: 60_000,
   },
+  takes: ["base64"],
   pictureFields: ["file"],
   reach: {
     origin: ORIGIN,
@@ -112,13 +112,13 @@ export const pretendTv: Backend = {
           online: answer.on,
           battery: null,
           firmware: null,
-          image_key: typeof answer.picture === "number" ? String(answer.picture) : null,
+          image_key: answer.shown === true ? String(answer.picture) : null,
           image_url: null,
-          extra: extraFields(answer, ["on", "picture"], id),
+          extra: extraFields(answer, ["on", "picture", "shown"], id),
         };
       },
       send: async (id, { kind, value }, extra) => {
-        if (kind === "url") throw failed("bad_picture", NO_LINKS);
+        if (kind === "url") throw failed("bad_picture", "This TV can't open links.");
         const { accepted } = await ask("POST", at(id, "art"), id, { ...extra, file: value });
         if (accepted !== true) throw failed("no_answer", "The TV's answer could not be read.");
       },
@@ -146,7 +146,7 @@ export class FakeTvs {
       {
         on: true,
         picture: index + 1,
-        next: null as { at: number } | null,
+        shownAt: 0,
         more: {} as MakerFields,
       },
     ]),
@@ -160,10 +160,6 @@ export class FakeTvs {
   #tv(id: string) {
     const tv = this.#tvs.get(id);
     if (!tv) throw new Error(`There is no TV ${id}.`);
-    if (tv.next && tv.next.at <= this.time) {
-      tv.next = null;
-      tv.picture = ++this.#pictures;
-    }
     return tv;
   }
 
@@ -181,8 +177,9 @@ export class FakeTvs {
     const id = decodeURIComponent(encoded);
     const tv = this.#tv(id);
     if (request.method === "GET") {
-      const { on, picture, more } = tv;
-      return Response.json({ id, on, ...(on && { picture }), ...more });
+      const { on, picture, shownAt, more } = tv;
+      const art = on && { picture, shown: shownAt <= this.time };
+      return Response.json({ id, on, ...art, ...more });
     }
     if (!tv.on) return Response.json({}, { status: 409 });
     const body = (await request.json()) as Json;
@@ -192,7 +189,8 @@ export class FakeTvs {
     }
     const { file, ...extra } = body;
     this.arrived.push({ deviceId: id, image: String(file), extra });
-    tv.next = { at: this.time + 5_000 };
+    tv.picture = ++this.#pictures;
+    tv.shownAt = this.time + 5_000;
     return Response.json({ accepted: true });
   };
 }

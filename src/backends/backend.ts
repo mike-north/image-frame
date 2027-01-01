@@ -13,6 +13,8 @@ export interface Backend {
   /** Where to find those, one step per line. */
   readonly help: readonly string[];
   readonly traits: FrameTraits;
+  /** What the maker takes: links that it opens itself, files, or both. */
+  readonly takes: readonly Image["kind"][];
   /** The fields of the maker's request that hold the picture, so nothing extra may use them. */
   readonly pictureFields: readonly string[];
   /**
@@ -55,7 +57,10 @@ export interface Connection {
 /** Fields as the maker names them. The relay doesn't need to know them. */
 export type MakerFields = Readonly<Record<string, unknown>>;
 
-/** A picture as its sender gave it: a link for the maker to open, or a file as base64. */
+/**
+ * A picture as its sender gave it: a link for the maker to open, or a file as base64, which may start with
+ * "data:image/jpeg;base64," or the same for PNG.
+ */
 export interface Image {
   kind: "url" | "base64";
   value: string;
@@ -72,6 +77,7 @@ export interface Device {
 }
 
 export interface DeviceStatus {
+  /** Whether a picture that is sent now would be taken. */
   online: boolean;
   /** 0 to 100. */
   battery: number | null;
