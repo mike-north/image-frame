@@ -60,7 +60,7 @@ beforeEach(async () => {
   };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input as RequestInfo, init as RequestInit);
-    const { hostname, pathname } = new URL(request.url);
+    const { hostname, pathname, searchParams } = new URL(request.url);
     if (hostname === "github.com") return new Response(released);
     if (hostname === "dash.cloudflare.com") {
       calls.push(pathname);
@@ -86,6 +86,8 @@ beforeEach(async () => {
         code: await text(form.get("index.js")),
       };
     }
+    // Cloudflare documents 5 as the smallest page of accounts.
+    if (name === "GET /accounts") expect(Number(searchParams.get("per_page"))).toBeGreaterThan(4);
     const result = answers[name];
     return result === undefined
       ? Response.json({ success: false, errors: [{ message: "Not found" }] }, { status: 404 })
@@ -291,6 +293,17 @@ describe("the install page", () => {
     expect(await response.text()).toContain("That didn't work");
     expect(calls.filter((call) => /^(PUT|POST) /.test(call))).toEqual([]);
     if (calls.includes("/oauth2/token")) expect(calls.at(-1)).toBe("/oauth2/revoke");
+  });
+
+  it("doesn't frighten someone who reloads the finished page", async () => {
+    const finished = await signIn();
+    await finished.text();
+    expect(finished.headers.get("Set-Cookie")).toContain("Max-Age=0");
+    calls = [];
+    // So the browser asks for the same address again, without the cookie.
+    const again = await get("/callback?code=c&state=s");
+    expect(await again.text()).toContain("your relay is fine");
+    expect(calls).toEqual([]);
   });
 
   it("refuses a sign-in that it didn't start, or that was denied", async () => {
