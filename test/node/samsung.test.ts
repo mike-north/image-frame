@@ -445,7 +445,8 @@ it("works through the whole relay over REST, and S4: keeps the TV's token sealed
   const opened = openRelay({
     links,
     folder: tempFolder(),
-    upgrade: { url: "https://upgrade.example", nextStep: "Upgrade it.", advice: "Upgrade it." },
+    upgrade: { url: "https://upgrade.example", nextStep: () => "", advice: () => "" },
+    runsAs: "npx",
     // As on a computer with a place for secrets.
     vault: {
       put: async (_, privateKey) => {
