@@ -466,7 +466,7 @@ it("works through the whole relay over REST, and S4: keeps the TV's token sealed
   expect(rows).toHaveLength(1);
   expect(JSON.stringify(rows)).not.toContain(token);
 
-  const key = await opened.relay.createApiKey("test", "everything");
+  const key = await opened.relay.addApiKey("test", "everything");
   const call = async (path: string, body?: object) => {
     const response = await opened.relay.handleApi(
       new Request(`http://localhost/api/v1${path}`, {

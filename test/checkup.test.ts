@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Checkup, findings, type Place } from "../src/checkup.ts";
+import { type Checkup, findings, type Place, type Trouble } from "../src/checkup.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -11,7 +11,8 @@ const MAKER: Checkup["makers"][number] = {
   id: "m",
   title: "Maker",
   frames: 1,
-  trouble: null,
+  when_refused: "WHY REFUSED.",
+  troubles: [],
   calls_per_day: 1000,
   calls_free_at: null,
 };
@@ -34,12 +35,21 @@ const FINE: Checkup = {
   version: { version: "1.0.0", latest_version: "1.0.0" },
   advice: null,
   has_problem: false,
+  new_keys: "",
   makers: [MAKER],
   frames: [HALL],
   mcp_used_at: NOW - 2 * HOUR,
   keys: [],
 };
 const WEB: Place = { connect: "CONNECT.", addApp: "ADD AN APP.", apps: ["Claude"] };
+
+const trouble = (
+  reason: Trouble["reason"],
+  ms: number,
+  frame: string | null = null,
+  last = ms,
+): Trouble => ({ reason, since: NOW - ms, last_at: NOW - last, frame });
+const ended = { message: "WHY.", error_code: null, sent_at: null, finished_at: before(HOUR) };
 
 const check = (change: Partial<Checkup>, place = WEB) => findings({ ...FINE, ...change }, place);
 const frame = (change: Partial<typeof HALL>, rest: Partial<Checkup> = {}) =>
@@ -62,17 +72,17 @@ describe("the check-up", () => {
     ["no maker", check({ makers: [], frames: [] }), /^todo: No frames are connected.*CONNECT\.$/],
     [
       "a refused key",
-      maker({ trouble: { reason: "not_authorized", since: NOW - 3 * DAY } }),
-      /^todo: Maker refuses the relay.*3 days ago.*CONNECT\.$/,
+      maker({ troubles: [trouble("not_authorized", 3 * DAY, "Hall", HOUR)] }),
+      /^todo: Maker refuses the relay\. It started 3 days ago, and last happened an hour ago.*WHY REFUSED\. CONNECT\.$/,
     ],
     [
       "a silent maker",
-      maker({ trouble: { reason: "no_answer", since: NOW - MINUTE } }),
-      /^note: Maker didn't answer.*a minute ago/,
+      maker({ troubles: [trouble("no_answer", MINUTE)] }),
+      /^note: Maker didn't answer\. That was a minute ago\./,
     ],
     [
       "a maker that is asked too often",
-      maker({ trouble: { reason: "rate_limited", since: NOW } }),
+      maker({ troubles: [trouble("rate_limited", 0)] }),
       /^note: Maker asked the relay to slow down/,
     ],
     [
@@ -84,7 +94,7 @@ describe("the check-up", () => {
     [
       "an offline frame",
       frame({ online: false, offline_since: before(2 * DAY) }),
-      /^todo: Hall is offline.*first saw that 2 days ago, and last asked 3 hours ago/,
+      /^todo: Hall is offline.*first saw that 2 days ago\. Its maker last answered 3 hours ago/,
     ],
     [
       "a frame that can't be checked",
@@ -95,18 +105,23 @@ describe("the check-up", () => {
     ["old software", frame({ needs_update: true }), /^note: Hall has older software/],
     [
       "a waiting picture",
-      frame({ task: { state: "waiting", message: "WHY.", finished_at: null } }),
+      frame({ task: { ...ended, state: "waiting", finished_at: null } }),
       /^note: A picture is waiting for Hall\. WHY\.$/,
     ],
     [
       "a picture that failed",
-      frame({ task: { state: "failed", message: "WHY.", finished_at: before(HOUR) } }),
+      frame({ task: { ...ended, state: "failed" } }),
       /^todo: The last picture for Hall wasn't shown.*WHY\./,
     ],
     [
       "a picture that isn't sure",
-      frame({ task: { state: "unconfirmed", message: "WHY.", finished_at: before(HOUR) } }),
-      /^todo: Look at Hall.*WHY\./,
+      frame({ task: { ...ended, state: "unconfirmed", sent_at: before(2 * HOUR) } }),
+      /^todo: Look at Hall\. A picture was sent 2 hours ago.*WHY\./,
+    ],
+    [
+      "a picture that came too late",
+      frame({ task: { ...ended, state: "failed", error_code: "expired" } }),
+      /^note: The last picture for Hall came too late.*WHY\./,
     ],
     ["no app", check({}, { ...WEB, apps: [] }), /^todo: No app is connected\. ADD AN APP\.$/],
     [
@@ -119,8 +134,8 @@ describe("the check-up", () => {
     ],
     [
       "a version with a known problem",
-      check({ has_problem: true, advice: "HOW." }),
-      /^todo: This version has a known problem.*HOW\.$/,
+      check({ has_problem: true, advice: "HOW.", new_keys: "GET NEW KEYS." }),
+      /^todo: This version has a known problem.*HOW\. GET NEW KEYS\.$/,
     ],
     [
       "a stopped version",
@@ -137,7 +152,7 @@ describe("the check-up", () => {
   });
 
   it("doesn't worry about a TV that is off, old news, or what has been solved since", () => {
-    const failed = { state: "failed", message: "WHY.", finished_at: before(8 * DAY) } as const;
+    const failed = { ...ended, state: "failed", finished_at: before(8 * DAY) } as const;
     for (const found of [
       frame({ online: false, offline_since: before(DAY), offline_is_normal: true }),
       frame({ task: failed }),
@@ -150,20 +165,46 @@ describe("the check-up", () => {
     }
   });
 
-  it("names the maker's trouble once, and not again for each frame", () => {
-    const found = frame(
-      { checks_failing_since: before(HOUR) },
-      { makers: [{ ...MAKER, trouble: { reason: "no_answer", since: NOW - HOUR } }] },
-    );
-    expect(found.filter(({ kind }) => kind !== "works")).toHaveLength(1);
+  it("names trouble with a maker once, for the frames that have it", () => {
+    const found = check({
+      makers: [
+        {
+          ...MAKER,
+          frames: 3,
+          troubles: ["Attic", "Hall"].map((name) => trouble("no_answer", HOUR, name)),
+        },
+      ],
+      frames: ["Attic", "Den", "Hall"].map((name) => ({
+        ...HALL,
+        name,
+        checks_failing_since: name === "Den" ? null : before(HOUR),
+      })),
+    });
+    const titles = found.map(({ title }) => title);
+    expect(titles[0]).toBe("Maker didn't answer for Attic, Hall");
+    expect(titles).toContain("Den");
+    expect(titles).not.toContain("Hall");
   });
 
-  it("doesn't promise that a stopped relay sends what waits", () => {
-    const found = frame(
-      { task: { state: "waiting", message: "It is next to be sent.", finished_at: null } },
-      { version: { ...FINE.version, stopped: "STOPPED." } },
-    );
-    expect(JSON.stringify(found)).not.toMatch(/next to be sent|can take a new picture/);
+  it("doesn't call it rest when only the day's calls are used up", () => {
+    const found = check({
+      makers: [{ ...MAKER, calls_free_at: NOW + HOUR }],
+      frames: [{ ...HALL, next_send_at: before(-HOUR) }],
+    });
+    expect(JSON.stringify(found)).not.toContain("resting");
+    expect(JSON.stringify(found)).toContain("once the relay has calls again");
+  });
+
+  it("says nothing but the upgrade and what waits while the relay is stopped", () => {
+    const found = check({
+      version: { ...FINE.version, stopped: "STOPPED." },
+      makers: [{ ...MAKER, calls_free_at: NOW + HOUR, troubles: [trouble("no_answer", HOUR)] }],
+      frames: [{ ...HALL, task: { ...ended, state: "waiting", finished_at: null } }],
+    });
+    expect(found.map(({ title }) => title)).toEqual([
+      "This version was stopped",
+      "A picture is waiting",
+    ]);
   });
 
   it("leaves out sign-ins where there are none", () => {

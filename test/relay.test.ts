@@ -417,6 +417,9 @@ describe("the health check", () => {
     await lookAgain();
     await runDurableObjectAlarm(relay());
     expect(await call("list_frames")).toContain("No fixed version is out yet");
+    const ownerPage = await (await SELF.fetch(`${ORIGIN}/owner`)).text();
+    expect(ownerPage).toContain("No fixed version is out yet");
+    expect(ownerPage).not.toContain(UPGRADE_URL);
 
     // When the look-up fails, what was heard last still counts.
     latest = null;
@@ -450,6 +453,17 @@ describe("the health check", () => {
     expect(about("0.4.0", ["0.5.0"])).toBeNull();
     expect(about("0.4.0", ["0.5.0"], "0.4.5")).toContain("No fixed version");
     expect(about("0.5.0", ["0.5.0"])).toContain("No fixed version");
+
+    // The health check agrees, so that no app sends the owner to a version that was stopped.
+    const health = (stopped: string[]) =>
+      compare(
+        { version: "0.5.0", oldest_good: "0.1.0", stopped, leaked: [] },
+        INSTALL_PAGE,
+        "0.4.0",
+      );
+    expect(health([])).toMatchObject({ latest_version: "0.5.0", upgrade_url: UPGRADE_URL });
+    expect(health(["0.4.0"])).toMatchObject({ upgrade_url: UPGRADE_URL });
+    expect(health(["0.5.0"])).toEqual({ version: "0.4.0", latest_version: "0.5.0" });
   });
 
   it("answers 503 without a passphrase", async () => {
@@ -529,21 +543,25 @@ describe("API keys", () => {
     }
   });
 
-  it("S15: from an older version may still do everything", async () => {
+  it("S15: work after an upgrade, and limited ones don't work in a version that doesn't know the limit", async () => {
     await connect();
-    const [old, later] = [await apiKey("Old", "pictures"), await apiKey("Later", "pictures")];
-    const set = (rights: string | null, name: string) =>
-      runInDurableObject(relay(), (_, { storage }) => {
-        storage.sql.exec("UPDATE api_keys SET rights = ? WHERE name = ?", rights, name);
-      });
-    await set(null, "Old");
-    // A limit that only a newer version knows never turns into no limit.
-    await set("something new", "Later");
-    expect(await status(old, "POST", "setup-links")).toBe(201);
-    expect(await status(later, "POST", "setup-links")).toBe(403);
+    const [full, limited] = [await apiKey("Full"), await apiKey("Limited", "pictures")];
+    const hashes = await Promise.all([full, limited].map(sha256Hex));
+    await runInDurableObject(relay(), (_, { storage }) => {
+      // Versions up to 0.3.3 look for the plain hash, and let every key that they find do everything.
+      const found = (hash: string | undefined) =>
+        storage.sql.exec("SELECT 1 FROM api_keys WHERE hash = ?", hash).toArray().length;
+      expect(hashes.map(found)).toEqual([1, 0]);
+      storage.sql.exec("UPDATE api_keys SET hash = ? WHERE name = 'Limited'", `new:${hashes[1]}`);
+    });
+    expect(await status(full, "POST", "setup-links")).toBe(201);
+    expect(await status(limited)).toBe(401);
     const list = (await owner({ action: "keys" })).html;
-    expect(list).toMatch(/Old<\/strong><br>Made on [\d-]{10}\. Everything/);
-    expect(list).toMatch(/Later<\/strong><br>Made on [\d-]{10}\. See frames, send/);
+    expect(list).toMatch(/Full<\/strong><br>Made on [\d-]{10}\. Everything/);
+    expect(list).toMatch(/Limited<\/strong><br>Made on [\d-]{10}\. See frames, send/);
+    // The owner can still withdraw it.
+    const id = hashes[1]?.slice(0, 16) ?? "";
+    expect((await owner({ action: "withdraw", key: id })).html).toContain("has lost its access");
   });
 
   it("are limited unless the owner chooses otherwise", async () => {
@@ -653,7 +671,7 @@ describe("the setup link", () => {
     expect(fine).toContain("<h1>Your relay looks fine</h1>");
     expect(fine).toContain("SwitchBot is connected");
     expect(fine).toContain("Photo &#60;script&#62;: last used a minute ago.");
-    expect(fine).toContain("1 app is signed in");
+    expect(fine).toContain("Signed-in apps");
     expect(fine).toContain("Test &#60;app&#62;");
     expect(makerCalls).toHaveLength(calls);
 
@@ -669,7 +687,11 @@ describe("the setup link", () => {
       }
     }
 
+    // Other credentials that don't work say nothing about those in use.
     Object.assign(fake, { secret });
+    const path = await setupPath();
+    expect((await form(path, await credentials(path, "wrong-secret"))).status).toBe(422);
+    expect(await check()).toContain("SwitchBot refuses the relay");
     expect((await ask("frames/hall/current-picture")).status).toBe(200);
     expect(await check()).not.toContain("refuses the relay");
     const closed = await form("/owner", { passphrase: "wrong", action: "check" });

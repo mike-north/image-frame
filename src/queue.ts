@@ -72,6 +72,9 @@ export const TASK_ERRORS = [
 ] as const;
 export type TaskError = (typeof TASK_ERRORS)[number];
 
+/** The picture is over, and may have reached the frame. */
+const WAS_SENT = "state IN ('unconfirmed', 'probably_showing')";
+
 const UNFINISHED: readonly TaskState[] = ["waiting", "sending", "sent"];
 export const isFinished = (state: TaskState): boolean => !UNFINISHED.includes(state);
 
@@ -505,7 +508,7 @@ export class FrameQueue {
     if (waiting) this.#finishTask(waiting, "replaced", REPLACED);
     this.#sql.exec(
       `DELETE FROM tasks WHERE ended_at < ? AND seq NOT IN (SELECT max(seq) FROM tasks GROUP BY frame_id)
-       AND seq NOT IN (SELECT max(seq) FROM tasks WHERE sent_at IS NOT NULL GROUP BY frame_id)`,
+       AND seq NOT IN (SELECT max(seq) FROM tasks WHERE ${WAS_SENT} GROUP BY frame_id)`,
       now - KEEP_TASKS_MS,
     );
     const taskId = `task_${crypto.randomUUID()}`;
@@ -1140,10 +1143,7 @@ export class FrameQueue {
   }
 
   #lastSent(frameId: string): TaskRow | undefined {
-    return this.#tasks(
-      "frame_id = ? AND state IN ('unconfirmed', 'probably_showing') ORDER BY seq DESC LIMIT 1",
-      frameId,
-    )[0];
+    return this.#tasks(`frame_id = ? AND ${WAS_SENT} ORDER BY seq DESC LIMIT 1`, frameId)[0];
   }
 
   /** The names of columns come from the code, never from a request. */

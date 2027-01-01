@@ -12,6 +12,8 @@ export interface Backend {
   readonly fields: readonly CredentialField[];
   /** Where to find those, one step per line. */
   readonly help: readonly string[];
+  /** Why the maker may refuse the credentials, and what the owner can do, before connecting again. */
+  readonly whenRefused?: string;
   readonly traits: FrameTraits;
   /** What the maker takes: links that it opens itself, files, or both. */
   readonly takes: readonly Image["kind"][];

@@ -31,7 +31,20 @@ export type CheckedFrame = Pick<
   | "needs_update"
   | "next_send_at"
   | "last_changed_at"
-> & { task: Pick<NonNullable<FrameView["task"]>, "state" | "message" | "finished_at"> | null };
+> & {
+  task: Pick<
+    NonNullable<FrameView["task"]>,
+    "state" | "message" | "error_code" | "sent_at" | "finished_at"
+  > | null;
+};
+
+/** Since when a maker answers with the same problem. `frame` is null for the list of all frames. */
+export interface Trouble {
+  reason: MakerTrouble;
+  since: number;
+  last_at: number;
+  frame: string | null;
+}
 
 /** What the relay knows about itself, without asking anyone. It holds no keys and no device ids. */
 export interface Checkup {
@@ -41,12 +54,16 @@ export interface Checkup {
   advice: string | null;
   /** Whether this version has a known problem. */
   has_problem: boolean;
+  /** What to do about the maker's credentials, if this version may have let them leak. */
+  new_keys: string;
   makers: {
     id: string;
     title: string;
     frames: number;
-    /** What its last answer was, if that was a problem, and since when. */
-    trouble: { reason: MakerTrouble; since: number } | null;
+    /** Why it may refuse the credentials, and what to do. */
+    when_refused: string | null;
+    /** One for each frame that it concerns. */
+    troubles: Trouble[];
     calls_per_day: number;
     /** When a picture can be sent again, if the day's calls are used up. */
     calls_free_at: number | null;
@@ -80,12 +97,16 @@ const count = (number: number, unit: string) =>
 
 /** Pages don't know the owner's time zone, so they say how long it is. */
 function duration(ms: number): string {
-  if (ms < 1.5 * HOUR) return count(Math.max(1, Math.round(ms / MINUTE)), "minute");
-  return ms < 2 * DAY ? count(Math.round(ms / HOUR), "hour") : count(Math.round(ms / DAY), "day");
+  if (ms < 50 * MINUTE) return count(Math.max(1, Math.round(ms / MINUTE)), "minute");
+  return ms < 2 * DAY
+    ? count(Math.max(1, Math.round(ms / HOUR)), "hour")
+    : count(Math.round(ms / DAY), "day");
 }
 
 /** What the owner should know, with what needs the owner first. */
 export function findings(checkup: Checkup, place: Place): Finding[] {
+  // Nothing else can be done before that, and what is known of the frames gets old.
+  if (checkup.version.stopped) return [versionFinding(checkup), ...keptPictures(checkup)];
   const all = [
     versionFinding(checkup),
     ...makerFindings(checkup, place),
@@ -96,7 +117,20 @@ export function findings(checkup: Checkup, place: Place): Finding[] {
   return all.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
 }
 
-function versionFinding({ version, has_problem, ...rest }: Checkup): Finding {
+function keptPictures({ frames }: Checkup): Finding[] {
+  const waiting = frames.filter(({ task }) => task?.state === "waiting");
+  if (waiting.length === 0) return [];
+  return [
+    {
+      kind: "note",
+      title:
+        waiting.length === 1 ? "A picture is waiting" : `${waiting.length} pictures are waiting`,
+      text: `They are for: ${waiting.map(({ name }) => name).join(", ")}. The relay keeps what waits, and goes on after the upgrade.`,
+    },
+  ];
+}
+
+function versionFinding({ version, has_problem, new_keys, ...rest }: Checkup): Finding {
   const { version: own, latest_version, upgrade_url, stopped } = version;
   // The address is in the link already.
   const advice = rest.advice?.replace(` at ${upgrade_url} `, "") ?? null;
@@ -113,7 +147,7 @@ function versionFinding({ version, has_problem, ...rest }: Checkup): Finding {
     return {
       kind: "todo",
       title: "This version has a known problem",
-      text: `You have version ${own}. ${advice ?? ""}`.trim(),
+      text: `You have version ${own}. ${advice ?? ""} ${new_keys}`.trim(),
       ...link,
     };
   }
@@ -144,25 +178,9 @@ function makerFindings({ makers, now }: Checkup, { connect }: Place): Finding[] 
       },
     ];
   }
-  return makers.flatMap(({ title, frames, trouble, calls_per_day, calls_free_at }) => {
-    const found: Finding[] = [];
-    const since = trouble && `It started ${ago(trouble.since, now)}.`;
-    if (trouble?.reason === "not_authorized") {
-      found.push({
-        kind: "todo",
-        title: `${title} refuses the relay`,
-        text: `${since} Until it ends, nothing reaches these frames. Either the key was replaced or withdrawn, or something else has used up what ${title} allows in a day. If you changed the key, or it still happens tomorrow, connect again. ${connect}`,
-      });
-    } else if (trouble) {
-      found.push({
-        kind: "note",
-        title:
-          trouble.reason === "rate_limited"
-            ? `${title} asked the relay to slow down`
-            : `${title} didn't answer`,
-        text: `${since} The relay asks again by itself, so there is nothing to do. If it goes on, check your internet connection and whether ${title}'s own app works.`,
-      });
-    }
+  return makers.flatMap((maker) => {
+    const { title, frames, calls_per_day, calls_free_at } = maker;
+    const found = troublesOf(maker).map((trouble) => troubleFinding(trouble, maker, connect, now));
     if (calls_free_at !== null) {
       found.push({
         kind: "note",
@@ -189,26 +207,80 @@ function makerFindings({ makers, now }: Checkup, { connect }: Place): Finding[] 
   });
 }
 
+type Maker = Checkup["makers"][number];
+/** `names` is null if it concerns all frames of the maker. */
+type MakerWide = Pick<Trouble, "reason" | "since" | "last_at"> & { names: string[] | null };
+
+/** The same trouble with several frames is one trouble. */
+function troublesOf({ troubles, frames }: Maker): MakerWide[] {
+  return MAKER_TROUBLES.flatMap((reason) => {
+    const same = troubles.filter((each) => each.reason === reason);
+    if (same.length === 0) return [];
+    const names = same.flatMap(({ frame }) => frame ?? []);
+    return {
+      reason,
+      since: Math.min(...same.map(({ since }) => since)),
+      last_at: Math.max(...same.map(({ last_at }) => last_at)),
+      names: names.length < same.length || names.length >= frames ? null : names,
+    };
+  });
+}
+
+function troubleFinding(
+  { reason, since, last_at, names }: MakerWide,
+  { title, when_refused }: Maker,
+  connect: string,
+  now: number,
+): Finding {
+  const where = names ? ` for ${names.join(", ")}` : "";
+  const again = last_at - since > 2 * MINUTE;
+  const when = again
+    ? `It started ${ago(since, now)}, and last happened ${ago(last_at, now)}.`
+    : `That was ${ago(last_at, now)}.`;
+  if (reason === "not_authorized") {
+    const why = when_refused ?? "Its key was probably replaced or withdrawn, so connect again.";
+    return {
+      kind: "todo",
+      title: `${title} refuses the relay${where}`,
+      text: `${when} Until it ends, no new picture gets there. ${why} ${connect}`,
+    };
+  }
+  return {
+    kind: "note",
+    title:
+      reason === "rate_limited"
+        ? `${title} asked the relay to slow down${where}`
+        : `${title} didn't answer${where}`,
+    text: `${when} ${ASKS_AGAIN} If it goes on, check your internet connection, and whether ${title} works in its own app.`,
+  };
+}
+
+const ASKS_AGAIN =
+  "The relay asks again before it sends a picture, and when an app lists your frames.";
+
 const ago = (time: number, now: number) => `${duration(now - time)} ago`;
 
-function frameFindings(frame: CheckedFrame, { now, makers, version }: Checkup): Finding[] {
+function frameFindings(frame: CheckedFrame, { now, makers }: Checkup): Finding[] {
   const { name, battery, task } = frame;
   const found: Finding[] = [];
   const checked = frame.checked_at && ago(Date.parse(frame.checked_at), now);
   const since = (time: string) => ago(Date.parse(time), now);
-  const makerHasTrouble = makers.some(({ id, trouble }) => id === frame.maker && trouble);
+  const maker = makers.find(({ id }) => id === frame.maker);
+  const hasTrouble =
+    maker !== undefined &&
+    troublesOf(maker).some(({ names }) => names === null || names.includes(name));
 
   if (frame.offline_since && !frame.offline_is_normal) {
     found.push({
       kind: "todo",
       title: `${name} is offline`,
-      text: `The relay first saw that ${since(frame.offline_since)}, and last asked ${checked}. Charge the frame, and check that it is near your Wi-Fi. Then ask your AI app to list your frames, so that the relay looks again.`,
+      text: `The relay first saw that ${since(frame.offline_since)}. Its maker last answered ${checked}. Charge the frame, and check that it is near your Wi-Fi. Then ask your AI app to list your frames, so that the relay looks again.`,
     });
-  } else if (frame.checks_failing_since && !makerHasTrouble) {
+  } else if (frame.checks_failing_since && !hasTrouble) {
     found.push({
       kind: "note",
       title: `The relay can't check ${name}`,
-      text: `It started ${since(frame.checks_failing_since)}. The relay tries again by itself. If it goes on, check that the frame still works in its maker's own app.`,
+      text: `It started ${since(frame.checks_failing_since)}. ${ASKS_AGAIN} If it goes on, check that the frame still works in its maker's own app.`,
     });
   }
   if (battery !== null && battery <= LOW_BATTERY) {
@@ -225,22 +297,25 @@ function frameFindings(frame: CheckedFrame, { now, makers, version }: Checkup): 
       text: "You can update it in its maker's app.",
     });
   }
-  const picture = pictureFinding(frame, now, version.stopped !== undefined);
+  const picture = pictureFinding(frame, now);
   if (picture) found.push(picture);
-  if (found.length > 0 || makerHasTrouble) return found;
+  if (found.length > 0 || hasTrouble) return found;
 
-  const rest = Date.parse(frame.next_send_at) - now;
+  const nextAt = Date.parse(frame.next_send_at);
+  const callsAt = maker?.calls_free_at ?? null;
   const state = !checked
     ? "The relay hasn't heard about it yet. That takes a few minutes after connecting."
     : frame.offline_since
       ? `It was off ${checked}, which is normal for this kind. Turn it on before you send a picture.`
       : `${frame.online ? "It was online" : "Its maker answered"} ${checked}${battery === null ? "" : `, with its battery at ${battery}%`}.`;
   const next =
-    checked && !frame.offline_since && !version.stopped && !busy(task)
-      ? rest > 0
-        ? ` It is resting, and can take a new picture in about ${duration(rest)}. Nothing can skip that.`
-        : " It can take a new picture now."
-      : "";
+    !checked || frame.offline_since || busy(task)
+      ? ""
+      : nextAt <= now
+        ? " It can take a new picture now."
+        : callsAt !== null && nextAt >= callsAt
+          ? " It can take a new picture once the relay has calls again."
+          : ` It is resting, and can take a new picture in about ${duration(nextAt - now)}. Nothing can skip that.`;
   return [{ kind: "works", title: name, text: `${state}${next}` }];
 }
 
@@ -249,13 +324,12 @@ const busy = (task: CheckedFrame["task"]) => task?.state === "sending" || task?.
 function pictureFinding(
   { name, task, last_changed_at }: CheckedFrame,
   now: number,
-  isStopped: boolean,
 ): Finding | null {
   if (task?.state === "waiting") {
     return {
       kind: "note",
       title: `A picture is waiting for ${name}`,
-      text: isStopped ? "It is sent after the relay is upgraded." : task.message,
+      text: task.message,
     };
   }
   if (busy(task)) {
@@ -266,6 +340,13 @@ function pictureFinding(
   const isOld = now - ended > OLD_NEWS_MS;
   const changedSince = last_changed_at !== null && Date.parse(last_changed_at) > ended;
   if (isOld || changedSince) return null;
+  if (task.error_code === "expired") {
+    return {
+      kind: "note",
+      title: `The last picture for ${name} came too late`,
+      text: `That was ${ago(ended, now)}. ${task.message} The app that sent it had set that time.`,
+    };
+  }
   return task.state === "failed"
     ? {
         kind: "todo",
@@ -275,7 +356,7 @@ function pictureFinding(
     : {
         kind: "todo",
         title: `Look at ${name}`,
-        text: `A picture was sent ${ago(ended, now)}, but it isn't sure that it is showing. ${task.message}`,
+        text: `A picture was sent ${ago(Date.parse(task.sent_at ?? "") || ended, now)}, but it isn't sure that it is showing. ${task.message}`,
       };
 }
 
@@ -287,7 +368,7 @@ function appFindings({ mcp_used_at, keys, now }: Checkup, { addApp, apps }: Plac
   if (apps && apps.length > 0) {
     found.push({
       kind: "works",
-      title: apps.length === 1 ? "1 app is signed in" : `${apps.length} apps are signed in`,
+      title: "Signed-in apps",
       text: `${apps.join(", ")}. ${
         mcp_used_at === null
           ? "The relay hasn't noted a request from an AI app yet."

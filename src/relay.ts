@@ -22,6 +22,7 @@ import {
   compare,
   LATEST_URL,
   type Latest,
+  newKeys,
   nextStep,
   notice,
   readLatest,
@@ -103,13 +104,16 @@ export type SetupForm = Pick<Backend, "id" | "title" | "fields" | "help"> & {
 
 export type SetupResult = { ok: true; frames: number } | { ok: false; message: string };
 
-type KeyRow = { hash: string; name: string; created_at: number; rights: string | null };
+/**
+ * The hash of a limited key has its limit in front: `pictures:<hash>`. A version that doesn't know a limit
+ * doesn't find the key at all, so going back to an older version never turns a limited key into a full one.
+ */
+type KeyRow = { hash: string; name: string; created_at: number };
+const LIMITED = "pictures:";
 
-/** A key from before there were limits may do everything. Limits that this version doesn't know stay limits. */
-const rightsOf = ({ rights }: KeyRow): KeyRights =>
-  rights === null || rights === "everything" ? "everything" : "pictures";
+const rightsOf = ({ hash }: KeyRow): KeyRights => (hash.includes(":") ? "pictures" : "everything");
 
-const idOf = ({ hash }: KeyRow): string => hash.slice(0, 16);
+const idOf = ({ hash }: KeyRow): string => hash.slice(hash.lastIndexOf(":") + 1).slice(0, 16);
 
 const newSecret = (): string =>
   btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
@@ -208,18 +212,18 @@ export class Relay {
 
   /** What the relay knows about itself, for its owner. It asks no maker anything. */
   checkup(): Checkup {
-    const now = this.#clock.now();
     const latest = this.#latest();
     return {
-      now,
       version: this.version(),
       advice: this.upgradeAdvice(),
       has_problem: notice(latest, this.#host.upgrade) !== null,
+      new_keys: newKeys(latest),
       makers: [...this.#connections].map(([id, { calls }]) => ({
         id,
         title: calls.maker,
         frames: this.queue.countFrames(id),
-        trouble: this.#trouble(id),
+        when_refused: this.#backend(id).whenRefused ?? null,
+        troubles: this.#troubles(id),
         calls_per_day: calls.limit,
         calls_free_at: calls.freeAt("start"),
       })),
@@ -238,11 +242,15 @@ export class Relay {
         task: frame.task && {
           state: frame.task.state,
           message: frame.task.message,
+          error_code: frame.task.error_code,
+          sent_at: frame.task.sent_at,
           finished_at: frame.task.finished_at,
         },
       })),
       mcp_used_at: this.#usedAt(MCP_USE),
       keys: this.apiKeys().map(({ id, name }) => ({ name, used_at: this.#usedAt(keyUse(id)) })),
+      // Last, so that no time above is still to come only because this took a moment.
+      now: this.#clock.now(),
     };
   }
 
@@ -341,8 +349,9 @@ export class Relay {
   async handleApi(request: Request): Promise<Response | null> {
     const key = /^Bearer (.+)$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
     if (!key) return null;
+    const hash = await sha256Hex(key);
     const known = this.#sql
-      .exec<KeyRow>("SELECT * FROM api_keys WHERE hash = ?", await sha256Hex(key))
+      .exec<KeyRow>("SELECT * FROM api_keys WHERE hash IN (?, ?)", hash, LIMITED + hash)
       .toArray()[0];
     if (!known) return null;
     this.#noteUse(keyUse(idOf(known)));
@@ -525,13 +534,13 @@ export class Relay {
   // ---- API keys and limits on tries
 
   /** Shown once. Only its fingerprint is kept. */
-  async createApiKey(name: string, rights: KeyRights): Promise<string> {
+  async addApiKey(name: string, rights: KeyRights): Promise<string> {
     const key = `ifr_${newSecret()}`;
+    const hash = await sha256Hex(key);
     this.#sql.exec(
-      "INSERT INTO api_keys (hash, name, rights, created_at) VALUES (?, ?, ?, ?)",
-      await sha256Hex(key),
+      "INSERT INTO api_keys (hash, name, created_at) VALUES (?, ?, ?)",
+      rights === "everything" ? hash : LIMITED + hash,
       name,
-      rights,
       this.#clock.now(),
     );
     this.mustBeStored();
@@ -600,41 +609,57 @@ export class Relay {
   }
 
   #noteUse(what: string): void {
-    const now = this.#clock.now();
-    if (Math.abs(now - (this.#usedAt(what) ?? 0)) < USED_STEP_MS) return;
-    this.#sql.exec("INSERT OR REPLACE INTO used (what, at) VALUES (?, ?)", what, now);
+    this.#note(() => {
+      const now = this.#clock.now();
+      if (Math.abs(now - (this.#usedAt(what) ?? 0)) < USED_STEP_MS) return;
+      this.#sql.exec("INSERT OR REPLACE INTO used (what, at) VALUES (?, ?)", what, now);
+    });
   }
 
-  #trouble(backend: string): { reason: MakerTrouble; since: number } | null {
-    return (
-      this.#sql
-        .exec<{ reason: MakerTrouble; since: number }>(
-          "SELECT reason, since FROM troubles WHERE backend = ?",
-          backend,
-        )
-        .toArray()[0] ?? null
-    );
+  /** A note must never change how the thing ends that it is about. */
+  #note(write: () => void): void {
+    try {
+      write();
+    } catch (error) {
+      console.warn("A note for the owner could not be kept.", String(error));
+    }
   }
 
-  /** Any answer that isn't a problem with the maker as a whole ends the trouble. */
-  #noteAnswer(backend: string, error?: unknown): void {
+  #troubles(backend: string): Checkup["makers"][number]["troubles"] {
+    return this.#sql
+      .exec<{ reason: MakerTrouble; since: number; last_at: number; name: string | null }>(
+        `SELECT reason, since, last_at, name FROM troubles
+         LEFT JOIN frames ON frames.backend = troubles.backend AND frames.device_id = troubles.device_id
+         WHERE troubles.backend = ? AND (troubles.device_id = '' OR present = 1) ORDER BY name`,
+        backend,
+      )
+      .toArray()
+      .map(({ name, ...trouble }) => ({ ...trouble, frame: name }));
+  }
+
+  /** Any answer that isn't a trouble with the maker ends the one that was noted. */
+  #noteAnswer(backend: string, deviceId: string, error?: unknown): void {
     const reason = error instanceof BackendError ? error.reason : null;
+    // Without a reason, it isn't known whether the maker was reached at all.
+    if (error !== undefined && !reason) return;
     const trouble = MAKER_TROUBLES.find((each) => each === reason);
-    const before = this.#trouble(backend);
-    if (trouble === before?.reason) return;
-    if (!trouble) {
-      // Without a reason, it isn't known whether the maker was reached at all.
-      if (error === undefined || reason) {
-        this.#sql.exec("DELETE FROM troubles WHERE backend = ?", backend);
-      }
+    if (trouble) {
+      const now = this.#clock.now();
+      this.#sql.exec(
+        `INSERT INTO troubles (backend, device_id, reason, since, last_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT DO UPDATE SET last_at = excluded.last_at, reason = excluded.reason,
+         since = CASE WHEN reason = excluded.reason THEN since ELSE excluded.since END`,
+        backend,
+        deviceId,
+        trouble,
+        now,
+        now,
+      );
       return;
     }
-    this.#sql.exec(
-      "INSERT OR REPLACE INTO troubles (backend, reason, since) VALUES (?, ?, ?)",
-      backend,
-      trouble,
-      this.#clock.now(),
-    );
+    const over = "FROM troubles WHERE backend = ? AND device_id IN (?, '')";
+    if (this.#sql.exec(`SELECT 1 ${over}`, backend, deviceId).toArray().length === 0) return;
+    this.#sql.exec(`DELETE ${over}`, backend, deviceId);
   }
 
   // ---- Inside
@@ -716,8 +741,9 @@ export class Relay {
       this.#withLinks(
         backend,
         // While the owner tries new credentials, those say nothing about the ones in use.
-        this.#withNotes(connection, (error) => {
-          if (this.#connections.get(id) === limited) this.#noteAnswer(id, error);
+        this.#withNotes(connection, (deviceId, error) => {
+          if (this.#connections.get(id) !== limited) return;
+          this.#note(() => this.#noteAnswer(id, deviceId, error));
         }),
       ),
       traits,
@@ -727,25 +753,28 @@ export class Relay {
   }
 
   /** Tells `note` how each call to the maker ended. */
-  #withNotes(connection: Connection, note: (error?: unknown) => void): Connection {
-    const noted = <T>(call: Promise<T>): Promise<T> =>
+  #withNotes(
+    connection: Connection,
+    note: (deviceId: string, error?: unknown) => void,
+  ): Connection {
+    const noted = <T>(deviceId: string, call: Promise<T>): Promise<T> =>
       call.then(
         (answer) => {
-          note();
+          note(deviceId);
           return answer;
         },
         (error: unknown) => {
-          note(error);
+          note(deviceId, error);
           throw error;
         },
       );
     return {
       ...connection,
-      listFrames: () => noted(connection.listFrames()),
-      status: (deviceId) => noted(connection.status(deviceId)),
-      send: (deviceId, image, extra) => noted(connection.send(deviceId, image, extra)),
+      listFrames: () => noted("", connection.listFrames()),
+      status: (deviceId) => noted(deviceId, connection.status(deviceId)),
+      send: (deviceId, image, extra) => noted(deviceId, connection.send(deviceId, image, extra)),
       command: (deviceId, command, parameter) =>
-        noted(connection.command(deviceId, command, parameter)),
+        noted(deviceId, connection.command(deviceId, command, parameter)),
     };
   }
 

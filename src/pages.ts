@@ -2,7 +2,7 @@ import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
 import type { Finding } from "./checkup.ts";
 import { PICTURE, STYLE } from "./look.ts";
 import type { ApiKey, KeyRights, SetupForm } from "./relay.ts";
-import type { VersionInfo } from "./version.ts";
+import { NO_FIX, type VersionInfo } from "./version.ts";
 
 /** Names come from apps and makers, so everything is escaped before it goes into a page. */
 export const escapeHtml = (value: string): string =>
@@ -155,7 +155,8 @@ ${
     ? `<p>Version ${escapeHtml(latest_version)} is out. Your frames, apps and passphrase stay as they are.</p>
 <p><a class="button" href="${escapeHtml(upgrade_url)}">Upgrade</a></p>`
     : ""
-}`,
+}
+${advice === undefined && stopped && !upgrade_url ? `<p>${NO_FIX}</p>` : ""}`,
     { status, ...problemTitle("Your relay", message) },
   );
 
@@ -166,7 +167,7 @@ const PARTS = [
 ] as const;
 
 /** What works, what doesn't and what to do about it. The title alone says whether all is well. */
-export function checkupPage(found: Finding[]): Response {
+export function checkupPage(found: Finding[], isStopped: boolean): Response {
   const todo = found.filter(({ kind }) => kind === "todo").length;
   return page(
     todo === 0
@@ -189,7 +190,7 @@ ${link ? `<p class="links"><a href="${escapeHtml(link.url)}">${escapeHtml(link.t
   )
   .join("\n")}`;
     }).join("\n")}
-<p class="small">This is what the relay knew when you opened this page. It didn't ask your frames anything for it. To have it look again, ask your AI app to list your frames, and then check once more.</p>
+<p class="small">This is what the relay knew when you opened this page. It didn't ask your frames anything for it.${isStopped ? "" : " To have it look again, ask your AI app to list your frames, and then check once more."}</p>
 <p class="links"><a href="/owner">Back to your relay</a></p>`,
   );
 }

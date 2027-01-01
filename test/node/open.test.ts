@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { version } from "../../package.json";
 import { FakeSwitchBot } from "../../src/backends/switchbot/fake.ts";
+import { findings } from "../../src/checkup.ts";
 import { FolderInUseError, openDatabase } from "../../src/node/database.ts";
 import { type OpenOptions, openRelay } from "../../src/node/open.ts";
 import { readVersionCheck } from "../../src/node/version-check.ts";
@@ -89,6 +90,24 @@ it("sends a picture once the frame has rested, without being asked again", async
   // S8: this maker opens links itself.
   expect(mayConnect).not.toHaveBeenCalled();
   await opened.close();
+});
+
+it("says in a check-up that a rested frame is ready, also while the clock moves on", async () => {
+  const { fake, news, open } = setting();
+  news.answer = { version, oldest_good: version, stopped: [], leaked: [] };
+  const { relay, close } = open();
+  await connect({ relay, close } as ReturnType<typeof openRelay>, fake);
+  await pass(20 * MINUTE);
+  const calls = fake.requestCount;
+  let time = Date.now();
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => time++);
+  const checkup = relay.checkup();
+  clock.mockRestore();
+  expect(JSON.parse(JSON.stringify(checkup))).toEqual(checkup);
+  const found = findings(checkup, { connect: "Connect." });
+  expect(found.find(({ title }) => title === "Hall")?.text).toMatch(/can take a new picture now/);
+  expect(fake.requestCount).toBe(calls);
+  await close();
 });
 
 it("S15: keeps the connection and a waiting picture while it doesn't run", async () => {

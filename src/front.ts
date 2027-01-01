@@ -34,8 +34,8 @@ const SCOPE = "frames";
 type Asked =
   | "allow"
   | "apiKeys"
+  | "addApiKey"
   | "checkup"
-  | "createApiKey"
   | "createSetupLink"
   | "deleteApiKey"
   | "deleteApiKeys"
@@ -341,12 +341,14 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
     case "check": {
       const apps = await orNull(() => front.OAUTH_PROVIDER.listUserGrants(OWNER));
       const names = apps?.items.map(({ metadata }) => String(metadata?.clientName || "An app"));
+      const checkup = await relay.checkup();
       return checkupPage(
-        findings(await relay.checkup(), {
+        findings(checkup, {
           connect: 'Go back to your relay, and choose "Connect my frames".',
           addApp: `In your AI app, add ${new URL(request.url).origin}/mcp as a custom connector, and sign in with your passphrase. For your own programs, go back to your relay and make an API key.`,
           apps: names ? [...new Set(names)] : null,
         }),
+        checkup.version.stopped !== undefined,
       );
     }
     case "keys":
@@ -359,7 +361,7 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
       if (rights !== "everything" && rights !== "pictures") {
         return showKeys("Choose what the key may do.", "rights");
       }
-      return keyPage(name, await relay.createApiKey(name, rights));
+      return keyPage(name, await relay.addApiKey(name, rights));
     }
     case "withdraw": {
       const gone = await relay.deleteApiKey(String(form.get("key") ?? ""));
@@ -378,6 +380,8 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
         cursor = grants.cursor;
         if (!cursor) break;
       }
+      // Again, because an app that wasn't signed out yet can have made a setup link.
+      await relay.deleteApiKeys();
       return messagePage(
         "Signed out",
         `Every app and API key has lost its access. If you think someone knows your passphrase, change OWNER_PASSPHRASE ${front.passphraseIsIn} too.`,
