@@ -74,7 +74,7 @@ const passphrase = (
   message?: string,
 ) => `<input name="username" autocomplete="username" value="${LOGIN_NAME}" hidden>
   <label>Your relay's passphrase
-  <input type="password" name="passphrase" autocomplete="current-password" required${message ? ' aria-invalid="true" aria-describedby="problem"' : ""}></label>`;
+  <input type="password" name="passphrase" autocomplete="current-password" required${message ? ' aria-describedby="problem"' : ""}></label>`;
 
 export const homePage = (origin: string) =>
   page(

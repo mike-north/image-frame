@@ -519,7 +519,7 @@ describe("the setup link", () => {
 
   it("says a mistake first, and moves the focus to it", async () => {
     const owner = await (await form("/owner", { passphrase: "wrong", action: "setup" })).text();
-    expect(owner).toContain('aria-invalid="true" aria-describedby="problem"');
+    expect(owner).toContain('required aria-describedby="problem"');
     const path = await setupPath();
     const setup = await (await form(path, await credentials(path, "wrong-secret"))).text();
     for (const html of [owner, setup]) {
@@ -528,7 +528,7 @@ describe("the setup link", () => {
     }
     for (const fine of ["/owner", await setupPath()]) {
       const html = await (await SELF.fetch(`${ORIGIN}${fine}`)).text();
-      expect(html).not.toMatch(/<title>Problem|id="problem"|aria-invalid/);
+      expect(html).not.toMatch(/<title>Problem|id="problem"|aria-describedby="problem"/);
     }
   });
 

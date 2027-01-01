@@ -197,9 +197,12 @@ async function onlyAccount(call: Call): Promise<string> {
   return account.id;
 }
 
-/** Shown while the install runs, so that the passphrase isn't lost with a page that closes too soon. */
+/**
+ * Shown while the install runs, so that the passphrase isn't lost with a page that closes too soon.
+ * It isn't read out by itself, because others may be listening.
+ */
 const early = (passphrase: string) =>
-  `<div class="early"><p>This will be your relay's passphrase:</p><p class="copy"><code>${escapeHtml(passphrase)}</code></p></div>`;
+  `<div class="early" aria-live="off"><p>This will be your relay's passphrase:</p><p class="copy"><code>${escapeHtml(passphrase)}</code></p></div>`;
 
 /** The page promises to give the access back, so it says so when Cloudflare didn't confirm that. */
 const KEPT_ACCESS =
@@ -287,7 +290,7 @@ function done({ origin, passphrase, reachable }: Installed, healthy: boolean): s
   <input type="hidden" name="passphrase" value="${escapeHtml(passphrase)}">
   <button name="action" value="save" aria-describedby="new-tab">Open my relay</button>
 </form>
-<p id="new-tab">It opens in a new tab. There you save your passphrase and connect your frames.${healthy ? "" : " <strong>It is still starting</strong>, so wait a minute first. If it shows an error, press the button again a little later."}</p>
+<p><span id="new-tab">It opens in a new tab.</span> There you save your passphrase and connect your frames.${healthy ? "" : " <strong>It is still starting</strong>, so wait a minute first. If it shows an error, press the button again a little later."}</p>
 <p>Keep this page open until then. Your passphrase isn't shown here again:</p>
 <p class="copy"><code>${escapeHtml(passphrase)}</code></p>
 <h2>Then add your AI app</h2>
