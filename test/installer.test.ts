@@ -10,12 +10,21 @@ const RELAY = "https://image-frame-relay.someone.workers.dev";
 const CODE = "export default {}";
 const SETTINGS = "GET /accounts/acc/workers/scripts/image-frame-relay/settings";
 
+const SUBDOMAIN = "/accounts/acc/workers/scripts/image-frame-relay/subdomain";
+const RELAY_BINDINGS = [
+  { type: "durable_object_namespace", name: "RELAY", class_name: "Relay" },
+  { type: "kv_namespace", name: "OAUTH_KV" },
+  { type: "secret_text", name: "OWNER_PASSPHRASE" },
+];
+const PASSPHRASE = /<code>((?:[a-z2-9]{4}-){4}[a-z2-9]{4})<\/code>/;
+
 let env: Env;
 let calls: string[];
 let uploaded: { metadata: Record<string, unknown>; code: string } | null;
 /** What the stand-in for Cloudflare's API answers. Undefined means 404. */
 let answers: Record<string, unknown>;
 let released: string;
+let revokes: boolean;
 /** How often the new relay was checked, and how many checks fail first. */
 let checks: number;
 let unhealthy: number;
@@ -35,6 +44,7 @@ beforeEach(async () => {
   calls = [];
   uploaded = null;
   released = CODE;
+  revokes = true;
   checks = 0;
   unhealthy = 0;
   stale = 0;
@@ -53,6 +63,7 @@ beforeEach(async () => {
     if (hostname === "github.com") return new Response(released);
     if (hostname === "dash.cloudflare.com") {
       calls.push(pathname);
+      if (pathname === "/oauth2/revoke") return new Response(null, { status: revokes ? 200 : 500 });
       return Response.json({ access_token: "TOKEN" });
     }
     if (request.url === `${RELAY}/health`) {
@@ -95,8 +106,11 @@ function skipWaits() {
   });
 }
 
-async function signIn(change: (query: URLSearchParams) => void = () => {}): Promise<Response> {
-  const started = await get("/start");
+async function signIn(
+  change: (query: URLSearchParams) => void = () => {},
+  from = "/start",
+): Promise<Response> {
+  const started = await get(from);
   const url = new URL(started.headers.get("Location") ?? "");
   expect(url.origin).toBe("https://dash.cloudflare.com");
   expect(url.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/callback`);
@@ -114,7 +128,7 @@ describe("the install page", () => {
     expect(html).toContain(`<form method="post" action="${RELAY}/owner"`);
     expect(response.headers.get("Content-Security-Policy")).toContain("https://*.workers.dev;");
     expect(html).not.toContain("TOKEN");
-    const passphrase = /<code>((?:[a-z2-9]{4}-){4}[a-z2-9]{4})<\/code>/.exec(html)?.[1];
+    const passphrase = PASSPHRASE.exec(html)?.[1];
     expect(passphrase).toBeDefined();
     expect(uploaded?.code).toBe(CODE);
     expect(uploaded?.metadata).toMatchObject({
@@ -126,6 +140,83 @@ describe("the install page", () => {
       migrations: { new_tag: "v1", new_sqlite_classes: ["Relay"] },
     });
     expect(calls.at(-1)).toBe("/oauth2/revoke");
+  });
+
+  it("says so when the access could not be given back", async () => {
+    expect(await (await signIn()).text()).not.toContain("couldn't give its access");
+    revokes = false;
+    const installed = await (await signIn()).text();
+    expect(installed).toContain("Your relay is ready");
+    expect(installed).toContain("couldn't give its access");
+    answers[SETTINGS] = { bindings: [] };
+    const failed = await (await signIn()).text();
+    expect(failed).toContain("That didn't work");
+    expect(failed).toContain("couldn't give its access");
+  });
+
+  it("gives the access back before it waits for the relay", async () => {
+    const checksAtRevoke = vi.fn();
+    const answer = vi.mocked(globalThis.fetch).getMockImplementation();
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/oauth2/revoke")) checksAtRevoke(checks);
+      return answer?.(input, init) ?? Response.error();
+    });
+    await (await signIn()).text();
+    expect(checksAtRevoke.mock.calls).toEqual([[0]]);
+    expect(checks).toBe(3);
+  });
+
+  it("shows the passphrase before it uploads, and the same one at the end", async () => {
+    const html = await (await signIn()).text();
+    const [before, after] = html.split("Installed. Waiting");
+    expect(PASSPHRASE.exec(before ?? "")?.[1]).toBe(PASSPHRASE.exec(after ?? "")?.[1]);
+    expect(PASSPHRASE.exec(before ?? "")).not.toBeNull();
+  });
+
+  it("finishes an install that stopped halfway, with a new passphrase", async () => {
+    delete answers[`POST ${SUBDOMAIN}`];
+    const halfway = await (await signIn()).text();
+    expect(halfway).toContain("One step is left");
+    expect(halfway).toContain('href="/start?passphrase=new"');
+
+    answers[SETTINGS] = { bindings: RELAY_BINDINGS };
+    answers[`GET ${SUBDOMAIN}`] = { enabled: false };
+    const upgraded = await (await signIn()).text();
+    expect(upgraded).toContain("turned off in your Cloudflare account");
+    expect(upgraded).toContain('href="/start?passphrase=new"');
+    expect(checks).toBe(0);
+
+    answers[`POST ${SUBDOMAIN}`] = {};
+    const html = await (await signIn(undefined, "/start?passphrase=new")).text();
+    expect(html).toContain("Your relay is ready");
+    expect(calls).toContain(`POST ${SUBDOMAIN}`);
+    expect(uploaded?.metadata).not.toHaveProperty("migrations");
+    expect(uploaded?.metadata).toMatchObject({
+      bindings: [
+        { type: "inherit", name: "RELAY" },
+        { type: "inherit", name: "OAUTH_KV" },
+        { type: "secret_text", name: "OWNER_PASSPHRASE", text: PASSPHRASE.exec(html)?.[1] },
+      ],
+    });
+  });
+
+  it("never gives a new relay the sign-ins of an old one", async () => {
+    answers["GET /accounts/acc/storage/kv/namespaces"] = [
+      { id: "old", title: "image-frame-relay-OAUTH_KV" },
+    ];
+    await (await signIn()).text();
+    expect(JSON.stringify(uploaded?.metadata)).toContain('"namespace_id":"kv1"');
+  });
+
+  it("starts only from its own buttons, not from a link on another site", async () => {
+    const start = (site: string) =>
+      installer.fetch(
+        new Request(`${ORIGIN}/start`, { headers: { "Sec-Fetch-Site": site } }),
+        env,
+        {} as ExecutionContext,
+      );
+    expect((await start("cross-site")).headers.get("Location")).toBe(`${ORIGIN}/`);
+    expect((await start("same-origin")).headers.get("Location")).toContain("dash.cloudflare.com");
   });
 
   it("shows that it is installing before it is done", async () => {
@@ -158,20 +249,20 @@ describe("the install page", () => {
   });
 
   it("S15: only replaces the code of a relay that is already there", async () => {
-    answers[SETTINGS] = {
-      bindings: [{ type: "durable_object_namespace", name: "RELAY", class_name: "Relay" }],
-    };
+    answers[SETTINGS] = { bindings: [...RELAY_BINDINGS, { type: "plain_text", name: "EXTRA" }] };
     const html = await (await signIn()).text();
     expect(html).toContain("up to date");
     expect(uploaded?.metadata).not.toHaveProperty("migrations");
     expect(uploaded?.metadata).toMatchObject({ code_update_strategy: { mode: "immediate" } });
     expect(uploaded?.metadata).toMatchObject({
-      bindings: ["RELAY", "OAUTH_KV", "OWNER_PASSPHRASE"].map((name) => ({
+      bindings: ["RELAY", "OAUTH_KV", "OWNER_PASSPHRASE", "EXTRA"].map((name) => ({
         type: "inherit",
         name,
       })),
     });
     expect(JSON.stringify(uploaded?.metadata)).not.toContain("secret_text");
+    expect(calls).not.toContain(`POST ${SUBDOMAIN}`);
+    expect(html).not.toContain("turned off");
 
     checks = 0;
     stale = 5;
@@ -184,6 +275,7 @@ describe("the install page", () => {
   it.each([
     ["something else has the relay's name", () => (answers[SETTINGS] = { bindings: [] })],
     ["the release isn't the published one", () => (released = "export default {evil: 1}")],
+    ["no account was given", () => (answers["GET /accounts"] = [])],
     [
       "several accounts were chosen",
       () => (answers["GET /accounts"] = [{ id: "acc" }, { id: "b" }]),
