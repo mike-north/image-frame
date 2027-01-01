@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import installer, { type Env } from "../installer/src/index.ts";
+import settings from "../installer/wrangler.jsonc?raw";
 import { tooManyTries } from "../src/guesses.ts";
 import { sha256Hex } from "../src/picture.ts";
+import { isOlder } from "../src/queue.ts";
 import { readLatest } from "../src/version.ts";
 
 const ORIGIN = "https://onboarding.example";
@@ -320,6 +322,49 @@ describe("the install page", () => {
       leaked: ["1.1.0"],
     });
     expect((await get("/start")).status).toBe(404);
+  });
+
+  it("S18: tells relays at home something else, once there is a version for them", async () => {
+    const cloudflare = { version: "1.2.3", oldest_good: "1.0.0", stopped: [], leaked: [] };
+    const nothing = { version: "", oldest_good: "", stopped: [], leaked: [] };
+    env.NPX = nothing;
+    env.DOCKER = nothing;
+    expect(await (await get("/latest.json")).json()).toEqual(cloudflare);
+
+    env.NPX = { version: "1.2.4", oldest_good: "1.2.0", stopped: ["1.2.3"], leaked: ["1.2.2"] };
+    const answer = await (await get("/latest.json")).json();
+    expect(answer).toEqual({ ...cloudflare, npx: env.NPX });
+    // A fault at home stops neither the relays on Cloudflare nor the install page.
+    expect(readLatest(answer)).toEqual(cloudflare);
+    expect((await get("/start")).status).toBe(302);
+  });
+
+  it("S18: has settings that relays understand", () => {
+    const { vars } = JSON.parse(settings.replace(/^\s*\/\/.*$/gm, "")) as { vars: Required<Env> };
+    const words = (text: string) => text.split(/\s+/).filter(Boolean);
+    const cloudflare = {
+      version: vars.RELEASE_TAG.replace(/^v/, ""),
+      oldest_good: vars.OLDEST_GOOD,
+      stopped: words(vars.STOPPED),
+      leaked: words(vars.LEAKED),
+    };
+    const nothing = { version: "", oldest_good: "", stopped: [], leaked: [] };
+    for (const part of [cloudflare, vars.NPX, vars.DOCKER]) {
+      if (part !== cloudflare && part.version === "") {
+        // Whatever else it says would reach nobody.
+        expect(part, "Fill in version and oldest_good, or nobody is told the rest").toEqual(
+          nothing,
+        );
+        continue;
+      }
+      // Relays leave out a version that is written wrong, so it would not be stopped.
+      expect(readLatest(part)).toEqual(part);
+      expect(isOlder(part.version, part.oldest_good)).toBe(false);
+      // Only the message about a stopped or a bad version tells the owner about a leak.
+      const told = (leaked: string) =>
+        part.stopped.includes(leaked) || isOlder(leaked, part.oldest_good);
+      expect(part.leaked.filter((leaked) => !told(leaked))).toEqual([]);
+    }
   });
 
   it("stays closed until it has a client and a release", async () => {
