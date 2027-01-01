@@ -10,7 +10,7 @@ const sendJson = z.object({ ...picture, ...sending });
 /** The REST API, for programs. The caller has already been checked. */
 export async function handleApi(relay: Relay, request: Request): Promise<Response> {
   try {
-    relay.mustNotBeStopped();
+    await relay.mustBeReady();
     const response = await route(relay, request);
     relay.mustBeStored();
     return response;

@@ -19,6 +19,9 @@ export interface OpenOptions {
   /** Holds everything the relay keeps. It is made if it isn't there, for its owner only. */
   folder: string;
   upgrade: Upgrade;
+  runsAs: "npx" | "docker";
+  /** See `readVersionCheck`. Left out: true. */
+  lookUpVersions?: boolean;
   /** The makers it offers. Left out: every maker that can be reached from anywhere. */
   backends?: Backend[];
   /** The way to the makers. Left out: the internet. */
@@ -45,6 +48,8 @@ export interface OpenRelay {
 export function openRelay({
   folder,
   upgrade,
+  runsAs,
+  lookUpVersions = true,
   backends,
   fetch = createFetch(false),
   vault,
@@ -124,6 +129,8 @@ export function openRelay({
         return fetch(input, init);
       },
       upgrade,
+      runsAs,
+      lookUpVersions,
       ...(vault && { vault }),
       ...(whileWaiting && { whileWaiting }),
     });
