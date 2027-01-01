@@ -160,7 +160,7 @@ function failed(error: unknown): string {
 }
 
 async function onlyAccount(call: Call): Promise<string> {
-  const accounts = await call<{ id: string }[]>("GET", "/accounts?per_page=2");
+  const accounts = await call<{ id: string }[]>("GET", "/accounts?per_page=5");
   const [account] = accounts;
   if (!account) {
     throw new CloudflareError(
