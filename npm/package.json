@@ -1,0 +1,17 @@
+{
+  "name": "image-frame",
+  "version": "0.0.1",
+  "description": "Gets finished pictures onto digital picture frames, gently. Nothing to run here yet.",
+  "license": "UNLICENSED",
+  "homepage": "https://github.com/mike-north/image-frame#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mike-north/image-frame.git",
+    "directory": "npm"
+  },
+  "files": [],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}
