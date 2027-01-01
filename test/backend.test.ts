@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import adapters from "../ADAPTERS.md?raw";
 import { type Backend, BackendError, type Connection } from "../src/backends/backend.ts";
 import { FakeSwitchBot } from "../src/backends/switchbot/fake.ts";
@@ -23,6 +23,7 @@ function pretendSwitchBot({ firstGeneration = false } = {}): PretendMaker {
   return {
     backend: switchbot({ now }),
     credentials: { token: fake.token, secret: fake.secret },
+    wrongCredentials: { token: fake.token, secret: "wrong" },
     // The fake account holds only frames, so the lock is put into the list here.
     fetch: async (input, init) => {
       const response = await fake.fetch(input, init);
@@ -38,6 +39,8 @@ function pretendSwitchBot({ firstGeneration = false } = {}): PretendMaker {
     },
     setOnline: (id, online) => fake.setOnline(id, online),
     silentAboutOnline: firstGeneration,
+    setBattery: (id, battery) => fake.learn(id, { reported: { battery } }),
+    cutList: null,
     report: (id, fields) => fake.learn(id, { listed: { ...fields }, reported: { ...fields } }),
     arrived: () => fake.uploads.map(({ deviceId, image, extra }) => ({ deviceId, image, extra })),
     commands: {
@@ -54,6 +57,7 @@ function pretendTvs(backend: Backend = pretendTv): PretendMaker {
   return {
     backend,
     credentials: tvs.credentials,
+    wrongCredentials: { pin: "pin-00000" },
     fetch: tvs.fetch,
     frames: tvs.frames,
     others: tvs.others,
@@ -61,6 +65,10 @@ function pretendTvs(backend: Backend = pretendTv): PretendMaker {
       tvs.time += ms;
     },
     setOnline: (id, on) => tvs.change(id, { on }),
+    setBattery: (id, percent) => tvs.change(id, { charge: percent / 100 }),
+    cutList: () => {
+      tvs.next = "/tvs/more";
+    },
     report: (id, more) => tvs.change(id, { more }),
     arrived: () => tvs.arrived,
     commands: {
@@ -180,6 +188,21 @@ const faults: [line: string, fault: string, Backend][] = [
     }),
   ],
   [
+    "A4",
+    "waits too long",
+    asking(
+      (fetch) => (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(300_000) }),
+    ),
+  ],
+  [
+    "A5",
+    "takes a part of the list for all of it",
+    asking((fetch) => async (input, init) => {
+      const text = await (await fetch(input, init)).text();
+      return new Response(text.replace('"/tvs/more"', "null"));
+    }),
+  ],
+  [
     "A5",
     "takes a list that it can't read for an empty one",
     broken(({ listFrames }) => ({ listFrames: () => listFrames().catch(() => []) })),
@@ -188,6 +211,24 @@ const faults: [line: string, fault: string, Backend][] = [
     "A6",
     "says that every frame is online",
     broken(({ status }) => ({ status: async (id) => ({ ...(await status(id)), online: true }) })),
+  ],
+  [
+    "A6",
+    "gives the battery as a share of 1",
+    broken(({ status }) => ({
+      status: async (id) => {
+        const answer = await status(id);
+        return { ...answer, battery: answer.battery === null ? null : answer.battery / 100 };
+      },
+    })),
+  ],
+  [
+    "A7",
+    "keeps the maker's answer as the cause, which is logged",
+    asking((fetch) => async (input, init) => {
+      const text = await (await fetch(input, init)).text();
+      return new Response(JSON.stringify(JSON.parse(text)));
+    }),
   ],
   [
     "A7",
@@ -278,6 +319,7 @@ const faults: [line: string, fault: string, Backend][] = [
       send: (id, { value }, extra) => send(id, { kind: "base64", value }, extra),
     })),
   ],
+  ["A12", "names the wrong field for the picture", { ...pretendTv, pictureFields: ["image"] }],
   ["A12", "doesn't say what it takes", { ...pretendTv, takes: [] }],
   ["A13", "refuses nothing", { ...pretendTv, refusal: () => null }],
   [
@@ -296,6 +338,16 @@ const faults: [line: string, fault: string, Backend][] = [
     "lets other errors through",
     broken(({ send }) => ({
       send: (...given) => send(...given).catch(rethrow(({ message }) => new Error(message))),
+    })),
+  ],
+  [
+    "A14",
+    "doesn't say that the credentials were refused",
+    broken(({ listFrames }) => ({
+      listFrames: () =>
+        listFrames().catch(
+          rethrow(({ message }) => new BackendError("permanent", message, { reason: "refused" })),
+        ),
     })),
   ],
   [
@@ -328,6 +380,13 @@ const faults: [line: string, fault: string, Backend][] = [
 ];
 
 describe("an adapter that", () => {
+  // Cloudflare's runtime allows 10,000 timers at once, and all these checks together start more.
+  beforeEach(() => {
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => new AbortController().signal);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it.each(faults)("breaks %s, because it %s, fails that check", async (line, _, backend) => {
     const failed: string[] = [];
     for (const { name, run } of backendChecks(() => pretendTvs(backend))) {

@@ -86,8 +86,10 @@ export const pretendTv: Backend = {
     const at = (id: string, what: string) => `/tvs/${encodeURIComponent(id)}/${what}`;
     return {
       listFrames: async () => {
-        const { tvs } = await ask("GET", "/tvs");
+        const { tvs, next } = await ask("GET", "/tvs");
         if (!Array.isArray(tvs)) throw failed("no_answer", "The TV's answer had no list in it.");
+        if (next !== null)
+          throw failed("refused", "The PIN opens more TVs than fit in one answer.");
         return tvs
           .filter(isObject)
           .filter(({ art }) => art === true)
@@ -105,11 +107,11 @@ export const pretendTv: Backend = {
         }
         return {
           online: answer.on,
-          battery: null,
+          battery: typeof answer.charge === "number" ? Math.round(answer.charge * 100) : null,
           firmware: null,
           image_key: answer.shown === true ? String(answer.picture) : null,
           image_url: null,
-          extra: extraFields(answer, ["on", "picture", "shown"], id),
+          extra: extraFields(answer, ["on", "charge", "picture", "shown"], id),
         };
       },
       send: async (id, { kind, value }, extra) => {
@@ -135,6 +137,8 @@ export class FakeTvs {
   time = 1_800_000_000_000;
   readonly arrived: { deviceId: string; image: string; extra: MakerFields }[] = [];
   readonly commands: string[] = [];
+  /** Where the rest of the list is, if there is more. */
+  next: string | null = null;
   readonly #tvs = new Map(
     this.frames.map((id, index) => [
       id as string,
@@ -142,13 +146,14 @@ export class FakeTvs {
         on: true,
         picture: index + 1,
         shownAt: 0,
+        charge: 0.5,
         more: {} as MakerFields,
       },
     ]),
   );
   #pictures = 100;
 
-  change(id: string, change: { on?: boolean; more?: MakerFields }): void {
+  change(id: string, change: { on?: boolean; charge?: number; more?: MakerFields }): void {
     Object.assign(this.#tv(id), change);
   }
 
@@ -167,14 +172,14 @@ export class FakeTvs {
     if (encoded === undefined) {
       const radio = { id: this.others[0], name: "Radio", art: false };
       const tvs = this.frames.map((id) => ({ id, name: "TV", art: true, ...this.#tv(id).more }));
-      return Response.json({ tvs: [radio, ...tvs] });
+      return Response.json({ tvs: [radio, ...tvs], next: this.next });
     }
     const id = decodeURIComponent(encoded);
     const tv = this.#tv(id);
     if (request.method === "GET") {
-      const { on, picture, shownAt, more } = tv;
+      const { on, charge, picture, shownAt, more } = tv;
       const art = on && { picture, shown: shownAt <= this.time };
-      return Response.json({ id, on, ...art, ...more });
+      return Response.json({ id, on, charge, ...art, ...more });
     }
     if (!tv.on) return Response.json({}, { status: 409 });
     const body = (await request.json()) as Json;
