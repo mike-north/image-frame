@@ -148,6 +148,9 @@ export const restTask = task.extend({
 export const restFrame = frame.extend({
   maker: z.string(),
   picture_key: z.string().nullable(),
+  offline_since: time.nullable(),
+  checks_failing_since: time.nullable(),
+  offline_is_normal: z.boolean(),
   task: restTask.nullable(),
 });
 

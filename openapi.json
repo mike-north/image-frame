@@ -884,7 +884,10 @@
           "maker_fields",
           "max_file_bytes",
           "task",
-          "picture_key"
+          "picture_key",
+          "offline_since",
+          "checks_failing_since",
+          "offline_is_normal"
         ],
         "properties": {
           "frame_id": {
@@ -1004,6 +1007,20 @@
           "picture_key": {
             "type": ["string", "null"],
             "description": "A name for the picture that the maker reports as current. It stays the same for as long as that picture does, and another picture has another one. The same picture on another frame has another one too. Null when the maker doesn't say. It doesn't say which task the picture came from. While a picture is being sent, this can be behind the one of the current picture."
+          },
+          "offline_since": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the relay first found the frame offline, if the maker has said so in every answer since. The relay looks about every 12 hours when nobody asks, so the frame may have gone offline earlier. Null if the last answer didn't say that it is offline."
+          },
+          "checks_failing_since": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the relay first failed to get this frame's state from the maker, if it has failed every time since. Until it works again, `online`, `battery` and `offline_since` are from `checked_at`. Null if the last try worked."
+          },
+          "offline_is_normal": {
+            "type": "boolean",
+            "description": "True for a frame that is often offline in daily use, such as a TV that is off or being watched. Then there is no need to tell its owner."
           }
         }
       },

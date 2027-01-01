@@ -30,6 +30,7 @@ export const SWITCHBOT_TRAITS: FrameTraits = {
   // Real changes took 57 seconds or more. A stuck frame's status changed after about 8.
   suspiciouslyFastMs: 20 * SECOND,
   imageUrlMs: 20 * MINUTE,
+  offlineIsNormal: false,
 };
 
 const PICTURE_COMMAND = "uploadImage";

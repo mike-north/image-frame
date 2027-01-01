@@ -32,6 +32,8 @@ const SCHEMA = `
     listed_extra TEXT,
     status_extra TEXT,
     silent INTEGER,
+    offline_since INTEGER,
+    failing_since INTEGER,
     salt TEXT,
     UNIQUE (backend, device_id)
   ) STRICT;
@@ -79,6 +81,8 @@ const ADDED = [
   ["frames", "status_extra TEXT"],
   ["frames", "silent INTEGER"],
   ["frames", "salt TEXT"],
+  ["frames", "offline_since INTEGER"],
+  ["frames", "failing_since INTEGER"],
   ["tasks", "extra TEXT"],
   ["tasks", "extra_etag TEXT"],
   ["tasks", "send_before INTEGER"],

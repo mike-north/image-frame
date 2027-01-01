@@ -114,6 +114,8 @@ export interface FrameTraits {
   suspiciouslyFastMs: number;
   /** How long the link to the current picture works. */
   imageUrlMs: number;
+  /** Whether such a frame is often offline in daily use, as a TV is, so that it is no reason to worry. */
+  offlineIsNormal: boolean;
 }
 
 export type BackendFailure =

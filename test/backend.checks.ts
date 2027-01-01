@@ -463,7 +463,9 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       }
     }),
     check("A17: has limits and waits that fit together", ({ backend: { traits } }) => {
-      for (const [name, value] of Object.entries(traits)) {
+      const { offlineIsNormal, ...numbers } = traits;
+      expect(offlineIsNormal).toEqual(expect.any(Boolean));
+      for (const [name, value] of Object.entries(numbers)) {
         expect(Number.isSafeInteger(value), name).toBe(true);
         // Zero is for a frame that is never stuck, and for a maker that gives out no links.
         const mayBeZero = name === "suspiciouslyFastMs" || name === "imageUrlMs";

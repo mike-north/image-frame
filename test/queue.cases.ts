@@ -53,6 +53,7 @@ async function create(
           (id) => id.startsWith("device-"),
           async (input, init) => {
             clock.time += slowness;
+            if (context.unreachable) throw new TypeError("connection reset");
             return fake.fetch(input, init);
           },
         ),
@@ -74,6 +75,8 @@ async function create(
     clock,
     fake,
     queue: makeQueue(),
+    /** True while no call gets through to the maker. */
+    unreachable: false,
     /** Jumps from one alarm to the next, as the relay does. */
     async pass(ms: number) {
       const end = clock.time + ms;
@@ -372,6 +375,87 @@ export function queueCases(withSql: WithSql): void {
     t.send("A");
     await t.pass(10 * MINUTE);
     expect(t.sent()).toEqual(["A", "A"]);
+  });
+
+  describe("how a frame is doing", () => {
+    const health = (t: Context) => {
+      const { online, battery, checked_at, offline_since, checks_failing_since } =
+        t.queue.frame("one");
+      return { online, battery, checked_at, offline_since, checks_failing_since };
+    };
+    /** Looks an hour later, and says when that was. */
+    const look = async (t: Context) => {
+      t.clock.time += HOUR;
+      await t.queue.refresh(["one"]);
+      return new Date(t.clock.time).toISOString();
+    };
+    const fine = { online: true, offline_since: null, checks_failing_since: null };
+
+    test("says since when it is offline, until it is back", async (t) => {
+      expect(health(t)).toMatchObject(fine);
+      expect(t.queue.frame("one").offline_is_normal).toBe(false);
+      t.fake.setOnline("device-one", false);
+      const since = await look(t);
+      expect(health(t)).toMatchObject({ online: false, offline_since: since });
+      const later = await look(t);
+      expect(health(t)).toMatchObject({ checked_at: later, offline_since: since });
+      t.restart();
+      expect(health(t)).toMatchObject({ offline_since: since });
+      t.fake.setOnline("device-one", true);
+      await look(t);
+      expect(health(t)).toMatchObject(fine);
+      t.fake.setOnline("device-one", false);
+      const again = await look(t);
+      expect(health(t)).toMatchObject({ offline_since: again });
+    });
+
+    test("says since when the maker doesn't answer, and keeps what it said last", async (t) => {
+      t.fake.setOnline("device-one", false);
+      const since = await look(t);
+      const before = health(t);
+      t.unreachable = true;
+      const failing = await look(t);
+      await look(t);
+      expect(health(t)).toEqual({ ...before, checks_failing_since: failing });
+      expect(t.queue.frame("two").checks_failing_since).toBeNull();
+      t.unreachable = false;
+      await look(t);
+      expect(health(t)).toMatchObject({ offline_since: since, checks_failing_since: null });
+    });
+
+    test("notices it while it follows a picture too", async (t) => {
+      t.send("A");
+      await t.pass(5 * SECOND);
+      t.unreachable = true;
+      await t.pass(2 * MINUTE);
+      expect(health(t).checks_failing_since).not.toBeNull();
+      t.unreachable = false;
+      await t.pass(10 * MINUTE);
+      expect(health(t)).toMatchObject(fine);
+    });
+
+    test(
+      "doesn't blame the maker when the day's calls are used up",
+      async (t) => {
+        for (let count = 0; count < 20; count++) {
+          await t.queue.currentPicture("two").catch(() => {});
+        }
+        const before = health(t);
+        await look(t);
+        expect(health(t)).toEqual(before);
+      },
+      { callsPerDay: 20 },
+    );
+
+    test(
+      "says nothing about a frame that doesn't say",
+      async (t) => {
+        t.fake.setOnline("device-one", false);
+        await look(t);
+        expect(health(t)).toMatchObject({ online: null, offline_since: null });
+      },
+      { firstGeneration: true },
+    );
   });
 
   describe("when something goes wrong", () => {
