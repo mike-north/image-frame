@@ -28,6 +28,8 @@ The numbers that start with S are in [SPEC.md](SPEC.md).
   its `device_id` never changes. If the list can't be read, or not all of it, it rejects, because a frame that
   isn't in the list loses the picture that waits for it. The `device_id` is stored as it is, so it never holds
   a credential. A fingerprint of one is fine.
+  In a new adapter, the `model` names the maker, because frames of others can be in the same list. No check
+  looks at that.
 - **A6.** `status` says `online: true` if a picture that is sent now would be taken, and only then. A TV that
   someone is watching is not online. A frame that sleeps is, if its maker keeps the picture until it wakes.
   Null means that the maker doesn't say. The relay then sends, and `send` fails with the reason `offline` if the

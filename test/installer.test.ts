@@ -240,6 +240,21 @@ describe("the install page", () => {
     await vi.waitFor(() => expect(calls.at(-1)).toBe("/oauth2/revoke"));
   });
 
+  it("has the progress and how it went read out, but not the rest", async () => {
+    const log = async () => {
+      const html = await (await signIn()).text();
+      expect(html.match(/<div role="log">/g)).toHaveLength(1);
+      expect(html.match(/<div\b/g)).toHaveLength(html.match(/<\/div>/g)?.length ?? 0);
+      if (PASSPHRASE.test(html)) expect(html).toContain('<div class="early" aria-live="off">');
+      return /<div role="log">.*<h1 class="result">([^<]+)<\/h1><\/div>/s.exec(html)?.[1];
+    };
+    expect(await log()).toBe("Your relay is ready");
+    answers[SETTINGS] = { bindings: RELAY_BINDINGS };
+    expect(await log()).toBe("Your relay is up to date");
+    answers[SETTINGS] = { bindings: [] };
+    expect(await log()).toBe("That didn't work");
+  });
+
   it("waits until the relay is healthy, and says so if it takes too long", async () => {
     unhealthy = 4;
     expect(await (await signIn()).text()).not.toContain("still starting");

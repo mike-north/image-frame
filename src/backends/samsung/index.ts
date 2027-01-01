@@ -173,7 +173,8 @@ function connect(open: OpenCredentials, fetch: typeof globalThis.fetch): Connect
       return tvs.map(({ device_id, device }) => ({
         device_id,
         name: textOf(device.name) ?? "Samsung The Frame",
-        model: textOf(device.modelName) ?? "The Frame",
+        // Beside other makers' frames, the model alone wouldn't tell whose it is.
+        model: ["Samsung The Frame", textOf(device.modelName)].filter(Boolean).join(" "),
         extra: withoutPrivate(extraFields(device, ["modelName"], device_id)),
       }));
     },
