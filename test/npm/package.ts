@@ -8,9 +8,11 @@ import {
   execFileSync,
   execSync,
   spawn,
+  spawnSync,
 } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -21,6 +23,7 @@ import {
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -170,7 +173,7 @@ test("connects frames, takes a picture, and keeps it for the next start", async 
   assert.deepEqual(await frameIds(first), ["hall", "stairs"]);
   const task = await first.use("send_picture", { frame_id: "hall", image_url: PICTURE });
   assert.equal(task.state, "waiting");
-  assert.match(String(task.message), /Keep this app open/);
+  assert.match(String(task.message), /Keep an AI app that uses/);
   const log = first.log();
   await first.close();
   assert.equal(await ended(first.pid), true);
@@ -317,11 +320,42 @@ test("--check says what works, with or without a running relay, and sends nothin
   await app.close();
   assert.equal(await ended(app.pid), true);
 
-  assert.match(checkup("check"), /isn't running now[\s\S]*\[NOTE\] A picture is waiting for Hall/);
+  const file = join(home, "check", "demo", "relay.db");
+  const change = (sql: string) => {
+    const database = new DatabaseSync(file);
+    database.exec(sql);
+    database.close();
+  };
+  // The apps may use another version than the one that checks.
+  change("UPDATE last_run SET version = '0.0.9'");
+  const stopped = checkup("check");
+  assert.match(stopped, /isn't running now[\s\S]*\[NOTE\] A picture is waiting for Hall/);
+  assert.match(stopped, /Version 0\.0\.9/);
+  assert.doesNotMatch(stopped, /Keep an AI app/);
   const next = await openApp("check");
   const { state } = await next.use("wait_for_task", { task_id: task.task_id, max_seconds: 0 });
   assert.equal(state, "waiting");
   await next.close();
+});
+
+test("--check says what to do when it can't read the relay's data", () => {
+  const checkup = (folder: string) =>
+    spawnSync(process.execPath, [start, "--check"], {
+      encoding: "utf8",
+      env: { ...process.env, IMAGE_FRAME_FOLDER: folder, DEMO_FRAMES: "false" },
+    });
+  const folder = join(home, "damaged");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "relay.db"), "This is no database. ".repeat(100));
+  const damaged = checkup(folder);
+  assert.equal(damaged.status, 1);
+  assert.match(
+    damaged.stderr,
+    /can't be read: .*damaged[\s\S]*give\s+the\s+folder\s+another\s+name/,
+  );
+  const relative = checkup("somewhere");
+  assert.equal(relative.status, 1);
+  assert.equal(relative.stderr.trim(), "IMAGE_FRAME_FOLDER must be a full path.");
 });
 
 test("says what it is when a person starts it by mistake", () => {

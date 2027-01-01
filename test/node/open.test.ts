@@ -293,6 +293,27 @@ it("S4: leaves the private key to a vault when there is one", async () => {
 });
 
 describe("news about versions", () => {
+  it("tells who only looks about the version that ran last", async () => {
+    const { fake, news, open } = setting();
+    news.answer = { version: "9.9.9", oldest_good: "0.0.2", stopped: ["0.0.1"], leaked: ["0.0.1"] };
+    const ran = open();
+    await connect(ran, fake);
+    await pass(10_000);
+    ran.sql.exec("UPDATE last_run SET version = '0.0.1'");
+    expect(ran.checkup().version.version).toBe(version);
+    await ran.close();
+    const looking = open({ still: true });
+    expect(looking.checkup()).toMatchObject({
+      version: { version: "0.0.1", stopped: expect.stringContaining("may have leaked") },
+    });
+    await looking.close();
+    const next = open();
+    await next.close();
+    const again = open({ still: true });
+    expect(again.checkup().version.version).toBe(version);
+    await again.close();
+  });
+
   const good = { version: "99.0.0", oldest_good: version, stopped: [], leaked: [] };
   const list = async (opened: ReturnType<typeof openRelay>) => {
     await opened.relay.mustBeReady();

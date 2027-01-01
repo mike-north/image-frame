@@ -36,7 +36,7 @@ export type CheckedFrame = Pick<
 > & {
   task: Pick<
     NonNullable<FrameView["task"]>,
-    "state" | "message" | "error_code" | "sent_at" | "finished_at"
+    "state" | "message" | "error_code" | "sends_at" | "sent_at" | "finished_at"
   > | null;
 };
 
@@ -92,6 +92,8 @@ export interface Place {
   addApp?: string;
   /** The names of the apps that are signed in. Null if they couldn't be read. */
   apps?: string[] | null;
+  /** The relay isn't running now, and runs again once an app starts it. */
+  sleeps?: boolean;
 }
 
 const count = (number: number, unit: string) =>
@@ -112,7 +114,7 @@ export function findings(checkup: Checkup, place: Place): Finding[] {
   const all = [
     versionFinding(checkup),
     ...makerFindings(checkup, place),
-    ...checkup.frames.flatMap((frame) => frameFindings(frame, checkup)),
+    ...checkup.frames.flatMap((frame) => frameFindings(frame, checkup, place)),
     ...appFindings(checkup, place),
   ];
   const order = ["todo", "note", "works"];
@@ -166,7 +168,7 @@ function versionFinding({ version, has_problem, new_keys, ...rest }: Checkup): F
     title: `Version ${own}`,
     text: latest_version
       ? "No newer version is out."
-      : "The relay couldn't find out yet whether a newer version is out.",
+      : "The relay doesn't know whether a newer version is out. It looks once a day, unless that is turned off.",
   };
 }
 
@@ -262,7 +264,11 @@ const ASKS_AGAIN =
 
 const ago = (time: number, now: number) => `${duration(now - time)} ago`;
 
-function frameFindings(frame: CheckedFrame, { now, makers }: Checkup): Finding[] {
+function frameFindings(
+  frame: CheckedFrame,
+  { now, makers }: Checkup,
+  { sleeps = false }: Place,
+): Finding[] {
   const { name, battery, task } = frame;
   const found: Finding[] = [];
   const checked = frame.checked_at && ago(Date.parse(frame.checked_at), now);
@@ -299,7 +305,7 @@ function frameFindings(frame: CheckedFrame, { now, makers }: Checkup): Finding[]
       text: "You can update it in its maker's app.",
     });
   }
-  const picture = pictureFinding(frame, now);
+  const picture = pictureFinding(frame, now, sleeps);
   if (picture) found.push(picture);
   if (found.length > 0 || hasTrouble) return found;
 
@@ -326,16 +332,27 @@ const busy = (task: CheckedFrame["task"]) => task?.state === "sending" || task?.
 function pictureFinding(
   { name, task, last_changed_at }: CheckedFrame,
   now: number,
+  sleeps: boolean,
 ): Finding | null {
   if (task?.state === "waiting") {
+    const isDue = task.sends_at !== null && Date.parse(task.sends_at) <= now;
     return {
       kind: "note",
       title: `A picture is waiting for ${name}`,
-      text: task.message,
+      text:
+        sleeps && isDue
+          ? "It is sent once an AI app starts the relay, unless an app set a time that is over by then."
+          : task.message,
     };
   }
   if (busy(task)) {
-    return { kind: "note", title: `${name} is getting a picture`, text: task?.message ?? "" };
+    return sleeps
+      ? {
+          kind: "note",
+          title: `A picture for ${name} was under way`,
+          text: "The relay stopped before it knew whether the picture arrived. It finds out once an AI app starts it.",
+        }
+      : { kind: "note", title: `${name} is getting a picture`, text: task?.message ?? "" };
   }
   if (task?.state !== "failed" && task?.state !== "unconfirmed") return null;
   const ended = Date.parse(task.finished_at ?? "");

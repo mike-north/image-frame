@@ -1,6 +1,8 @@
+import { version } from "../../package.json";
 import type { Backend } from "../backends/backend.ts";
 import { createBackends, createFetch } from "../backends/index.ts";
 import { samsung } from "../backends/samsung/index.ts";
+import type { Checkup } from "../checkup.ts";
 import type { Sql, Vault } from "../host.ts";
 import { Relay } from "../relay.ts";
 import type { Upgrade } from "../version.ts";
@@ -40,6 +42,8 @@ export interface OpenOptions {
 
 export interface OpenRelay {
   relay: Relay;
+  /** What the owner should know. With `still`, it is about the version that ran last. */
+  checkup(): Checkup;
   /** For what the host itself keeps, in tables of its own. */
   sql: Sql;
   /** Resolves when it can't store anything any more, as on a full disk. Close it then, and open another. */
@@ -158,9 +162,14 @@ export function openRelay({
       ...(whileWaiting && { whileWaiting }),
     });
   let relay: Relay;
+  let ranLast: string;
   try {
     relay = open();
-    if (!still) relay.resume();
+    ranLast = still ? (lastVersion(sql) ?? version) : version;
+    if (!still) {
+      noteVersion(sql);
+      relay.resume();
+    }
   } catch (error) {
     clearTimeout(timer);
     close();
@@ -169,6 +178,7 @@ export function openRelay({
 
   return {
     relay,
+    checkup: () => relay.checkup(ranLast),
     sql,
     broken,
     close: () => {
@@ -185,4 +195,19 @@ export function openRelay({
       return closing;
     },
   };
+}
+
+const LAST_RUN =
+  "CREATE TABLE IF NOT EXISTS last_run (id INTEGER PRIMARY KEY CHECK (id = 1), version TEXT NOT NULL)";
+
+/** The apps may use another version than the one that only looks. */
+function noteVersion(sql: Sql): void {
+  sql.exec(LAST_RUN);
+  sql.exec("INSERT OR REPLACE INTO last_run (id, version) VALUES (1, ?)", version);
+}
+
+function lastVersion(sql: Sql): string | null {
+  sql.exec(LAST_RUN);
+  const [row] = sql.exec<{ version: string }>("SELECT version FROM last_run").toArray();
+  return row?.version ?? null;
 }

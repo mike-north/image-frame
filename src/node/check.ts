@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Checkup, type Finding, findings, type Place } from "../checkup.ts";
@@ -21,14 +21,20 @@ const MARKS: Record<Finding["kind"], string> = {
  */
 export async function check(folder: string, look: () => OpenRelay, place: Place): Promise<string> {
   const head = `The relay's data: ${folder}\nIf your AI app's settings name another IMAGE_FRAME_FOLDER, give it here too.`;
-  if (!existsSync(join(folder, "relay.db"))) {
-    return `${head}\n\nNo relay has run with this folder yet. Add Image Frame to an AI app on this computer,\nand ask it to list your frames.\n`;
+  const facts = await ask(folder, look).catch((error: unknown) => {
+    if (error instanceof NoAnswerError) throw error;
+    throw new Error(unreadable(folder, error), { cause: error });
+  });
+  if (!facts) {
+    const none =
+      "No relay has run with this folder yet. Add Image Frame to an AI app on this computer, and ask it to list your frames.";
+    return `${head}\n\n${wrap(none, "")}\n`;
   }
-  const { checkup, runs } = await facts(folder, look);
+  const { checkup, runs } = facts;
   const state = runs
     ? "It is running now."
     : "It isn't running now. This is what it knew when it last ran. Waiting pictures are sent once an AI app starts it.";
-  const found = findings(checkup, place).map(({ kind, title, text, link }) =>
+  const found = findings(checkup, { ...place, sleeps: !runs }).map(({ kind, title, text, link }) =>
     [`${MARKS[kind]} ${clean(title)}`, wrap(clean(text)), ...(link ? [`  ${link.url}`] : [])].join(
       "\n",
     ),
@@ -36,15 +42,20 @@ export async function check(folder: string, look: () => OpenRelay, place: Place)
   return `${[head, wrap(state, ""), ...found].join("\n\n")}\n`;
 }
 
-async function facts(
+class NoAnswerError extends Error {}
+
+/** Null if no relay ever ran with this folder. */
+async function ask(
   folder: string,
   look: () => OpenRelay,
-): Promise<{ checkup: Checkup; runs: boolean }> {
+): Promise<{ checkup: Checkup; runs: boolean } | null> {
+  // Not being allowed to look is something else, and throws.
+  if (!statSync(join(folder, "relay.db"), { throwIfNoEntry: false })) return null;
   for (const end = performance.now() + LOOK_MS; ; ) {
     try {
       const open = look();
       try {
-        return { checkup: open.relay.checkup(), runs: false };
+        return { checkup: open.checkup(), runs: false };
       } finally {
         await open.close();
       }
@@ -62,7 +73,7 @@ async function facts(
       }
     }
     if (performance.now() > end) {
-      throw new Error(
+      throw new NoAnswerError(
         "A relay is running, but it doesn't answer. Restart the AI apps that use Image Frame, and try again.",
       );
     }
@@ -70,8 +81,21 @@ async function facts(
   }
 }
 
-/** Names come from the frames' maker, and a terminal obeys some characters. */
-const clean = (text: string): string => text.replace(/\p{Cc}+/gu, " ");
+const SQLITE_CORRUPT = 11;
+const SQLITE_NOTADB = 26;
+
+function unreadable(folder: string, error: unknown): string {
+  const { errcode } = error as { errcode?: number };
+  const isDamaged = errcode === SQLITE_CORRUPT || errcode === SQLITE_NOTADB;
+  const advice = isDamaged
+    ? "Its file relay.db is damaged. Close the AI apps that use Image Frame, give the folder another name, and connect your frames again."
+    : "Check that the folder and the files in it belong to your user account, and that the disk isn't full.";
+  const why = error instanceof Error ? error.message : String(error);
+  return `The relay's data can't be read: ${folder}\n\n${wrap(advice, "")}\n\nThe computer said: ${clean(why)}`;
+}
+
+/** Names come from the frames' maker, and a terminal obeys some characters. Others turn the text around. */
+const clean = (text: string): string => text.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, " ");
 
 function wrap(text: string, indent = "  "): string {
   const lines: string[] = [];

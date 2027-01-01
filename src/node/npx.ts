@@ -33,7 +33,7 @@ const UPGRADE: Upgrade = {
 const ABOUT = `- This relay runs on the owner's own computer, and only while an AI app there keeps it running. A picture that still waits when the last one closes is sent the next time one starts it.
 - A setup link opens only in a browser on that same computer.`;
 const WHILE_WAITING =
-  "Keep this app open until then. If no AI app on this computer keeps the relay running, the picture is sent the next time one starts it.";
+  "Keep an AI app that uses Image Frame open until then. If none is, the picture is sent the next time one starts it.";
 
 const PLACE = {
   connect: "Ask your AI app for a setup link, and open it in a browser on this computer.",
@@ -130,9 +130,10 @@ const [option] = process.argv.slice(2);
 if (option === "--version") process.stdout.write(`${version}\n`);
 else if (option === "--help") process.stdout.write(HELP);
 else if (option === "--check") {
-  const { options } = settings();
-  const look = () => openRelay({ ...options, still: true });
   try {
+    const { options } = settings();
+    // No app is open now that could keep the relay running.
+    const look = () => openRelay({ ...options, whileWaiting: "", still: true });
     process.stdout.write(await check(options.folder, look, PLACE));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
