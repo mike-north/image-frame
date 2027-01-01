@@ -95,7 +95,7 @@ export const pretendTv: Backend = {
           .filter(({ art }) => art === true)
           .map(({ id, name, ...rest }) => ({
             device_id: String(id),
-            name: String(name),
+            name: typeof name === "string" && name !== "" ? name : "Pretend TV",
             model: "Pretend TV",
             extra: extraFields(rest, [], String(id)),
           }));
@@ -171,7 +171,12 @@ export class FakeTvs {
     const [, , encoded, what] = new URL(request.url).pathname.split("/");
     if (encoded === undefined) {
       const radio = { id: this.others[0], name: "Radio", art: false };
-      const tvs = this.frames.map((id) => ({ id, name: "TV", art: true, ...this.#tv(id).more }));
+      const tvs = this.frames.map((id, index) => ({
+        id,
+        name: index ? null : "TV",
+        art: true,
+        ...this.#tv(id).more,
+      }));
       return Response.json({ tvs: [radio, ...tvs], next: this.next });
     }
     const id = decodeURIComponent(encoded);

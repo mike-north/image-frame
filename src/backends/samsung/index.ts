@@ -143,7 +143,7 @@ function connect(open: OpenCredentials, fetch: typeof globalThis.fetch): Connect
   ): Promise<unknown> => {
     const { address = "" } = await open();
     let ok: boolean;
-    let answer: unknown;
+    let text: string;
     try {
       const response = await fetch(`${SAMSUNG_ORIGIN}${path}`, {
         method,
@@ -152,9 +152,15 @@ function connect(open: OpenCredentials, fetch: typeof globalThis.fetch): Connect
         ...(body && { body: JSON.stringify(body) }),
       });
       ok = response.ok;
-      answer = await response.json();
+      text = await response.text();
     } catch (cause) {
       throw noAnswer(cause);
+    }
+    let answer: unknown;
+    try {
+      answer = JSON.parse(text);
+    } catch {
+      throw noAnswer();
     }
     if (ok) return answer;
     const { reason, message } = isObject(answer) ? answer : {};

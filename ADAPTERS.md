@@ -30,8 +30,7 @@ only for what isn't secret, such as an address, so that the owner can see a mist
   the daily limit (S7), and the queue decides when to try again. If a maker needs more than one call, for
   example for a new token or to list frames that each have their own key, teach `src/calls.ts` first.
 - **A4.** Every call has a `signal` from `AbortSignal.timeout` that ends it, after a minute at most. Only `pair`
-  may take longer. Until a call ends, its
-  frame gets nothing else.
+  may take longer. Until a call ends, its frame gets nothing else.
 
 ## What it answers
 
@@ -39,9 +38,9 @@ only for what isn't secret, such as an address, so that the owner can see a mist
   its `device_id` never changes. If the list can't be read, or not all of it, it rejects, because a frame that
   isn't in the list loses the picture that waits for it. So where the maker gives its list in parts, reject if
   there is more than the first, because the next part would be another call (A3). The `device_id` is stored as
-  it is, so it never holds a credential. A fingerprint of one is fine. In a new adapter, the `model` names the
-  maker, because frames of others can be in the same list. A frame without a name gets that of its model. No
-  check looks at these two.
+  it is, so it never holds a credential. A fingerprint of one is fine. A frame without a name gets that of its
+  model. In a new adapter, the `model` names the maker, because frames of others can be in the same list. No
+  check looks at that.
 - **A6.** `status` says `online: true` if a picture that is sent now would be taken, and only then. A TV that
   someone is watching is not online. A frame that sleeps is, if its maker keeps the picture until it wakes.
   Null means that the maker doesn't say. The relay then sends, and `send` fails with the reason `offline` if the
@@ -51,7 +50,8 @@ only for what isn't secret, such as an address, so that the owner can see a mist
   which can't know the ids of other devices. Where an answer names other devices, such as a light that belongs
   to the frame, give `extraFields` a function that recognises their ids. The one exception is `image_url`, the
   maker's own link. The `cause` of an error goes into the relay's log with all of its own causes, so none of
-  them may quote an answer, as an error of `JSON.parse` does, or a credential.
+  them may quote an answer, except as above, nor a credential. An error of `JSON.parse` quotes
+  what it read.
 - **A8.** Whatever else the maker reports is in `extra`, also fields that nobody knows yet (S14).
 
 ## How it says that a picture is showing
@@ -81,8 +81,8 @@ only for what isn't secret, such as an address, so that the owner can see a mist
 ## When something fails
 
 - **A14.** It rejects with a `BackendError` and nothing else, except for what opening the credentials rejects
-  with. That is the relay's own, so let it through as it is. Each `BackendError` gives a `reason` with the failure that
-  belongs to it in `BACKEND_REASONS`. An answer that can't be read is a failure too.
+  with. That is the relay's own, so let it through as it is. Each `BackendError` gives a `reason` with the
+  failure that belongs to it in `BACKEND_REASONS`. An answer that can't be read is a failure too.
 - **A15.** `retry` and `permanent` both promise that the frame was not changed. `retry` is for something that
   passes, such as a frame that is off. If a picture or a command may have arrived, it is `unknown`. Then the
   relay looks at the frame before it sends again (S11).

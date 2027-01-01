@@ -22,7 +22,7 @@ export interface PretendMaker {
   wrongCredentials: Credentials | null;
   /** The way to the pretend maker. */
   fetch: typeof fetch;
-  /** The ids of every frame in the account, as the maker writes them. */
+  /** The ids of every frame in the account, as the maker writes them. Let the owner have named only some. */
   frames: readonly [string, ...string[]];
   /** The ids of whatever else is in the account. */
   others: readonly string[];
@@ -183,12 +183,15 @@ function namesOfPicture(request: unknown, picture: string, beside: string): stri
     .map(([name]) => name);
 }
 
-/** What the relay writes into its log about an error, as in src/queue.ts. */
-function logged(error: Error): string {
+/** The messages of what caused an error. */
+function causes(error: Error): string {
   const parts: string[] = [];
-  for (let at: unknown = error; at instanceof Error; at = at.cause) parts.push(at.message);
+  for (let at = error.cause; at instanceof Error; at = at.cause) parts.push(at.message);
   return parts.join(" < ");
 }
+
+/** What the relay writes into its log about an error, as in src/queue.ts. */
+const logged = (error: Error): string => `${error.message} < ${causes(error)}`;
 
 /** Waits until a picture that was just sent has surely been drawn. */
 const draw = ({ maker, backend }: Started) => maker.advance(backend.traits.confirmMs);
@@ -281,7 +284,7 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       const all = [...maker.frames].sort();
       expect((await ids()).sort()).toEqual(all);
       for (const { device_id, name, model } of await connection.listFrames()) {
-        expect(name).toEqual(expect.any(String));
+        expect(name).toMatch(/\S/);
         expect(model).toMatch(/\S/);
         for (const secret of Object.values(maker.credentials)) {
           expect(plain(device_id).includes(plain(secret)), "the id holds a credential").toBe(false);
@@ -363,8 +366,7 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
               );
             }
           }
-          // An error of JSON.parse quotes only ten characters of a longer text, so a long secret isn't found in it.
-          meddle(async () => new Response(said.replace(/^about /, "")));
+          meddle(async () => new Response(said));
           expectNoSecrets(`${what}, unreadable`, logged(await failure(what, act())), started);
           meddle(async () => {
             throw new TypeError(said);
@@ -374,6 +376,19 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
           const { message } = await failure(what, act());
           expectNoSecrets(`${what}, no answer`, message, started);
         }
+      }
+    }),
+    checkEach("A7: quotes no answer in the causes of an error", async (what, act, { meddle }) => {
+      // Short, because an error of JSON.parse quotes only the start of a longer text.
+      const answers = ["Zq7x", "Zq7x and more that can't be read", '{"Zq7x":'];
+      const given: [string, number][] = [200, 400, 500].flatMap((status) =>
+        answers.map((answer): [string, number] => [answer, status]),
+      );
+      // One that can be read, but says nothing that is expected.
+      if (!changesSomething(what)) given.push(['{"note":"Zq7x"}', 200]);
+      for (const [answer, status] of given) {
+        meddle(async () => new Response(answer, { status }));
+        expect(causes(await failure(what, act())), `${what}, HTTP ${status}`).not.toMatch(/Zq7x/);
       }
     }),
     check("A8: passes on fields that it doesn't know", async ({ maker, connection, frame }) => {

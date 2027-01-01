@@ -82,7 +82,8 @@ export class SwitchBotClient {
       const { deviceId, deviceName, deviceType } = device;
       if (typeof deviceId !== "string" || typeof deviceType !== "string") return [];
       if (!deviceType.startsWith("AI Art Frame")) return [];
-      const name = typeof deviceName === "string" ? deviceName : "";
+      const isNamed = typeof deviceName === "string" && deviceName.trim() !== "";
+      const name = isNamed ? deviceName : deviceType;
       return [{ deviceId, deviceType, name, raw: device }];
     });
   }

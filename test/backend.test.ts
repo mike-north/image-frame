@@ -14,7 +14,8 @@ function pretendSwitchBot({ firstGeneration = false } = {}): PretendMaker {
   const fake = new FakeSwitchBot(
     frames.map((deviceId, index) => ({
       deviceId,
-      name: `Frame ${index + 1}`,
+      // The owner gave the second one no name.
+      name: index === 0 ? "Hall" : "",
       imageUrl: `https://images.example/before-${index}.jpg?sig=0`,
       firstGeneration,
     })),
@@ -202,6 +203,13 @@ const faults: [line: string, fault: string, Backend][] = [
   ],
   [
     "A5",
+    "leaves a frame without a name",
+    broken(({ listFrames }) => ({
+      listFrames: async () => (await listFrames()).map((device) => ({ ...device, name: "" })),
+    })),
+  ],
+  [
+    "A5",
     "takes a part of the list for all of it",
     asking((fetch) => async (input, init) => {
       const answer = await fetch(input, init);
@@ -270,6 +278,33 @@ const faults: [line: string, fault: string, Backend][] = [
           ),
         ),
     })),
+  ],
+  [
+    "A7",
+    "repeats an answer that it can't read",
+    {
+      ...pretendTv,
+      connect: (open, fetch) => {
+        let said = "";
+        const connection = pretendTv.connect(open, async (input, init) => {
+          said = "";
+          const answer = await fetch(input, init);
+          said = answer.ok ? await answer.clone().text() : "";
+          return answer;
+        });
+        return {
+          ...connection,
+          listFrames: () =>
+            connection
+              .listFrames()
+              .catch(
+                rethrow(
+                  () => new BackendError("unknown", `It said: ${said}.`, { reason: "no_answer" }),
+                ),
+              ),
+        };
+      },
+    },
   ],
   [
     "A8",
