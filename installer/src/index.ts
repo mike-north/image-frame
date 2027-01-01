@@ -18,7 +18,7 @@ export interface Env {
   MAKERS: string;
 }
 
-const RELEASES = "https://github.com/mike-north/image-frame-relay/releases/download";
+const RELEASES = "https://github.com/mike-north/image-frame/releases/download";
 const COOKIE = "__Host-install";
 
 /**
@@ -186,9 +186,9 @@ ${
 <p>For the install, Cloudflare lets this page change the Workers and the storage in your account. It uses that only to install the relay, then gives the access back. It keeps nothing, and it never sees the keys to your frames.</p>
 <p class="small">${
       ready
-        ? `Version ${escapeHtml(latest(env).version)} works with ${escapeHtml(env.MAKERS)}. <a href="https://github.com/mike-north/image-frame-relay/releases/tag/${escapeHtml(env.RELEASE_TAG)}">What's new</a> · `
+        ? `Version ${escapeHtml(latest(env).version)} works with ${escapeHtml(env.MAKERS)}. <a href="https://github.com/mike-north/image-frame/releases/tag/${escapeHtml(env.RELEASE_TAG)}">What's new</a> · `
         : ""
-    }<a href="https://github.com/mike-north/image-frame-relay">Read the code</a></p>`,
+    }<a href="https://github.com/mike-north/image-frame">Read the code</a></p>`,
     {},
     "large",
   );
