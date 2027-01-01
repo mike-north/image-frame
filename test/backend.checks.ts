@@ -33,6 +33,8 @@ export interface PretendMaker {
   arrived(): { deviceId: string; image: string; extra: MakerFields }[];
   /** True if a picture shows as soon as it arrives, so that there is no time before it does. */
   showsAtOnce?: boolean;
+  /** True if the maker never says whether a frame is online. */
+  silentAboutOnline?: boolean;
   commands: {
     /** What the maker calls sending a picture. */
     picture: string;
@@ -256,7 +258,7 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
     }),
     check("A6: says whether a frame can take a picture", async ({ maker, connection, frame }) => {
       const { battery, firmware, image_url, online } = await connection.status(frame);
-      expect(online).toBe(true);
+      expect(online).toBe(maker.silentAboutOnline ? null : true);
       if (battery !== null) {
         expect(battery).toBeGreaterThanOrEqual(0);
         expect(battery).toBeLessThanOrEqual(100);
@@ -264,7 +266,7 @@ export function backendChecks(make: () => PretendMaker | Promise<PretendMaker>):
       if (firmware !== null) expect(firmware).toEqual(expect.any(String));
       if (image_url !== null) expect(image_url).toMatch(/^https:\/\//);
       maker.setOnline(frame, false);
-      expect((await connection.status(frame)).online).toBe(false);
+      expect((await connection.status(frame)).online).toBe(maker.silentAboutOnline ? null : false);
     }),
     check("A7: keeps ids and credentials out of its answers", async (started) => {
       const { maker, connection, frame } = started;

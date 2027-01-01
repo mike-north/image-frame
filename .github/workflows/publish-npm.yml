@@ -1,5 +1,5 @@
-# Publishes npm/ as the npm package image-frame, when the maintainer starts it. There is no npm token:
-# npm trusts this file, in this repository, in the environment "npm". See CONTRIBUTING.md.
+# Publishes the newest release as the npm package image-frame, when the maintainer starts it. There is no
+# npm token: npm trusts this file, in this repository, in the environment "npm". See CONTRIBUTING.md.
 # Renaming this file or the environment breaks publishing until npm is told.
 name: Publish to npm
 on:
@@ -8,8 +8,37 @@ permissions: {}
 concurrency:
   group: publish-npm
 jobs:
-  publish:
+  # Apart from publishing, so that no dependency gets near the right to publish.
+  build:
     if: github.repository == 'mike-north/image-frame' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # All actions here are pinned to exact commits, because their result is published.
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Take the code of the release, because main may have more
+        run: |
+          version=$(jq -r .version package.json)
+          echo "$version" | grep -Eqx '0\.[0-9]+\.[0-9]+'
+          git checkout --quiet "refs/tags/v$version"
+          test "$(jq -r .version package.json)" = "$version"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: corepack enable && pnpm install --frozen-lockfile && pnpm test:npm
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: npm
+          path: dist/npm
+          if-no-files-found: error
+  publish:
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Only main may use this environment, so another branch or a tag can't publish.
@@ -18,7 +47,6 @@ jobs:
       contents: read
       id-token: write
     steps:
-      # Pinned to exact commits, because this job may publish.
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
@@ -26,8 +54,12 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: npm
+          path: dist/npm
       - name: Stop a 1.0
         run: |
           node --test scripts/below-1.0.test.mjs
-          node scripts/below-1.0.mjs
-      - run: npm publish ./npm --ignore-scripts
+          node scripts/below-1.0.mjs dist/npm/package.json
+      - run: npm publish ./dist/npm --ignore-scripts

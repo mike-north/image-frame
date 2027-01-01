@@ -146,7 +146,14 @@ for (const form of document.querySelectorAll("form[data-key]")) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const button = form.querySelector("button");
-    button.disabled = true;
+    // A disabled button would lose the focus.
+    if (button.getAttribute("aria-disabled") === "true") return;
+    button.setAttribute("aria-disabled", "true");
+    const say = (role, text) => {
+      form.querySelector("[role=" + role + "]").textContent = text;
+    };
+    say("alert", "");
+    say("status", "Connecting. This can take a moment…");
     try {
       const values = {};
       for (const input of form.querySelectorAll("input[data-field]")) {
@@ -159,9 +166,12 @@ for (const form of document.querySelectorAll("form[data-key]")) {
       );
       form.submit();
     } catch {
-      button.disabled = false;
-      form.querySelector("[role=alert]").textContent =
-        "This browser couldn't seal the values, so nothing was sent. Try another browser.";
+      button.removeAttribute("aria-disabled");
+      say("status", "");
+      say(
+        "alert",
+        "This browser couldn't seal the values, so nothing was sent. Try another browser.",
+      );
     }
   });
   form.querySelector("button").disabled = false;

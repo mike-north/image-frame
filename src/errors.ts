@@ -10,6 +10,7 @@ export type RelayErrorCode =
   | "backend_failed"
   | "stopped"
   | "not_ready"
+  | "not_allowed"
   | "internal";
 
 export const HTTP_STATUS: Record<RelayErrorCode, number> = {
@@ -24,6 +25,7 @@ export const HTTP_STATUS: Record<RelayErrorCode, number> = {
   backend_failed: 502,
   stopped: 503,
   not_ready: 503,
+  not_allowed: 403,
   internal: 500,
 };
 
