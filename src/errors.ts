@@ -9,9 +9,10 @@ export type RelayErrorCode =
   | "limit_reached"
   | "backend_failed"
   | "stopped"
+  | "not_ready"
   | "internal";
 
-const HTTP_STATUS: Record<RelayErrorCode, number> = {
+export const HTTP_STATUS: Record<RelayErrorCode, number> = {
   invalid_input: 400,
   not_set_up: 409,
   frame_not_found: 404,
@@ -22,6 +23,7 @@ const HTTP_STATUS: Record<RelayErrorCode, number> = {
   limit_reached: 429,
   backend_failed: 502,
   stopped: 503,
+  not_ready: 503,
   internal: 500,
 };
 

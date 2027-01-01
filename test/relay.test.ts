@@ -8,7 +8,15 @@ import worker from "../src/index.ts";
 import { sha256Hex } from "../src/picture.ts";
 import { TASK_STATES } from "../src/queue.ts";
 import { createKeyPair } from "../src/seal.ts";
-import { compare, LATEST_URL, type Latest, readLatest, UPGRADE_URL } from "../src/version.ts";
+import {
+  advice,
+  compare,
+  INSTALL_PAGE,
+  LATEST_URL,
+  type Latest,
+  readLatest,
+  UPGRADE_URL,
+} from "../src/version.ts";
 import { sealFor } from "./seal.ts";
 import frozenTools from "./tools.json";
 
@@ -212,7 +220,7 @@ describe("an AI app", () => {
         arguments: { frame_id: "hall" },
       });
       expect(current.structuredContent).toMatchObject({
-        image_url: "https://images.example/old.jpg?sig=1",
+        image_url: expect.stringMatching(/^https:..images\.example.old\.jpg\?sig=\d+$/),
       });
     },
   );
@@ -261,6 +269,31 @@ describe("an AI app", () => {
       "GET /v1.1/devices/SECRET-DEVICE/status",
       "POST /v1.1/devices/SECRET-DEVICE/commands uploadImage",
     ]);
+  });
+
+  it("S13: gets the same refusal as ever for a command when the day's calls are used up", async () => {
+    await connect();
+    const client = await mcpClient();
+    await rest();
+    await runInDurableObject(relay(), (_, { storage }) => {
+      for (let count = 0; count < 1000; count++) {
+        storage.sql.exec("INSERT INTO calls (backend, at) VALUES ('switchbot', ?)", Date.now());
+      }
+    });
+    const refused = await client.callTool({
+      name: "send_command",
+      arguments: { frame_id: "hall", command: "next" },
+    });
+    expect(refused).toMatchObject({
+      isError: true,
+      content: [
+        {
+          text: expect.stringMatching(
+            /^The frame is still resting after its last change\. Try again at \S+Z\. \(resting\)$/,
+          ),
+        },
+      ],
+    });
   });
 
   it("is told to make a setup link while no frames are connected", async () => {
@@ -362,6 +395,10 @@ describe("the health check", () => {
     }
     expect(await (await SELF.fetch(`${ORIGIN}/owner`)).text()).toContain("was stopped");
     expect(makerCalls.length).toBe(before);
+    latest = { ...good, stopped: [version, "99.0.0"] };
+    await lookAgain();
+    await alarm();
+    expect(await call("list_frames")).toContain("No fixed version is out yet");
 
     // When the look-up fails, what was heard last still counts.
     latest = null;
@@ -384,6 +421,17 @@ describe("the health check", () => {
     expect(
       compare({ version: "0.0.1", oldest_good: "0.0.1", stopped: [], leaked: [] }),
     ).not.toHaveProperty("upgrade_url");
+  });
+
+  it("advises an upgrade only to a version that works", () => {
+    const about = (own: string, stopped: string[], oldest_good = "0.1.0") =>
+      advice({ version: "0.5.0", oldest_good, stopped, leaked: [] }, INSTALL_PAGE, own);
+    expect(about("0.4.0", [])).toContain(UPGRADE_URL);
+    expect(about("0.5.0", [])).toBeNull();
+    // The newest one was stopped. That is nothing to worry about for who has another that works.
+    expect(about("0.4.0", ["0.5.0"])).toBeNull();
+    expect(about("0.4.0", ["0.5.0"], "0.4.5")).toContain("No fixed version");
+    expect(about("0.5.0", ["0.5.0"])).toContain("No fixed version");
   });
 
   it("answers 503 without a passphrase", async () => {
@@ -422,6 +470,16 @@ describe("the pages", () => {
 });
 
 describe("guessing the passphrase", () => {
+  it("counts nothing that another site sends, except from the install page (S3)", async () => {
+    const headers = { "CF-Connecting-IP": "198.51.100.8", "Sec-Fetch-Site": "cross-site" };
+    for (let count = 0; count < 12; count++) {
+      const refused = await form("/owner", { passphrase: "wrong", action: "key" }, headers);
+      expect(await refused.text()).toContain("Another site sent this");
+    }
+    const saved = await form("/owner", { passphrase: PASSPHRASE, action: "save" }, headers);
+    expect(saved.status).toBe(200);
+  });
+
   it("stops after ten tries, even with the right one", async () => {
     const headers = { "CF-Connecting-IP": "198.51.100.9" };
     for (let count = 0; count < 10; count++) {

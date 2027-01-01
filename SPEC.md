@@ -17,7 +17,8 @@ has to keep that key to art. It reaches only devices that display art, and only 
 - **S1.** Every call that goes out is checked last of all: it must be one of the few kinds that its adapter
   lists, and if it names a device, that device must be one that displays art. All else is stopped, whoever
   asks. A device that does nothing but display art may get any command. One that does more, as a TV does,
-  may get only a list.
+  may get only a list. To a TV, which the relay speaks to directly at home, go only a few questions about
+  its art and the picture itself.
 - **S2.** It sees only devices that display art, whatever else the account holds. If such a device does
   more, as a TV does, the relay still offers only the art.
 - **S3.** Only the owner gets in, or an app or program that the owner let in.
@@ -33,7 +34,8 @@ has to keep that key to art. It reaches only devices that display art, and only 
 
 ## What it does with a picture
 
-- **S8.** It passes on exactly what it was given. It never opens a link and never changes a file.
+- **S8.** It passes on exactly what it was given, and never changes a file. It opens a link only when the
+  frames' maker takes files alone, and then only an https link to a public address on the internet.
 - **S9.** It forgets a picture once the picture's task is finished.
 - **S10.** The same `request_id` never sends twice.
 - **S11.** When an answer is lost, it looks at the frame before it sends again, and it sends at most twice.
@@ -49,11 +51,13 @@ has to keep that key to art. It reaches only devices that display art, and only 
   still hold.
 - **S15.** An update keeps the relay's address, the apps that are signed in, the credentials and the queue.
 - **S16.** An app stays signed in until the owner signs it out, however long it isn't used.
-- **S17.** It never updates itself. Once an hour at most, it looks up which version is the newest. The
-  health check and the owner's page say when it is behind, and AI apps are told only when its version has a
-  known problem. Being behind never makes it unhealthy.
+- **S17.** It never updates itself. Once an hour at most, or every five minutes after a failure, it looks
+  up which version is the newest. At home, it tries again sooner before it calls a maker, and the owner
+  can turn the look-up off. The health check and the owner's page say when it is behind, and AI apps are
+  told only when its version has a known problem. Being behind never makes it unhealthy.
 - **S18.** A version with a serious problem can be stopped. It then makes no more calls to a maker, says why,
   and loses nothing: after an upgrade it carries on. When the look-up fails, the relay just keeps working.
+  Turning the look-up off doesn't undo a stop that the relay already knows about.
 
 ## Reasons to change it
 

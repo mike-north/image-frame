@@ -7,6 +7,7 @@ import {
   type MakerFields,
 } from "./backends/backend.ts";
 import { CallLimit, CallLimitError, LimitedConnection } from "./calls.ts";
+import { download } from "./download.ts";
 import { RelayError } from "./errors.ts";
 import { fenced } from "./fence.ts";
 import type { Host, Sql } from "./host.ts";
@@ -14,11 +15,13 @@ import { createMcp } from "./mcp.ts";
 import { MAX_EXTRA_LENGTH, sha256Hex, takePicture } from "./picture.ts";
 import { FrameQueue, type FrameView, type Task, type TaskInput } from "./queue.ts";
 import { setUpTables } from "./schema.ts";
-import { createKeyPair, type KeyPair, open } from "./seal.ts";
+import { createKeyPair, type KeyPair, open, seal } from "./seal.ts";
 import {
+  advice,
   compare,
   LATEST_URL,
   type Latest,
+  nextStep,
   notice,
   readLatest,
   type VersionInfo,
@@ -31,6 +34,12 @@ const SETUP_LINK_MS = 15 * MINUTE;
 const LIST_AGE_MS = 60 * MINUTE;
 /** How often it is looked up which versions are out, and which were stopped. */
 const LATEST_AGE_MS = 60 * MINUTE;
+/** When to ask again after that failed. */
+const LATEST_RETRY_MS = 5 * MINUTE;
+/** At home, a call to a maker asks again sooner: the network often comes back after the computer. */
+const LATEST_RETRY_AT_HOME_MS = 30_000;
+/** How long a request waits for it, where the relay doesn't run all the time. */
+const LATEST_WAIT_MS = 3000;
 
 export type SendInput = TaskInput & {
   /** One of these two. */
@@ -77,6 +86,16 @@ const newSecret = (): string =>
     .replaceAll("/", "_")
     .replaceAll("=", "");
 
+/** Waits for some work, but not longer than this. */
+async function within(ms: number, work: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const enough = new Promise((resolve) => {
+    timer = setTimeout(resolve, ms);
+  });
+  await Promise.race([work, enough]);
+  clearTimeout(timer);
+}
+
 /**
  * The whole relay, wherever it runs: it holds the credentials, the queue and the limits, so that every
  * way in shares them. Whoever gives it a request has checked who asks.
@@ -89,6 +108,9 @@ export class Relay {
   readonly #fetch: typeof fetch;
   readonly #connections = new Map<string, LimitedConnection>();
   readonly #mcp: ReturnType<typeof createMcp>;
+  #asking: Promise<void> | null = null;
+  /** Whether the last look-up since the start worked. */
+  #heard = false;
   readonly queue: FrameQueue;
 
   constructor(host: Host) {
@@ -129,7 +151,7 @@ export class Relay {
 
   async alarm(): Promise<void> {
     // First, so that a version that was stopped doesn't send anything more.
-    if (this.#latestDueAt() <= this.#clock.now()) await this.#askLatest();
+    await this.#newsBeforeCalls();
     await this.queue.tick();
     this.#schedule();
   }
@@ -149,10 +171,22 @@ export class Relay {
     return [...this.#backends.values()].map(({ title }) => title);
   }
 
-  /** Refuses to do anything for an app while this version is stopped. */
+  /** How to get the newer version that is out. Null if there is none. */
+  upgradeAdvice(): string | null {
+    return advice(this.#latest(), this.#host.upgrade);
+  }
+
+  /** Call it before doing anything for an app. At home, what was last heard may be days old. */
+  async mustBeReady(): Promise<void> {
+    if (this.#host.runsAs) await within(LATEST_WAIT_MS, this.#newsBeforeCalls());
+    this.mustNotBeStopped();
+  }
+
+  /** Refuses to do anything while this version is stopped. */
   mustNotBeStopped(): void {
-    const why = whyStopped(this.#latest());
-    if (why) throw new RelayError("stopped", why, this.#host.upgrade.nextStep);
+    const latest = this.#latest();
+    const why = whyStopped(latest);
+    if (why) throw new RelayError("stopped", why, nextStep(latest, this.#host.upgrade));
   }
 
   /** Call it before answering whoever asked for a change. */
@@ -162,7 +196,7 @@ export class Relay {
 
   /** What was last heard. It never waits: an old answer is renewed for whoever asks next. */
   #latest(): Latest | null {
-    if (this.#latestDueAt() <= this.#clock.now()) this.#host.background(this.#askLatest());
+    if (!this.#asking) this.#host.background(this.#news());
     const answer = this.#latestRow()?.answer;
     return answer ? readLatest(JSON.parse(answer)) : null;
   }
@@ -174,25 +208,48 @@ export class Relay {
   }
 
   #latestDueAt(): number {
+    if (this.#host.lookUpVersions === false) return Number.POSITIVE_INFINITY;
     const row = this.#latestRow();
-    return row ? row.asked_at + LATEST_AGE_MS : 0;
+    // A time still to come means that the clock was wrong, then or now.
+    return row && row.asked_at <= this.#clock.now() ? row.asked_at + LATEST_AGE_MS : 0;
+  }
+
+  /** Looks up what is new if that is due. Everyone who waits shares one look-up. */
+  #news(early = 0): Promise<void> {
+    if (!this.#asking && this.#latestDueAt() - early <= this.#clock.now()) {
+      this.#asking = this.#askLatest().finally(() => {
+        this.#asking = null;
+      });
+    }
+    return this.#asking ?? Promise.resolve();
+  }
+
+  #newsBeforeCalls(): Promise<void> {
+    const soon = this.#host.runsAs && !this.#heard;
+    return this.#news(soon ? LATEST_RETRY_MS - LATEST_RETRY_AT_HOME_MS : 0);
   }
 
   /** When there is no answer, the last one still counts, and without any the relay just works. */
   async #askLatest(): Promise<void> {
-    // Noted before asking, so that nobody can make the relay ask more often.
+    // Noted before asking, as if it had failed, so that nobody can make the relay ask more often.
     this.#sql.exec(
       "INSERT INTO latest (id, asked_at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET asked_at = excluded.asked_at",
-      this.#clock.now(),
+      this.#clock.now() - LATEST_AGE_MS + LATEST_RETRY_MS,
     );
+    this.#heard = false;
     try {
       const response = await fetch(LATEST_URL, {
         redirect: "manual",
         signal: AbortSignal.timeout(10_000),
       });
-      const latest = response.ok ? readLatest(await response.json()) : null;
+      const latest = response.ok ? readLatest(await response.json(), this.#host.runsAs) : null;
       if (!latest) return;
-      this.#sql.exec("UPDATE latest SET answer = ?", JSON.stringify(latest));
+      this.#sql.exec(
+        "UPDATE latest SET answer = ?, asked_at = ?",
+        JSON.stringify(latest),
+        this.#clock.now(),
+      );
+      this.#heard = true;
       this.#schedule();
     } catch (error) {
       console.warn("The latest version could not be looked up.", String(error));
@@ -308,6 +365,7 @@ export class Relay {
     const hash = await sha256Hex(secret);
     const gone = { ok: false, message: "This link has been used or has expired." } as const;
     if (!this.#linkWorks(hash)) return gone;
+    if (this.#host.runsAs) await within(LATEST_WAIT_MS, this.#newsBeforeCalls());
     const stopped = whyStopped(this.#latest());
     if (stopped) return { ok: false, message: stopped };
     const backend = this.#backends.get(backendId);
@@ -339,6 +397,7 @@ export class Relay {
     const connection = this.#connect(backend, sealed);
     let devices: Awaited<ReturnType<Connection["listFrames"]>>;
     try {
+      await connection.pair();
       devices = await connection.listFrames();
     } catch (error) {
       const known = error instanceof BackendError || error instanceof CallLimitError;
@@ -449,6 +508,24 @@ export class Relay {
     return JSON.parse(await open(await this.#openKeyPair(), backend, sealed)) as Credentials;
   }
 
+  /** What a maker gives out only after the setup, such as a TV's token. Kept sealed too. */
+  readonly secrets = {
+    get: async (name: string): Promise<string | null> => {
+      const row = this.#sql
+        .exec<{ sealed: string }>("SELECT sealed FROM secrets WHERE name = ?", name)
+        .toArray()[0];
+      return row ? open(await this.#openKeyPair(), `secret ${name}`, row.sealed) : null;
+    },
+    set: async (name: string, value: string): Promise<void> => {
+      const { publicKey } = await this.#keyPair();
+      this.#sql.exec(
+        "INSERT OR REPLACE INTO secrets (name, sealed) VALUES (?, ?)",
+        name,
+        await seal(publicKey, `secret ${name}`, value),
+      );
+    },
+  };
+
   /** The credentials stay sealed here, and are opened for each call. */
   #connect(backend: Backend, sealed: string): LimitedConnection {
     const connection = backend.connect(
@@ -463,7 +540,23 @@ export class Relay {
       limit: traits.callsPerDay,
       frames: () => this.queue.countFrames(id),
     });
-    return new LimitedConnection(connection, traits, calls);
+    return new LimitedConnection(this.#withLinks(backend, connection), traits, calls);
+  }
+
+  /** For a maker that takes files alone, downloads what is behind a link when it is sent. */
+  #withLinks({ takes, traits }: Backend, connection: Connection): Connection {
+    const { openLink } = this.#host;
+    if (takes.includes("url") || !openLink) return connection;
+    return {
+      ...connection,
+      send: async (deviceId, image, extra) => {
+        const file =
+          image.kind === "url"
+            ? await download(image.value, openLink, { maxBytes: traits.maxFileBytes })
+            : image;
+        await connection.send(deviceId, file, extra);
+      },
+    };
   }
 
   async #readList(backend: string, connection: LimitedConnection): Promise<void> {

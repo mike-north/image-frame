@@ -52,3 +52,15 @@ const section = (title, files) =>
 
 const missing = (name, where) =>
   new Error(`There is no license ${where} for ${name}, so its code can't be released.`);
+
+/** The same for a whole bundle, from esbuild's metafile. */
+export function noticesOf(metafile) {
+  const files = bundledFiles(metafile);
+  const folders = packagesOf(files);
+  if (folders.length === 0)
+    throw new Error("No packages found in the bundle, which can't be right.");
+  const inside = new Set(files.flatMap((file) => packagesInside(readFileSync(file, "utf8"))));
+  // The fonts aren't packages, but their license asks for the same.
+  const fonts = files.includes("src/fonts.ts") ? ["instrument-sans", "young-serif"] : [];
+  return notices(folders, [...inside, ...fonts], join(import.meta.dirname, "licenses"));
+}

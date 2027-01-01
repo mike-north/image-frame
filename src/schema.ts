@@ -9,6 +9,7 @@ const SCHEMA = `
     sealed TEXT NOT NULL,
     listed_at INTEGER NOT NULL
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, sealed TEXT NOT NULL) STRICT;
   CREATE TABLE IF NOT EXISTS frames (
     frame_id TEXT PRIMARY KEY,
     backend TEXT NOT NULL,
@@ -30,6 +31,7 @@ const SCHEMA = `
     seen_at INTEGER,
     listed_extra TEXT,
     status_extra TEXT,
+    silent INTEGER,
     UNIQUE (backend, device_id)
   ) STRICT;
   CREATE TABLE IF NOT EXISTS tasks (
@@ -72,6 +74,7 @@ const SCHEMA = `
 const ADDED = [
   ["frames", "listed_extra TEXT"],
   ["frames", "status_extra TEXT"],
+  ["frames", "silent INTEGER"],
   ["tasks", "extra TEXT"],
   ["tasks", "extra_etag TEXT"],
 ] as const;

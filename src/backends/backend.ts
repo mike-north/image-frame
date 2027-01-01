@@ -1,7 +1,7 @@
 import type { Reach } from "../fence.ts";
 
 /**
- * What the relay needs from a maker's API. The same credentials may also open doors, so an adapter
+ * What the relay needs from a maker's API. ADAPTERS.md says how it must behave. The same credentials may also open doors, so an adapter
  * offers these few actions, and only for devices that display art.
  */
 export interface Backend {
@@ -13,6 +13,8 @@ export interface Backend {
   /** Where to find those, one step per line. */
   readonly help: readonly string[];
   readonly traits: FrameTraits;
+  /** What the maker takes: links that it opens itself, files, or both. */
+  readonly takes: readonly Image["kind"][];
   /** The fields of the maker's request that hold the picture, so nothing extra may use them. */
   readonly pictureFields: readonly string[];
   /**
@@ -39,6 +41,11 @@ export type Credentials = Readonly<Record<string, string>>;
 export type OpenCredentials = () => Promise<Credentials>;
 
 export interface Connection {
+  /**
+   * Only for frames that ask their owner whether to let the relay in. Called before `listFrames` while the
+   * owner fills in the setup page, and at no other time. Rejects with a BackendError.
+   */
+  pair?(): Promise<void>;
   /** Only picture frames, whatever else the account holds. Rejects with a BackendError. */
   listFrames(): Promise<Device[]>;
   /** Rejects with a BackendError. */
@@ -55,7 +62,10 @@ export interface Connection {
 /** Fields as the maker names them. The relay doesn't need to know them. */
 export type MakerFields = Readonly<Record<string, unknown>>;
 
-/** A picture as its sender gave it: a link for the maker to open, or a file as base64. */
+/**
+ * A picture as its sender gave it: a link for the maker to open, or a file as base64, which may start with
+ * "data:image/jpeg;base64," or the same for PNG.
+ */
 export interface Image {
   kind: "url" | "base64";
   value: string;
@@ -72,11 +82,15 @@ export interface Device {
 }
 
 export interface DeviceStatus {
+  /** Whether a picture that is sent now would be taken. */
   online: boolean;
   /** 0 to 100. */
   battery: number | null;
   firmware: string | null;
-  /** Changes when, and only when, the picture that the maker reports changes. */
+  /**
+   * Changes when, and only when, the picture that the maker reports changes. Null if the maker doesn't
+   * say. It stays inside the relay.
+   */
   image_key: string | null;
   /** The maker's own link to that picture. */
   image_url: string | null;
@@ -110,32 +124,85 @@ export type BackendFailure =
   /** The answer was lost, so it may or may not have been done. */
   | "unknown";
 
+/** What went wrong, for programs, and the failure that it always goes with. The same for every maker. */
+export const BACKEND_REASONS = {
+  /** The frame can't take a picture now. */
+  offline: "retry",
+  rate_limited: "retry",
+  /** The picture's link can't be opened right now. */
+  link_unreachable: "retry",
+  /** No answer came, or none that says whether it was done. */
+  no_answer: "unknown",
+  /** The picture can't be opened or read. */
+  bad_picture: "permanent",
+  file_too_large: "permanent",
+  /** The frame has no room for more pictures. */
+  frame_full: "permanent",
+  not_authorized: "permanent",
+  /** The maker doesn't know this frame. */
+  frame_unknown: "permanent",
+  /** The maker said no for any other reason. */
+  refused: "permanent",
+} as const satisfies Record<string, BackendFailure>;
+export type BackendReason = keyof typeof BACKEND_REASONS;
+
 /** Its message is shown to people, so it never holds credentials or device ids. */
 export class BackendError extends Error {
   override readonly name = "BackendError";
   readonly failure: BackendFailure;
-  constructor(failure: BackendFailure, message: string, options?: ErrorOptions) {
-    super(message, options);
+  /** Null if the adapter didn't say. */
+  readonly reason: BackendReason | null;
+  constructor(
+    failure: BackendFailure,
+    message: string,
+    options: ErrorOptions & { reason?: BackendReason } = {},
+  ) {
+    const { reason, ...rest } = options;
+    super(message, rest);
     this.failure = failure;
+    this.reason = reason ?? null;
   }
+}
+
+/** Undoes the encoding of a link, and leaves everything else as it is. */
+export const decoded = (text: string): string =>
+  text.replace(/%([0-9a-f]{2})/gi, (_, code: string) =>
+    String.fromCharCode(Number.parseInt(code, 16)),
+  );
+
+/** Whether a text holds a secret, however that is written, also encoded as in a link. */
+function holds(text: string, secret: string): boolean {
+  const plain = (from: string) => from.replace(/[^a-z0-9]/gi, "").toLowerCase();
+  const wanted = plain(secret);
+  return wanted !== "" && [text, decoded(text)].some((each) => plain(each).includes(wanted));
+}
+
+/**
+ * A maker's own words, for a message to people. Left out altogether if they hold one of the secrets, a
+ * credential or a device id, however it is written. It can't know the ids of other devices.
+ */
+export function withoutSecrets(text: string, secrets: readonly string[]): string {
+  return secrets.some((secret) => holds(text, secret)) ? "" : text;
 }
 
 /**
  * What the maker says beyond the fields the adapter reads. Device ids are taken out at any depth: a
- * field named like one, and any text that holds the id of this device, however it is written.
+ * field named like one, and any text that holds the id of this device, however it is written, or in
+ * which the adapter recognises one.
  */
 export function extraFields(
   answer: MakerFields,
   read: readonly string[],
   deviceId: string,
+  holdsAnId: (text: string) => boolean = () => false,
 ): MakerFields {
-  const plain = (text: string) => text.replace(/[^a-z0-9]/gi, "").toLowerCase();
-  const id = plain(deviceId);
+  const isPrivate = (text: string) => holds(text, deviceId) || holdsAnId(text);
   const rest = Object.entries(answer).filter(([name]) => !read.includes(name));
-  return JSON.parse(JSON.stringify(Object.fromEntries(rest)), (name, value) => {
-    const isId = /device_?ids?$/i.test(name) || (id !== "" && plain(`${name}`).includes(id));
-    return isId || (typeof value === "string" && id !== "" && plain(value).includes(id))
+  return JSON.parse(JSON.stringify(Object.fromEntries(rest)), (name, value) =>
+    /device_?ids?$/i.test(name) ||
+    isPrivate(name) ||
+    (typeof value === "string" && isPrivate(value))
       ? undefined
-      : value;
-  });
+      : value,
+  );
 }

@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, mkdirSync, openSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, openSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { Sql, SqlRow, SqlRows } from "../host.ts";
@@ -24,6 +24,9 @@ export interface Database {
  */
 export function openDatabase(folder: string): Database {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
+  if (process.platform !== "win32" && (statSync(folder).mode & 0o022) !== 0) {
+    console.warn("Others on this computer can change the folder with the relay's data.");
+  }
   const path = join(folder, "relay.db");
   // Made here, because SQLite would let others read it. Its journal gets the same permissions.
   try {
@@ -35,7 +38,9 @@ export function openDatabase(folder: string): Database {
   const database = new DatabaseSync(path);
   try {
     // In this mode, SQLite keeps the lock that the first write takes.
-    database.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;");
+    database.exec(
+      "PRAGMA secure_delete = ON; PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;",
+    );
   } catch (error) {
     database.close();
     if ((error as { errcode?: number }).errcode !== SQLITE_BUSY) throw error;
