@@ -22,11 +22,14 @@ secret `fake-secret`. The made-up frames start again whenever the relay restarts
 
 One code base runs on Cloudflare and in Node. Everything in `src/` is shared, except these:
 
-- `src/index.ts` and `src/cloudflare.ts` are for Cloudflare: the Worker in front, which checks who asks
-  and serves the pages, and one Durable Object that runs the relay. The object does the real work, because
-  a Worker on Cloudflare's free plan gets only 10 ms of processor time a request.
+- `src/index.ts` and `src/cloudflare.ts` are for Cloudflare: the Worker in front, and one Durable Object
+  that runs the relay. The object does the real work, because a Worker on Cloudflare's free plan gets only
+  10 ms of processor time a request.
 - `src/node/` is for Node: a SQLite file that one process at a time can use, and a timer.
   `openRelay` in `src/node/open.ts` puts them together.
+- `src/node/docker.ts` is what the container runs, on `src/node/serve.ts`: Node's own web server, and a
+  table in the same database in place of Cloudflare's KV. `pnpm test:docker` builds the image and tries it
+  from outside. It needs Docker, so `pnpm check` leaves it out, and CI runs it.
 
 What they share:
 
@@ -40,6 +43,7 @@ What they share:
   connection gets a function that opens them for one call, never the credentials themselves. After a
   change to the script, try the setup page in a real browser, because the tests don't run it.
 - `src/calls.ts` counts every call to a maker. Nothing else may hold a connection.
+- `src/front.ts` is all that the relay answers over the web: pages, sign-in, MCP and REST.
 - `src/setup.ts` is the page behind a setup link.
 - `src/mcp.ts` and `src/api.ts` are two ways to the same actions.
 - `src/look.ts` is the look of every page, the install page's too. Pages load nothing, so the picture is
@@ -127,6 +131,13 @@ There is no npm token. npm trusts that one workflow in this repo, and only from 
 this up once with `scripts/set-up-npm-publishing.sh`. npm forgets a new setup that hasn't published within
 two days. Then revoke it with `npm trust revoke`, and run the script again.
 
+### The Docker image
+
+The workflow "Publish the Docker image" builds the newest release for amd64 and arm64, and puts it on
+GitHub's registry. Only the maintainer starts it, and the first time with "Nothing was ever
+published" ticked. A published version is never replaced. Before a release, put its number in the README's
+`compose.yaml`.
+
 ## Adding a maker
 
 [ADAPTERS.md](ADAPTERS.md) says what an adapter must do. Write one that is a `Backend`
@@ -139,6 +150,10 @@ a device that does more than display art, let `refusal` and `reach` pass only a 
 [SPEC.md](SPEC.md) lists what the relay does and never does. Put a line's number in the name of the test
 that proves it. The tools are frozen in `test/tools.json`: apps keep a copy of them until a person
 refreshes it by hand, so don't change that file to make a test pass.
+
+[openapi.json](openapi.json) describes the REST API. `test/api.cases.ts` checks every answer against it, and
+fails when the description promises an answer or an error code that no test has seen. So a change to the API
+comes with a change to both.
 
 ## Conventions
 

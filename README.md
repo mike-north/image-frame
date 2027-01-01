@@ -47,6 +47,76 @@ pnpm exec wrangler secret put OWNER_PASSPHRASE
 
 </details>
 
+## Run it with Docker
+
+From version 0.4.0 on, the relay also runs on a computer of your own that is always on, with nothing on Cloudflare. It has the
+same tools, REST API and limits.
+
+1. Make a passphrase, in a file called `passphrase.txt`. Keep a copy in your password manager.
+
+   ```sh
+   LC_ALL=C tr -dc 'a-km-np-z2-9' </dev/urandom | head -c 20 | sed 's/..../&-/g;s/-$//' > passphrase.txt
+   ```
+
+2. Save this next to it as `compose.yaml`, and run `docker compose up --detach`. The first time, Docker
+   builds the relay, which takes a few minutes.
+
+   ```yaml
+   services:
+     relay:
+       build: https://github.com/mike-north/image-frame.git#v0.4.0
+       restart: unless-stopped
+       ports: ["127.0.0.1:8787:8787"]
+       volumes: ["relay:/data"]
+       secrets: [passphrase]
+       environment:
+         OWNER_PASSPHRASE_FILE: /run/secrets/passphrase
+         # For a tunnel or proxy, both of these:
+         # PUBLIC_URL: https://relay.example
+         # BEHIND_PROXY: "true"
+       read_only: true
+       cap_drop: [ALL]
+       security_opt: ["no-new-privileges:true"]
+   volumes:
+     relay:
+   secrets:
+     passphrase:
+       file: ./passphrase.txt
+   ```
+
+3. Open http://localhost:8787/owner on that computer, and choose "Connect my frames".
+
+**AI apps on the web, such as Claude, need an https address that the internet can reach.** Put a tunnel or
+a proxy with a certificate in front of the relay. Set `PUBLIC_URL` to its address, and `BEHIND_PROXY` to
+`true`. The proxy must pass on the `Host` header unchanged. If it sets
+`X-Forwarded-Proto`, that must be `https`, also when there is a second proxy behind the first. Programs on the same
+computer can use `http://localhost:8787`. To let others at home use REST, publish the port as
+`"8787:8787"`. A key then crosses your network unencrypted. The owner page and sign-in only work over https
+or on the computer itself.
+
+| Setting | What it does |
+| --- | --- |
+| `OWNER_PASSPHRASE_FILE` | A file with the passphrase. `OWNER_PASSPHRASE` takes the passphrase itself |
+| `PUBLIC_URL` | The https address that people and apps use. Set it before you sign in apps, because they are signed in to that address |
+| `BEHIND_PROXY` | `true` if everything reaches the relay through your proxy or tunnel. Wrong passphrases are then counted for each visitor, by the last address in `X-Forwarded-For`. Without it, strangers who try wrong ones lock you out too. Leave it off when there is no proxy, because callers could then fake their address |
+| `DEMO_FRAMES` | `true` uses made-up frames. The token is `fake-token` and the secret `fake-secret` |
+
+**Everything the relay keeps is in `/data`**: the frames, signed-in apps, keys and waiting pictures. Stopping
+it at any moment is safe. A waiting picture is sent when it runs again. Only one relay can use a folder at a
+time.
+
+**Whoever can read `/data` can get your frames' credentials**, because the key that opens them is stored
+there too. Treat a backup of it like a password.
+
+### Upgrade with Docker
+
+The health check and the owner page say when a newer version is out. Change the number in `compose.yaml` to
+it, then run `docker compose up --detach --build`. Your frames, apps and waiting pictures stay.
+
+To know this, the relay reads the same small file as on Cloudflare, once an hour at most (see
+[Upgrading](#upgrading)). That shows the install page your home's internet address, and nothing about you,
+your frames or your version.
+
 ## What an app can do
 
 | Tool | What it does |
@@ -94,7 +164,8 @@ means is up to you.
 ## REST
 
 Make a key at `https://<your relay>/owner`, and send it as `Authorization: Bearer <key>`. All
-addresses start with `/api/v1`.
+addresses start with `/api/v1`. [openapi.json](openapi.json) describes every request and answer, for people and for
+tools that write clients.
 
 `https://<your relay>/health` needs no key. It answers 200 when the relay is ready, and 503 when it isn't.
 
@@ -146,8 +217,8 @@ upgrade it carries on. If the file can't be reached, your relay keeps working.
 
 ## Keeping it safe
 
-- Anyone with your passphrase can use your frames. Ten wrong tries in 15 minutes lock out the address
-  they came from.
+- Anyone with your passphrase can use your frames. Ten tries in 15 minutes lock out the address they
+  came from. For a passphrase you made up yourself, there are limits for the whole day too.
 - If something leaks, "Sign everything out" on the owner page cancels every app's access and every
   API key. Then change `OWNER_PASSPHRASE` too.
 - Your browser seals your maker's credentials before it sends them, with a public key that only your

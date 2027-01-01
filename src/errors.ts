@@ -11,7 +11,7 @@ export type RelayErrorCode =
   | "stopped"
   | "internal";
 
-const HTTP_STATUS: Record<RelayErrorCode, number> = {
+export const HTTP_STATUS: Record<RelayErrorCode, number> = {
   invalid_input: 400,
   not_set_up: 409,
   frame_not_found: 404,
