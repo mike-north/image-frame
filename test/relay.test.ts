@@ -296,6 +296,32 @@ describe("an AI app", () => {
     });
   });
 
+  it("S5: gets the maker's own link only when it asks for the current picture", async () => {
+    const logs = (["log", "info", "warn", "error"] as const).map((name) => vi.spyOn(console, name));
+    await connect();
+    const client = await mcpClient();
+    const use = async (name: string, input = {}) =>
+      JSON.stringify(await client.callTool({ name, arguments: input }));
+    fake.changeElsewhere("SECRET-DEVICE", "https://images.example/SECRET-DEVICE/new.jpg?sig=1");
+    const answers = [await use("get_current_picture", { frame_id: "hall" })];
+    expect(answers[0]).toContain("https://images.example/SECRET-DEVICE/new.jpg?sig=");
+    await rest();
+    fake.nextUploads.push("network_error");
+    answers.push(await use("send_picture", { frame_id: "hall", image_url: LINK }));
+    await alarm();
+    answers.push(await use("list_frames"), await use("describe_frame", { frame_id: "hall" }));
+    const key = await apiKey();
+    const api = await SELF.fetch(`${ORIGIN}/api/v1/frames`, {
+      headers: { Authorization: `Bearer ${key}` },
+    });
+    answers.push(await api.text());
+    const logged = logs.flatMap(({ mock }) => mock.calls.map(String));
+    expect(logged).not.toEqual([]);
+    for (const text of [...answers.slice(1), ...logged]) {
+      expect(text).not.toMatch(/SECRET-DEVICE|images\.example/);
+    }
+  });
+
   it("is told to make a setup link while no frames are connected", async () => {
     const client = await mcpClient();
     const list = await client.callTool({ name: "list_frames", arguments: {} });
@@ -510,6 +536,21 @@ describe("the setup link", () => {
     expect((await form(path, right)).status).toBe(200);
     expect((await form(path, right)).status).toBe(410);
     expect((await SELF.fetch(`${ORIGIN}${path}`)).status).toBe(410);
+  });
+
+  it("says a mistake first, and moves the focus to it", async () => {
+    const owner = await (await form("/owner", { passphrase: "wrong", action: "setup" })).text();
+    expect(owner).toContain('required aria-describedby="problem"');
+    const path = await setupPath();
+    const setup = await (await form(path, await credentials(path, "wrong-secret"))).text();
+    for (const html of [owner, setup]) {
+      expect(html).toContain("<title>Problem: ");
+      expect(html).toMatch(/<p class="problem"[^>]* id="problem" tabindex="-1" autofocus>/);
+    }
+    for (const fine of ["/owner", await setupPath()]) {
+      const html = await (await SELF.fetch(`${ORIGIN}${fine}`)).text();
+      expect(html).not.toMatch(/<title>Problem|id="problem"|aria-describedby="problem"/);
+    }
   });
 
   it("S4: keeps the credentials sealed, and refuses them in any other form", async () => {

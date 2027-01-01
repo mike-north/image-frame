@@ -12,12 +12,12 @@ export const STYLE = `
     --band: #dfa994; --go: #55284f; --alert: #9a3f1e; --serif: "Young Serif", Georgia, serif;
     font: 17px/1.55 "Instrument Sans", system-ui, sans-serif; }
   * { box-sizing: border-box; min-width: 0; }
-  body { margin: 0; background: var(--paper); color: var(--ink); }
+  body { margin: 0; background: var(--paper); color: var(--ink); overflow-wrap: break-word; }
   strong { font-weight: 600; }
   header { padding: 1rem 1.5rem; background: var(--band); font: 1.25rem/1.4 var(--serif); }
   header p { max-width: 36rem; margin: 0 auto; }
   main { max-width: 39rem; margin: auto; padding: clamp(2rem, 8vh, 5rem) 1.5rem 4rem; }
-  h1, h2 { font-family: var(--serif); font-weight: 400; text-wrap: balance; overflow-wrap: break-word; }
+  h1, h2 { font-family: var(--serif); font-weight: 400; text-wrap: balance; }
   h1 { margin: 0 0 1rem; font-size: clamp(2rem, 1.5rem + 2vw, 3rem); line-height: 1.08; letter-spacing: -.01em; }
   h2 { margin: 2.25rem 0 .5rem; font-size: 1.5rem; line-height: 1.2; }
   p, form { margin: 0 0 1rem; }
@@ -31,11 +31,11 @@ export const STYLE = `
   input { display: block; width: 100%; min-height: 3rem; margin-top: .4rem; padding: .6rem .8rem; border: 1px solid var(--soft);
     border-radius: 8px; background: var(--paper); color: inherit; font: inherit; font-weight: 400; }
   input:read-only { background: var(--tint); }
-  button, .button { display: inline-block; min-height: 3rem; margin: .25rem .5rem .5rem 0; padding: .7rem 1.5rem;
+  button, .button { display: inline-block; max-width: 100%; min-height: 3rem; margin: .25rem .5rem .5rem 0; padding: .7rem 1.5rem;
     border: 1px solid var(--go); border-radius: 8px; background: var(--go); color: #fff; font: inherit;
     font-weight: 600; line-height: 1.5; text-decoration: none; cursor: pointer; }
   button:hover, .button:hover { background: var(--ink); }
-  button:disabled { opacity: .5; cursor: default; }
+  button:disabled, button[aria-disabled="true"] { opacity: .5; cursor: default; }
   button.quiet { border-color: var(--soft); background: none; color: inherit; }
   button.quiet:hover { background: var(--tint); }
   :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
@@ -43,6 +43,8 @@ export const STYLE = `
   .copy { padding: .9rem 1rem; border-radius: 8px; background: var(--tint); }
   .small { color: var(--soft); font-size: .92rem; }
   .problem { padding: .8rem 1rem; border: 1px solid var(--alert); border-radius: 8px; background: var(--tint); }
+  .problem:focus { outline: none; }
+  .links a { display: inline-block; margin-right: 1.5rem; padding: .7rem 0; }
   [role="alert"]:empty, [hidden] { display: none; }
   .progress { display: flex; gap: .8rem; }
   .progress::before { content: ""; flex: none; width: 1.1rem; height: 1.1rem; margin-top: .25rem; border: 3px solid var(--line);

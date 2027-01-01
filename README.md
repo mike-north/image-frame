@@ -130,7 +130,7 @@ stopped until you upgrade.
 | `send_picture` | Queues a picture and returns a task at once |
 | `wait_for_task` | Answers when a task is finished, or after up to 50 seconds |
 | `cancel_task` | Cancels a picture that hasn't been sent |
-| `get_current_picture` | A temporary link to what the maker believes is showing |
+| `get_current_picture` | A temporary link to what the maker believes is showing. It is the maker's own, and may contain its id for the frame |
 | `describe_frame` | Notes a frame's room and picture size, which SwitchBot doesn't report |
 | `create_setup_link` | A link for connecting the frames, or replacing the credentials |
 
@@ -165,6 +165,15 @@ means is up to you.
   SwitchBot doesn't say which version is the newest. With a single frame it is `null`.
 - **SwitchBot limits:** at most 750 KB for a picture sent as base64, 6 minutes of rest between
   pictures, and 1,000 of SwitchBot's 10,000 calls a day.
+
+## Frames of several makers
+
+One relay can hold frames of more than one maker. Make a setup link for each maker, and fill in its form.
+They are all in one list. Each maker keeps its own limits. One that doesn't answer can delay
+the others' pictures by a few minutes, but doesn't stop them.
+In REST, a frame's `maker` is the same as `backend` in `limits`. Elsewhere, its `model` tells them apart.
+
+Filling in a maker's form again replaces what the relay has for that maker, and leaves the others alone.
 
 ## Samsung The Frame
 
@@ -210,7 +219,8 @@ tools that write clients.
 | `DELETE /tasks/{id}` | Cancels a task |
 | `POST /setup-links` | A setup link |
 
-A picture is JSON with `image_url` or `image_base64`, and if you like a `reference` and a `request_id`:
+A picture is JSON with `image_url` or `image_base64`, and if you like a `reference`, a `request_id`, and a
+`send_before`, such as `2027-01-01T18:00:00Z`, from when it isn't sent any more:
 
 ```sh
 curl "https://<your relay>/api/v1/frames/hall/pictures" -H "Authorization: Bearer $RELAY_KEY" \

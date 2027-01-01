@@ -2,11 +2,11 @@ import { z } from "zod";
 import { CallLimitError } from "./calls.ts";
 import { asRelayError, RelayError } from "./errors.ts";
 import type { Relay } from "./relay.ts";
-import { command, frameDetails, picture, sending } from "./shapes.ts";
+import { command, frameDetails, picture, restSending } from "./shapes.ts";
 
 export const MAX_WAIT_SECONDS = 50;
 
-const sendJson = z.object({ ...picture, ...sending });
+const sendJson = z.object({ ...picture, ...restSending });
 
 /** The REST API, for programs. The caller has already been checked. */
 export async function handleApi(relay: Relay, request: Request): Promise<Response> {
@@ -46,7 +46,12 @@ async function route(relay: Relay, request: Request): Promise<Response> {
     return Response.json(await relay.queue.currentPicture(id));
   }
   if (is("POST", "frames", 3) && action === "pictures") {
-    const task = await relay.send({ frame_id: id, ...parse(sendJson, await json(request)) });
+    const { send_before, ...input } = parse(sendJson, await json(request));
+    const task = await relay.send({
+      frame_id: id,
+      ...input,
+      ...(send_before && { send_before: Date.parse(send_before) }),
+    });
     return Response.json(task, {
       status: 202,
       headers: { Location: `/api/v1/tasks/${task.task_id}` },
