@@ -39,8 +39,11 @@ export interface Arrival {
 export type Answer = (request: Request, arrival: Arrival) => Promise<Response>;
 
 /** Serves standard requests and responses with Node's own server. */
-export function createHttpServer(address: Address, answer: Answer): Server {
-  const held = { bytes: 0 };
+export function createHttpServer(
+  address: Address,
+  answer: Answer,
+  held: Held = { bytes: 0 },
+): Server {
   const server = createServer((incoming, outgoing) => {
     respond(address, answer, held, incoming, outgoing).catch((error: unknown) => {
       // Never with the address, because a setup link's secret is in it.
@@ -54,7 +57,8 @@ export function createHttpServer(address: Address, answer: Answer): Server {
   return server;
 }
 
-interface Held {
+/** What large requests that are still arriving hold in memory. */
+export interface Held {
   bytes: number;
 }
 
