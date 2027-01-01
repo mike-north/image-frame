@@ -86,7 +86,10 @@ async function finish(
   const [state, verifier, passphrase] = readCookie(request).split(".");
   const code = query.get("code");
   if (!state || !verifier || query.get("state") !== state) {
-    return problemPage("This sign-in has expired or was already used.", 400);
+    return problemPage(
+      "This sign-in has expired or was already used. If your install had finished before, your relay is fine.",
+      400,
+    );
   }
   if (!code) return problemPage("Cloudflare wasn't given permission, so nothing was changed.", 400);
   // The page is sent in pieces, so that the visitor sees what happens instead of a blank wait.
@@ -160,7 +163,8 @@ function failed(error: unknown): string {
 }
 
 async function onlyAccount(call: Call): Promise<string> {
-  const accounts = await call<{ id: string }[]>("GET", "/accounts?per_page=2");
+  // Two would do, but Cloudflare documents 5 as the smallest page.
+  const accounts = await call<{ id: string }[]>("GET", "/accounts?per_page=5");
   const [account] = accounts;
   if (!account) {
     throw new CloudflareError(
