@@ -39,7 +39,7 @@ export const STYLE = `
   .copy { padding: .9rem 1rem; border-radius: 6px; background: var(--field); }
   .small { color: var(--soft); font-size: .92rem; }
   .problem { padding: .8rem 1rem; border: 1px solid var(--go); border-radius: 6px; }
-  .done { padding: .8rem 1rem; border-radius: 6px; background: var(--field); }
+  .done { padding: .8rem 1rem; border: 1px solid transparent; border-radius: 6px; background: var(--field); }
   .problem:focus, .done:focus { outline: none; }
   .links a { display: inline-block; margin-right: 1.5rem; padding: .7rem 0; }
   [role="alert"]:empty, [hidden] { display: none; }

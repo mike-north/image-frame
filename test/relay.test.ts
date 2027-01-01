@@ -524,6 +524,7 @@ describe("API keys", () => {
     ]) {
       const { status, html } = await owner({ action: "key", ...values } as Record<string, string>);
       expect(status).toBe(400);
+      expect(html).toContain('class="problem" role="alert" id="problem"');
       expect(html).not.toContain("ifr_");
     }
   });
