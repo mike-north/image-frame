@@ -63,6 +63,9 @@ const problem = (message?: string) =>
   message
     ? `<p class="problem" role="alert" id="problem" tabindex="-1" autofocus>${escapeHtml(message)}</p>`
     : "";
+/** What went well, on a page that opens again afterwards. It gets the focus for the same reason. */
+const done = (message?: string) =>
+  message ? `<p class="done" role="status" tabindex="-1" autofocus>${escapeHtml(message)}</p>` : "";
 const problemTitle = (title: string, message?: string) => ({
   tabTitle: message ? `Problem: ${title}` : title,
 });
@@ -190,7 +193,7 @@ export const keysPage = (
 ) =>
   page(
     "API keys",
-    `${problem(message)}
+    `${wrong ? problem(message) : done(message)}
 <p>An API key lets one of your own programs use the relay. Make one for each, so that you can withdraw it without the others.</p>
 <h2 id="make">Make a key</h2>
 <form method="post" aria-labelledby="make">
@@ -226,7 +229,7 @@ ${
   <button name="action" value="withdraw" class="quiet">Withdraw the key</button>
 </form>`
 }
-<p><a href="/owner">Back to your relay</a></p>`,
+<p class="links"><a href="/owner">Back to your relay</a></p>`,
     { status: wrong ? 400 : 200, ...problemTitle("API keys", wrong && message) },
   );
 
@@ -235,7 +238,7 @@ export const keyPage = (name: string, key: string) =>
     `Your API key for ${name}`,
     `<p class="copy"><code>${escapeHtml(key)}</code></p>
 <p>Copy it now. It isn't shown again.</p>
-<p><a href="/owner">Back to your relay</a></p>`,
+<p class="links"><a href="/owner">Back to your relay</a></p>`,
   );
 
 export const setupPage = (

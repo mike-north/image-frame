@@ -247,8 +247,8 @@ means is up to you.
 ## Frames of several makers
 
 One relay can hold frames of more than one maker. Make a setup link for each maker, and fill in its form.
-They are all in one list. Each maker keeps its own limits. One that doesn't answer can delay
-the others' pictures by a few minutes, but doesn't stop them.
+They are all in one list. Each maker keeps its own limits. One that doesn't answer doesn't
+hold up the others.
 In REST, a frame's `maker` is the same as `backend` in `limits`. Elsewhere, its `model` tells them apart.
 
 Filling in a maker's form again replaces what the relay has for that maker, and leaves the others alone.
@@ -385,6 +385,9 @@ automation hall_frame:
 
 If you already have a `rest:` block, add the part from `- resource` on to that one. Where `online` is `null`,
 only the battery can lead to a reminder.
+
+A program of your own can also use three fields that REST adds to a frame: `offline_since`,
+`checks_failing_since` (the relay can't get its state from the maker) and `offline_is_normal` (true for a TV).
 
 Don't ask much more often than every 6 hours. Each time may cost a call to the maker for each frame, and a
 program that asks every 30 seconds can use up the day's calls for checking frames.

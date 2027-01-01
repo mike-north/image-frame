@@ -31,6 +31,8 @@ import {
 const MINUTE = 60_000;
 /** How long an answer waits for the makers' lists. */
 const LIST_WAIT_MS = 5_000;
+/** How long an alarm waits for the frames that are due, before it lets the next one come. */
+const ROUND_WAIT_MS = 5_000;
 const SETUP_LINK_MS = 15 * MINUTE;
 /** The list of frames is asked for again when it is older than this and someone asks. */
 const LIST_AGE_MS = 60 * MINUTE;
@@ -179,7 +181,10 @@ export class Relay {
   async alarm(): Promise<void> {
     // First, so that a version that was stopped doesn't send anything more.
     await this.#newsBeforeCalls();
-    await this.queue.tick();
+    const round = this.queue.tick();
+    this.#host.background(round);
+    // A frame that hangs is left behind, so that the next alarm can come for the others.
+    await within(ROUND_WAIT_MS, round);
     this.#schedule();
   }
 
