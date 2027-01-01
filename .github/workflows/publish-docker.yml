@@ -1,0 +1,48 @@
+# Publishes the released version as a container image. It only runs when the maintainer starts it.
+name: Publish the Docker image
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: publish-docker
+jobs:
+  publish:
+    if: github.repository == 'mike-north/image-frame' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: ghcr.io/mike-north/image-frame
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # The newest code may hold more than what was released, so this takes the release itself.
+      - id: release
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq '.[0].tag_name')
+          echo "$tag" | grep -Eqx 'v0\.[0-9]+\.[0-9]+'
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.tag }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:docker
+      - run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - uses: docker/setup-buildx-action@v3
+      - env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if docker manifest inspect "$IMAGE:$VERSION" > /dev/null 2>&1; then
+            echo "$IMAGE:$VERSION is already published, and a version never changes."
+            exit 1
+          fi
+          docker buildx build . --push --platform linux/amd64,linux/arm64 \
+            --tag "$IMAGE:$VERSION" --tag "$IMAGE:latest" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION"

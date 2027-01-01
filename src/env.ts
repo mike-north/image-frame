@@ -1,4 +1,3 @@
-import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { RelayObject } from "./cloudflare.ts";
 
 export interface Env {
@@ -9,6 +8,3 @@ export interface Env {
   /** "true" uses made-up frames instead of real ones, to try the relay on your own computer. */
   DEMO_FRAMES?: string;
 }
-
-/** What requests outside the OAuth library's own pages get. */
-export type EnvWithOAuth = Env & { OAUTH_PROVIDER: OAuthHelpers };

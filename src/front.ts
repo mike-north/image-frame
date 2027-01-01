@@ -1,0 +1,314 @@
+import {
+  AuthorizationError,
+  type AuthRequest,
+  CimdFetchError,
+  type OAuthHelpers,
+  OAuthProvider,
+} from "@cloudflare/workers-oauth-provider";
+import { consentPage, homePage, keyPage, messagePage, ownerPage, savePage } from "./pages.ts";
+import { sha256Hex } from "./picture.ts";
+import type { Relay } from "./relay.ts";
+import { sealScript, setUp } from "./setup.ts";
+
+const MINUTE = 60_000;
+/** The library takes an explicit `undefined` as "never", which its types don't say. */
+const NEVER_EXPIRE = { refreshTokenTTL: undefined, clientRegistrationTTL: undefined } as object;
+/** Everyone who signs in is the same person: the owner of this copy. */
+const OWNER = "owner";
+const SCOPE = "frames";
+const LOOPBACK = /^(localhost|127(\.\d+){3}|\[::1\])$/;
+
+/** What the front asks of the relay. On Cloudflare each of these is a call to another object. */
+type Asked =
+  | "allow"
+  | "createApiKey"
+  | "createSetupLink"
+  | "deleteApiKeys"
+  | "handleApi"
+  | "handleMcp"
+  | "isHealthy"
+  | "makers"
+  | "setUp"
+  | "setupForms"
+  | "version";
+export type RelayCalls = {
+  [Name in Asked]: (
+    ...given: Parameters<Relay[Name]>
+  ) => ReturnType<Relay[Name]> | Promise<Awaited<ReturnType<Relay[Name]>>>;
+};
+
+/** The part of Cloudflare's KV that the OAuth library uses. */
+export interface Store {
+  get(key: string, options?: { type: "json" }): Promise<unknown>;
+  put(key: string, value: string, options?: StoreOptions): Promise<void>;
+  delete(key: string): Promise<void>;
+  list(options: { prefix?: string; limit?: number; cursor?: string }): Promise<unknown>;
+}
+export interface StoreOptions {
+  /** In seconds from now. */
+  expirationTtl?: number;
+  /** In seconds since 1970. */
+  expiration?: number;
+  metadata?: unknown;
+}
+
+/** What differs between the places where the relay runs. */
+export interface Front {
+  relay: RelayCalls;
+  /** Remembers the apps that are signed in. */
+  OAUTH_KV: Store;
+  OWNER_PASSPHRASE?: string | undefined;
+  /** Where the owner sets the passphrase, as the end of a sentence. */
+  passphraseIsIn: string;
+  /** Who is asking. The limit on wrong passphrases counts by it, so a caller must not choose it. */
+  caller(request: Request): string;
+  /** The relay for use after this request, because what comes with a request may end with it. */
+  lastingRelay(): Pick<RelayCalls, "allow">;
+  /**
+   * Whether `fetch` can't reach private addresses here. Only then may an app name itself by a link,
+   * because the relay opens that link for anyone who asks.
+   */
+  fetchIsPublicOnly: boolean;
+  /** What answers at each address of this relay. Empty at first, and kept between requests. */
+  providers: Providers;
+}
+export type Providers = Map<string, OAuthProvider<Front>>;
+type FrontWithOAuth = Front & { OAUTH_PROVIDER: OAuthHelpers };
+
+export const MIN_PASSPHRASE = 16;
+export const isReady = ({ OWNER_PASSPHRASE = "" }: Pick<Front, "OWNER_PASSPHRASE">) =>
+  OWNER_PASSPHRASE.length >= MIN_PASSPHRASE;
+
+/** Where the address isn't fixed, a caller can make up new ones, so only so many are kept. */
+const MAX_PROVIDERS = 20;
+
+/** The relay learns its own address from the request, because it differs for every copy. */
+function providerFor(origin: string, front: Front): OAuthProvider<Front> {
+  const { providers } = front;
+  const known = providers.get(origin);
+  if (known) return known;
+  const provider = new OAuthProvider<Front>({
+    apiRoute: "/mcp",
+    apiHandler: { fetch: async (request: Request, { relay }: Front) => relay.handleMcp(request) },
+    defaultHandler: {
+      fetch: (request: Request, given: Front) => handlePages(request, given as FrontWithOAuth),
+    },
+    authorizeEndpoint: "/authorize",
+    tokenEndpoint: "/oauth/token",
+    clientRegistrationEndpoint: "/oauth/register",
+    clientIdMetadataDocumentEnabled: front.fetchIsPublicOnly,
+    // Anyone can ask to register, so a flood must not use up the day's free storage writes.
+    clientRegistrationCallback: async () => {
+      if (await front.lastingRelay().allow("register", 30, 60 * MINUTE)) return;
+      return { code: "access_denied", description: "Too many new apps. Try later.", status: 429 };
+    },
+    scopesSupported: [SCOPE, "offline_access"],
+    requiredScopes: [SCOPE],
+    // An app stays signed in until the owner signs it out. The library's own defaults would end that
+    // after some months, and the owner would have to connect the app again.
+    ...NEVER_EXPIRE,
+    resourceMetadata: {
+      resource: `${origin}/mcp`,
+      authorization_servers: [origin],
+      resource_name: "Image Frame Relay",
+    },
+  });
+  if (providers.size >= MAX_PROVIDERS) providers.clear();
+  providers.set(origin, provider);
+  return provider;
+}
+
+/** Everything that the relay answers, wherever it runs. */
+export async function answer(
+  request: Request,
+  front: Front,
+  ctx: Parameters<OAuthProvider<Front>["fetch"]>[2],
+): Promise<Response> {
+  const { origin, protocol, hostname, pathname } = new URL(request.url);
+  if (pathname === "/health") return health(front);
+  if (!isReady(front)) {
+    return messagePage(
+      "Almost there",
+      `Set the secret OWNER_PASSPHRASE to at least ${MIN_PASSPHRASE} characters ${front.passphraseIsIn}, then reload.`,
+      503,
+    );
+  }
+  if (pathname.startsWith("/api/v1/")) {
+    const response = await front.relay.handleApi(request);
+    return (
+      response ??
+      Response.json(
+        {
+          error: {
+            code: "unauthorized",
+            message: "The API key is missing or wrong.",
+            next_step: `Make one at ${origin}/owner and send it as "Authorization: Bearer <key>".`,
+          },
+        },
+        { status: 401, headers: { "WWW-Authenticate": "Bearer" } },
+      )
+    );
+  }
+  // The same rule as in the OAuth library. Browsers don't let a page seal the credentials either.
+  if (protocol !== "https:" && !LOOPBACK.test(hostname)) {
+    return messagePage(
+      "This address needs https",
+      "Your passphrase could be read on its way here. Open the relay at its https address, or at localhost on the computer that runs it.",
+      403,
+    );
+  }
+  return providerFor(origin, front).fetch(request, front, ctx);
+}
+
+/**
+ * Anyone may ask, so it says only whether the relay is ready, never why not, and whether a newer
+ * version is out. An older version still works, so that alone never makes it unhealthy. One that
+ * was stopped is.
+ */
+async function health(front: Front): Promise<Response> {
+  const { relay } = front;
+  const healthy = isReady(front) && (await orNull(async () => relay.isHealthy()));
+  const about = healthy ? await orNull(async () => relay.version()) : null;
+  const status = !healthy ? "unavailable" : about?.stopped ? "stopped" : "ok";
+  return Response.json(
+    { status, ...about },
+    {
+      status: status === "ok" ? 200 : 503,
+      headers: {
+        "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": "*",
+        ...(status !== "unavailable" ? {} : { "Retry-After": "5" }),
+      },
+    },
+  );
+}
+
+const orNull = <T>(ask: () => Promise<T>): Promise<T | null> => ask().catch(() => null);
+
+async function handlePages(request: Request, front: FrontWithOAuth): Promise<Response> {
+  const { origin, pathname } = new URL(request.url);
+  if (!["GET", "HEAD", "POST"].includes(request.method)) {
+    return messagePage("Not allowed", "This page can't be used that way.", 405);
+  }
+  if (pathname === "/") return homePage(origin);
+  if (pathname === "/authorize") return authorize(request, front);
+  if (pathname === "/owner") return owner(request, front);
+  if (pathname === "/seal.js") return sealScript();
+  const secret = /^\/setup\/([\w-]{43})$/.exec(pathname)?.[1];
+  if (secret) return setUp(request, front.relay, secret);
+  return messagePage("Not found", "There is nothing at this address.", 404);
+}
+
+/** Null if the passphrase is right, or else what to tell the person. */
+async function refusal(request: Request, front: Front, given: string): Promise<string | null> {
+  const address = front.caller(request);
+  const { relay } = front;
+  // Two limits, so that neither one guesser nor many together get far.
+  if (
+    !(await relay.allow(`passphrase:${address}`, 10, 15 * MINUTE)) ||
+    !(await relay.allow("passphrase", 200, 24 * 60 * MINUTE))
+  ) {
+    return "Too many tries. Wait 15 minutes and try again.";
+  }
+  const [a, b] = await Promise.all([sha256Hex(given), sha256Hex(front.OWNER_PASSPHRASE ?? "")]);
+  const right = sameText(a, b);
+  return right && isReady(front) ? null : "That isn't the passphrase.";
+}
+
+/** For two texts of the same length. It takes the same time wherever the first difference is. */
+function sameText(a: string, b: string): boolean {
+  let different = a.length ^ b.length;
+  for (let i = 0; i < a.length; i++) different |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return different === 0;
+}
+
+async function authorize(request: Request, front: FrontWithOAuth): Promise<Response> {
+  const oauth = front.OAUTH_PROVIDER;
+  try {
+    // The form posts to the same address, so the request can be read again to show it once more.
+    const asked: AuthRequest = await oauth.parseAuthRequest(
+      request.method === "POST" ? new Request(request.url) : request,
+    );
+    const details = await oauth.describeConsent(asked);
+    const show = async (message?: string) => {
+      const consent = await oauth.beginConsent(asked);
+      return consentPage(
+        details,
+        consent.handle,
+        { headers: consent.headers, status: message ? 403 : 200 },
+        message,
+      );
+    };
+    if (request.method !== "POST") return await show();
+
+    const form = await request.formData();
+    const handle = String(form.get("handle"));
+    if (form.get("decision") !== "approve") {
+      const denied = await oauth.denyConsent(request, handle);
+      return new Response(null, { status: 302, headers: denied.headers });
+    }
+    const refused = await refusal(request, front, String(form.get("passphrase") ?? ""));
+    if (refused) return await show(refused);
+    const approved = await oauth.approveConsent(request, handle, { scope: [SCOPE] });
+    const { redirectTo } = await oauth.completeAuthorization({
+      request: approved.request,
+      userId: OWNER,
+      metadata: { clientName: details.clientName },
+      scope: [SCOPE],
+      props: {},
+    });
+    approved.headers.set("Location", redirectTo);
+    return new Response(null, { status: 302, headers: approved.headers });
+  } catch (error) {
+    if (error instanceof AuthorizationError) {
+      if (error.redirectTo) return Response.redirect(error.redirectTo, 302);
+      return messagePage("That didn't work", `${error.description} Start again from the app.`, 400);
+    }
+    if (error instanceof CimdFetchError) {
+      return messagePage("That didn't work", "This app could not be verified.", 400);
+    }
+    throw error;
+  }
+}
+
+/**
+ * The owner's own page. Every action needs the passphrase itself, so there is no session to steal
+ * and no other site can press a button here.
+ */
+async function owner(request: Request, front: FrontWithOAuth): Promise<Response> {
+  const { relay } = front;
+  const show = async (message?: string, status = 200) =>
+    ownerPage(await relay.version(), await relay.makers(), message, status);
+  if (request.method !== "POST") return show();
+  const form = await request.formData();
+  const given = String(form.get("passphrase") ?? "");
+  const refused = await refusal(request, front, given);
+  if (refused) return show(refused, 403);
+  switch (form.get("action")) {
+    // Sent by the install page, which can't have the passphrase saved for this address itself.
+    case "save":
+      return savePage(given);
+    case "setup": {
+      const { url } = await relay.createSetupLink(new URL(request.url).origin);
+      return Response.redirect(url, 303);
+    }
+    case "key":
+      return keyPage(await relay.createApiKey("made on the owner page"));
+    case "reset": {
+      await relay.deleteApiKeys();
+      const oauth = front.OAUTH_PROVIDER;
+      for (let cursor: string | undefined; ; ) {
+        const grants = await oauth.listUserGrants(OWNER, cursor ? { cursor } : {});
+        await Promise.all(grants.items.map(({ id }) => oauth.revokeGrant(id, OWNER)));
+        cursor = grants.cursor;
+        if (!cursor) break;
+      }
+      return messagePage(
+        "Signed out",
+        `Every app and API key has lost its access. If you think someone knows your passphrase, change OWNER_PASSPHRASE ${front.passphraseIsIn} too.`,
+      );
+    }
+    default:
+      return show("Choose one of the buttons.", 400);
+  }
+}

@@ -1,0 +1,128 @@
+/** What the container runs. It reads the settings, and serves the relay until Docker stops it. */
+import { readFileSync } from "node:fs";
+import { MIN_PASSPHRASE } from "../front.ts";
+import type { Upgrade } from "../version.ts";
+import { FolderInUseError } from "./database.ts";
+import { serve } from "./serve.ts";
+
+const PORT = 8787;
+const FOLDER = "/data";
+
+const GUIDE = "https://github.com/mike-north/image-frame#run-it-with-docker";
+const UPGRADE: Upgrade = {
+  url: GUIDE,
+  nextStep: `The owner can replace the container with a newer one: ${GUIDE} .`,
+  advice: `Replacing the container with a newer one takes a few minutes, as ${GUIDE} says, and the apps stay connected.`,
+};
+
+class SettingError extends Error {}
+
+/** Exported for the tests. */
+export function readSettings(env: NodeJS.ProcessEnv) {
+  return {
+    passphrase: passphraseFrom(env),
+    origin: originFrom(env.PUBLIC_URL),
+    behindProxy: yesOrNo(env, "BEHIND_PROXY"),
+    demo: yesOrNo(env, "DEMO_FRAMES"),
+  };
+}
+
+function passphraseFrom({ OWNER_PASSPHRASE, OWNER_PASSPHRASE_FILE }: NodeJS.ProcessEnv): string {
+  if (OWNER_PASSPHRASE && OWNER_PASSPHRASE_FILE) {
+    throw new SettingError("Set OWNER_PASSPHRASE or OWNER_PASSPHRASE_FILE, not both.");
+  }
+  let passphrase = OWNER_PASSPHRASE ?? "";
+  if (OWNER_PASSPHRASE_FILE) {
+    try {
+      // Editors end a file with a new line, which nobody means as part of it.
+      passphrase = readFileSync(OWNER_PASSPHRASE_FILE, "utf8").replace(/\r?\n$/, "");
+    } catch {
+      throw new SettingError(
+        `The file that OWNER_PASSPHRASE_FILE names can't be read. It must be there, and user ${process.getuid?.()} must be allowed to read it.`,
+      );
+    }
+  }
+  if (passphrase.length < MIN_PASSPHRASE) {
+    throw new SettingError(
+      `Make up a passphrase of at least ${MIN_PASSPHRASE} characters, and set it as OWNER_PASSPHRASE, or put it in a file and name that in OWNER_PASSPHRASE_FILE.`,
+    );
+  }
+  return passphrase;
+}
+
+function originFrom(text: string | undefined): string | null {
+  if (!text) return null;
+  const url = URL.canParse(text) ? new URL(text) : null;
+  if (url?.protocol !== "https:" || url.pathname !== "/" || url.search || url.hash) {
+    throw new SettingError(
+      "PUBLIC_URL must be an address like https://relay.example, with https and no more.",
+    );
+  }
+  return url.origin;
+}
+
+function yesOrNo(env: NodeJS.ProcessEnv, name: string): boolean {
+  const text = env[name] || "false";
+  if (text !== "true" && text !== "false") {
+    throw new SettingError(`${name} must be "true" or "false".`);
+  }
+  return text === "true";
+}
+
+/** For Docker's health check, which has to ask from inside the container. */
+async function isHealthy(): Promise<boolean> {
+  const response = await fetch(`http://127.0.0.1:${PORT}/health`, {
+    signal: AbortSignal.timeout(4_000),
+  });
+  return response.ok;
+}
+
+/** For problems that the owner can solve. */
+function explain(error: unknown): string | null {
+  if (error instanceof SettingError) return error.message;
+  if (error instanceof FolderInUseError) {
+    return `Another container is already using this ${FOLDER}. Stop that one first.`;
+  }
+  const code = (error as { code?: string } | null)?.code ?? "";
+  if (["EACCES", "EPERM", "EROFS"].includes(code)) {
+    return `The relay can't write to ${FOLDER}. Use a volume, or give the folder on your computer to user ${process.getuid?.()}.`;
+  }
+  return null;
+}
+
+async function start(): Promise<void> {
+  const { origin, ...settings } = readSettings(process.env);
+  const serving = await serve({
+    ...settings,
+    origin,
+    host: "0.0.0.0",
+    port: PORT,
+    folder: FOLDER,
+    passphraseIsIn: "where you start the container",
+    upgrade: UPGRADE,
+  });
+  const frames = settings.demo ? ", with made-up frames" : "";
+  console.log(
+    `The relay is ready${frames}. Open ${origin ?? `http://localhost:${PORT}`}/owner to set it up.`,
+  );
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    process.on(signal, () => {
+      serving.stop().then(
+        () => process.exit(0),
+        (error: unknown) => {
+          console.error("The relay didn't stop cleanly.", error);
+          process.exit(1);
+        },
+      );
+    });
+  }
+}
+
+if (process.argv[2] === "health") {
+  process.exit((await isHealthy().catch(() => false)) ? 0 : 1);
+} else if (process.argv[2] === "start") {
+  await start().catch((error: unknown) => {
+    console.error(explain(error) ?? error);
+    process.exit(1);
+  });
+}
