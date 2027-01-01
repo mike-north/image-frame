@@ -587,7 +587,7 @@
       "key": {
         "type": "http",
         "scheme": "bearer",
-        "description": "An API key, which the owner makes at `/owner` on the relay, one for each app. It may do everything, or only look at frames, send pictures, and follow and cancel tasks. The owner can withdraw it at any time."
+        "description": "An API key, which the owner makes at `/owner` on the relay, one for each app. It may do everything, or only look at frames, send pictures, and follow and cancel tasks. The owner can withdraw it at any time.\n\nKeys don't separate apps from each other. Every key sees all frames, and the tasks and references of all apps. It can cancel any task, and a newer picture replaces a waiting one whichever app sent it."
       }
     },
     "parameters": {
