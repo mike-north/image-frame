@@ -1,0 +1,33 @@
+# Publishes npm/ as the npm package image-frame, when the maintainer starts it. There is no npm token:
+# npm trusts this file, in this repository, in the environment "npm". See CONTRIBUTING.md.
+# Renaming this file or the environment breaks publishing until npm is told.
+name: Publish to npm
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: publish-npm
+jobs:
+  publish:
+    if: github.repository == 'mike-north/image-frame' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only main may use this environment, so another branch or a tag can't publish.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # Pinned to exact commits, because this job may publish.
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Stop a 1.0
+        run: |
+          node --test scripts/below-1.0.test.mjs
+          node scripts/below-1.0.mjs
+      - run: npm publish ./npm --ignore-scripts

@@ -4,7 +4,7 @@ Needs Node 22.19 or later and pnpm 10.
 
 ```sh
 pnpm install
-pnpm check     # lint, typecheck, test, build: the same steps as CI
+pnpm check     # version, lint, typecheck, test, build: the same steps as CI
 pnpm format    # fix formatting
 ```
 
@@ -66,6 +66,22 @@ It can't stop a relay whose code someone has changed, and it says nothing about 
 - A change that users of the relay notice comes with a changeset: run `pnpm changeset`.
 - To release, run `pnpm changeset version` and merge the result. The Release workflow then makes the
   tag and the GitHub release, with the built `relay.js`.
+
+### No 1.0
+
+Nothing here may become 1.0.0 or later, or a prerelease of it, until the maintainer decides so.
+`scripts/below-1.0.mjs` stops it in `pnpm check`, so in every pull request and before a release, and once
+more right before npm publishes. Don't loosen it to make a check pass.
+
+### The npm package
+
+`npm/` is the npm package `image-frame`. It has its own version, apart from the relay's, and nothing to run
+yet. To publish it, raise the version in `npm/package.json`, merge, and start the workflow "Publish to npm"
+on `main`. Published versions can't be replaced.
+
+There is no npm token. npm trusts that one workflow in this repo, and only from `main`. The maintainer sets
+this up once with `scripts/set-up-npm-publishing.sh`. npm forgets a new setup that hasn't published within
+two days. Then revoke it with `npm trust revoke`, and run the script again.
 
 ## Adding a maker
 
