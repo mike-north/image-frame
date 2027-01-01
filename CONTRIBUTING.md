@@ -126,6 +126,8 @@ Until anyone can finish the install, its buttons say "Opening soon". Deploy it w
   tag and the GitHub release, with the `relay.js` that `pnpm build` makes. That file ends with the licenses
   of the packages in it, and the build stops if one of them has no license. Some
   packages bring the code of others along: the licenses of those are in `scripts/licenses`.
+- After a release, copy openapi.json over `test/api-v1.json`, so that what was added to the REST API is
+  promised too.
 
 ### No 1.0
 
@@ -166,6 +168,10 @@ refreshes it by hand, so don't change that file to make a test pass.
 [openapi.json](openapi.json) describes the REST API. `test/api.cases.ts` checks every answer against it, on
 Cloudflare and on the server that the Docker image runs. It fails when the description promises an answer or
 an error code that no test has seen. So a change to the API comes with a change to both.
+
+The REST API only gets additions. `test/api-v1.json` is a copy of openapi.json from the last release, and
+`test/api-stays.test.ts` fails when something in it has gone or changed. Don't change the copy to make the
+test pass.
 
 ## Conventions
 

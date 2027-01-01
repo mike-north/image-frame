@@ -369,6 +369,8 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
         cursor = grants.cursor;
         if (!cursor) break;
       }
+      // Again, because an app that wasn't signed out yet can have made a setup link.
+      await relay.deleteApiKeys();
       return messagePage(
         "Signed out",
         `Every app and API key has lost its access. If you think someone knows your passphrase, change OWNER_PASSPHRASE ${front.passphraseIsIn} too.`,
