@@ -4,6 +4,6 @@
     "lib": ["ES2024", "ESNext.Disposable", "DOM", "DOM.Iterable"],
     "types": ["node"]
   },
-  "include": ["src/node", "test/node", "test/docker"],
+  "include": ["src/node", "test/npm", "test/node", "test/docker"],
   "exclude": []
 }

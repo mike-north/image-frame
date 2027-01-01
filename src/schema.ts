@@ -9,6 +9,7 @@ const SCHEMA = `
     sealed TEXT NOT NULL,
     listed_at INTEGER NOT NULL
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, sealed TEXT NOT NULL) STRICT;
   CREATE TABLE IF NOT EXISTS frames (
     frame_id TEXT PRIMARY KEY,
     backend TEXT NOT NULL,
@@ -30,6 +31,10 @@ const SCHEMA = `
     seen_at INTEGER,
     listed_extra TEXT,
     status_extra TEXT,
+    silent INTEGER,
+    offline_since INTEGER,
+    failing_since INTEGER,
+    salt TEXT,
     UNIQUE (backend, device_id)
   ) STRICT;
   CREATE TABLE IF NOT EXISTS tasks (
@@ -51,14 +56,16 @@ const SCHEMA = `
     attempts INTEGER NOT NULL DEFAULT 0,
     baseline_key TEXT,
     extra TEXT,
-    extra_etag TEXT
+    extra_etag TEXT,
+    send_before INTEGER,
+    error_code TEXT
   ) STRICT;
   CREATE INDEX IF NOT EXISTS tasks_by_frame ON tasks (frame_id, seq);
   CREATE TABLE IF NOT EXISTS calls (backend TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
   CREATE INDEX IF NOT EXISTS calls_by_time ON calls (backend, at);
   CREATE TABLE IF NOT EXISTS setup_links (hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
   CREATE TABLE IF NOT EXISTS api_keys (
-    hash TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL
+    hash TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, rights TEXT
   ) STRICT;
   CREATE TABLE IF NOT EXISTS latest (
     id INTEGER PRIMARY KEY CHECK (id = 1), asked_at INTEGER NOT NULL, answer TEXT
@@ -72,8 +79,16 @@ const SCHEMA = `
 const ADDED = [
   ["frames", "listed_extra TEXT"],
   ["frames", "status_extra TEXT"],
+  ["frames", "silent INTEGER"],
+  ["frames", "salt TEXT"],
+  ["frames", "offline_since INTEGER"],
+  ["frames", "failing_since INTEGER"],
   ["tasks", "extra TEXT"],
   ["tasks", "extra_etag TEXT"],
+  ["tasks", "send_before INTEGER"],
+  ["tasks", "error_code TEXT"],
+  // Null in a key that was made before there were any limits.
+  ["api_keys", "rights TEXT"],
 ] as const;
 
 /** Makes the tables, or brings those of an older version up to date without touching what they hold. */
@@ -83,5 +98,9 @@ export function setUpTables(sql: Sql): void {
     const names = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray();
     if (names.some(({ name }) => name === column.split(" ")[0])) continue;
     sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`);
+    // The last look is the earliest time that is known of a frame that is offline already.
+    if (column.startsWith("offline_since ")) {
+      sql.exec("UPDATE frames SET offline_since = seen_at WHERE online = 0");
+    }
   }
 }

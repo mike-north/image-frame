@@ -26,6 +26,8 @@ export class CallLimitError extends Error {
 /** Counts every call to one maker, and stops them at a daily limit. */
 export class CallLimit {
   readonly limit: number;
+  /** The maker's name, for people. */
+  readonly maker: string;
   readonly #sql: Sql;
   readonly #backend: string;
   readonly #clock: Clock;
@@ -34,12 +36,14 @@ export class CallLimit {
   constructor(options: {
     sql: Sql;
     backend: string;
+    maker: string;
     clock: Clock;
     limit: number;
     /** How many frames there are now. Each has some calls kept back for it. */
     frames: () => number;
   }) {
     this.limit = options.limit;
+    this.maker = options.maker;
     this.#sql = options.sql;
     this.#backend = options.backend;
     this.#clock = options.clock;
@@ -60,7 +64,9 @@ export class CallLimit {
   }
 
   reached(): CallLimitError {
-    return new CallLimitError(`The daily limit of ${this.limit} calls to the maker is reached.`);
+    return new CallLimitError(
+      `The daily limit of ${this.limit} calls to ${this.maker} is reached.`,
+    );
   }
 
   /** Counts a call that is about to be made. Throws if there is none left for this purpose. */
@@ -106,6 +112,13 @@ export class LimitedConnection {
     this.traits = traits;
     this.calls = calls;
     this.#connection = connection;
+  }
+
+  /** Only while the owner sets the relay up, because the frames may ask the owner something. */
+  async pair(): Promise<void> {
+    if (!this.#connection.pair) return;
+    this.calls.take("look");
+    await this.#connection.pair();
   }
 
   async listFrames(): Promise<Device[]> {

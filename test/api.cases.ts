@@ -5,6 +5,7 @@ import { version } from "../package.json";
 import { MAX_WAIT_SECONDS } from "../src/api.ts";
 import type { FakeSwitchBot } from "../src/backends/switchbot/fake.ts";
 import { HTTP_STATUS } from "../src/errors.ts";
+import type { KeyRights } from "../src/relay.ts";
 import * as shapes from "../src/shapes.ts";
 import { Contract, inlined } from "./contract.ts";
 
@@ -25,6 +26,8 @@ export interface ApiOptions {
   connected: boolean;
   /** Whether the owner has set a passphrase. */
   ready: boolean;
+  /** What the key may do. */
+  rights: KeyRights;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -36,8 +39,8 @@ const PNG = `iVBORw0KGgo${"A".repeat(89)}`;
 export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>): void {
   const contract = new Contract();
 
-  async function api({ connected = true, ready = true } = {}) {
-    const setting = await open({ connected, ready });
+  async function api(options: Partial<ApiOptions> = {}) {
+    const setting = await open({ connected: true, ready: true, rights: "everything", ...options });
     const call = async (
       method: string,
       path: string,
@@ -91,7 +94,8 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
     it("for a picture, from waiting to showing", async () => {
       const { call, refused, rest, wake, sql, fake } = await api();
       await call("GET", "/frames");
-      const picture = { image_url: LINK, reference: "x1", request_id: "r1" };
+      const send_before = "2999-01-01T02:00:00+02:00";
+      const picture = { image_url: LINK, reference: "x1", request_id: "r1", send_before };
       const sent = await call("POST", PICTURES, picture);
       expect(sent.status).toBe(202);
       const { task_id } = (await sent.json()) as { task_id: string };
@@ -113,7 +117,14 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
       expect(await (await call("GET", "/frames/hall")).json()).toMatchObject({
         last_changed_by: "relay",
         last_sent: { task_id, reference: "x1" },
-        task: { task_id, sends_at: null, finished_at: expect.any(String) },
+        task: {
+          task_id,
+          sends_at: null,
+          finished_at: expect.any(String),
+          send_before: "2999-01-01T00:00:00.000Z",
+          error_code: null,
+          attempts: 1,
+        },
       });
       // Used before, so this is the same task, and it is finished.
       expect(await (await call("POST", PICTURES, picture)).json()).toMatchObject({
@@ -150,6 +161,8 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
         { image_url: "http://art.example/a.png" },
         { image_base64: "PGh0bWw+" },
         { image_url: LINK, reference: "" },
+        { image_url: LINK, send_before: "2020-01-01T00:00:00Z" },
+        { image_url: LINK, send_before: "tomorrow" },
         { image_url: LINK, maker_fields: { imageUrl: LINK } },
         { image_url: `${LINK}&other=1`, request_id: "r1" },
       ]) {
@@ -251,9 +264,9 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
       expect(await state()).toBe("probably_showing");
     });
 
-    it("for a second try at a frame that has left", async () => {
+    it("for a picture that could only be sent again to a frame that has left", async () => {
       const { call, rest, wake, sql, fake } = await api();
-      fake.nextUploads.push("ignored", "rate_limited");
+      fake.nextUploads.push("ignored");
       await call("GET", "/frames");
       await rest();
       const sent = await call("POST", PICTURES, { image_url: LINK });
@@ -262,11 +275,36 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
       await sql("UPDATE frames SET present = 0, polled_at = 1");
       await sql("UPDATE tasks SET sent_at = sent_at - 200000");
       await wake();
-      expect(fake.uploads).toHaveLength(2);
+      expect(fake.uploads).toHaveLength(1);
       expect(await (await call("GET", `/tasks/${task_id}`)).json()).toMatchObject({
-        state: "failed",
+        state: "unconfirmed",
         sends_at: null,
       });
+    });
+
+    it("S20: for a key that may only look at frames and send pictures", async () => {
+      const { call, refused } = await api({ rights: "pictures" });
+      await call("GET", "/frames");
+      await call("GET", "/frames/hall");
+      await call("GET", "/frames/hall/current-picture");
+      const sent = await call("POST", PICTURES, { image_url: LINK });
+      expect(sent.status).toBe(202);
+      const { task_id } = (await sent.json()) as { task_id: string };
+      expect((await call("GET", `/tasks/${task_id}`)).status).toBe(200);
+      expect((await call("DELETE", `/tasks/${task_id}`)).status).toBe(200);
+
+      for (const [method, path, body] of [
+        ["PATCH", "/frames/hall", { room: "Hall" }],
+        ["POST", COMMANDS, { command: "next" }],
+        ["POST", "/setup-links", undefined],
+        // Ways to write the same that must not get around it.
+        ["POST", "/frames/hall/%63ommands", { command: "next" }],
+        ["POST", "/%73etup-links", undefined],
+        ["POST", "/frames/hall/pictures/../commands", { command: "next" }],
+        ["GET", "/nothing", undefined],
+      ] as const) {
+        expect(await refused(method, path, body)).toBe("403 not_allowed");
+      }
     });
 
     it("before the owner has set a passphrase", async () => {
@@ -331,14 +369,14 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
   });
 
   it.each([
-    ["Picture", z.object({ ...shapes.picture, ...shapes.sending })],
+    ["Picture", z.object({ ...shapes.picture, ...shapes.restSending })],
     ["FrameDetails", shapes.frameDetails],
     ["Command", shapes.command],
     ["CommandAnswer", shapes.commandAnswer],
-    ["Task", shapes.task],
-    ["Frame", shapes.frame],
-    ["FrameList", shapes.frameList],
-    ["CurrentPicture", shapes.currentPicture],
+    ["Task", shapes.restTask],
+    ["Frame", shapes.restFrame],
+    ["FrameList", shapes.restFrameList],
+    ["CurrentPicture", shapes.restCurrentPicture],
     ["SetupLink", shapes.setupLink],
   ] as const)("openapi.json has the same fields as the relay's own shape: %s", (name, shape) => {
     expect(fieldsOf(inlined(openapi.components.schemas[name]))).toEqual(

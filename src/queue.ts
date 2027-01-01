@@ -1,12 +1,16 @@
+import { createHash } from "node:crypto";
 import {
+  BACKEND_REASONS,
   BackendError,
+  type BackendFailure,
+  type BackendReason,
   type Device,
   type DeviceStatus,
   type FrameTraits,
   type Image,
   type MakerFields,
 } from "./backends/backend.ts";
-import { CallLimitError, type LimitedConnection } from "./calls.ts";
+import { CallLimitError, type CallPurpose, type LimitedConnection } from "./calls.ts";
 import type { Clock } from "./clock.ts";
 import { RelayError } from "./errors.ts";
 import type { Sql, SqlValue } from "./host.ts";
@@ -37,6 +41,7 @@ const STUCK_MS = 10 * MINUTE;
 
 /** Follows the problem in a message, so that #giveUp can find the problem again. */
 const UNSURE = "It isn't known yet whether the frame got it.";
+const SILENT = "The frame's maker doesn't say which picture is showing.";
 const LEFT = "The frame is no longer in the account.";
 const REPLACED = "A newer picture for this frame took its place, so this one was not sent.";
 
@@ -57,6 +62,16 @@ export const TASK_STATES = [
 ] as const;
 export type TaskState = (typeof TASK_STATES)[number];
 
+/** Why a picture was never shown, for programs. Each comes with one of the messages for people. */
+export const TASK_ERRORS = [
+  ...(Object.keys(BACKEND_REASONS) as BackendReason[]),
+  /** The day's calls to the maker were used up for as long as it was tried. */
+  "limit_reached",
+  /** Its `send_before` came first. */
+  "expired",
+] as const;
+export type TaskError = (typeof TASK_ERRORS)[number];
+
 const UNFINISHED: readonly TaskState[] = ["waiting", "sending", "sent"];
 export const isFinished = (state: TaskState): boolean => !UNFINISHED.includes(state);
 
@@ -76,12 +91,20 @@ export interface Task {
   sends_at: string | null;
   sent_at: string | null;
   finished_at: string | null;
+  // The rest is only in the REST API, because the tools are frozen.
+  send_before: string | null;
+  /** Why it failed. Null if it didn't, or if the reason has no name. */
+  error_code: TaskError | null;
+  /** Tries that may have reached the frame. */
+  attempts: number;
 }
 
 export type Receipt = Pick<Task, "task_id" | "reference" | "etag" | "sent_at">;
 
 export interface FrameView {
   frame_id: string;
+  /** As `backend` in the limits. Only REST says it, because the tools are frozen. */
+  maker: string;
   name: string;
   room: string | null;
   model: string;
@@ -96,6 +119,11 @@ export interface FrameView {
   checked_at: string | null;
   last_changed_at: string | null;
   last_changed_by: "relay" | "elsewhere" | null;
+  /** A name for the picture that the maker last reported. Only in the REST API. */
+  picture_key: string | null;
+  offline_since: string | null;
+  checks_failing_since: string | null;
+  offline_is_normal: boolean;
   /** The earliest time at which a new picture could be sent. */
   next_send_at: string;
   /**
@@ -114,6 +142,8 @@ export interface TaskInput {
   frame_id: string;
   request_id?: string | undefined;
   reference?: string | undefined;
+  /** From then on it isn't sent any more, nor sent again. */
+  send_before?: number | undefined;
 }
 
 export interface FrameDetails {
@@ -148,6 +178,14 @@ type FrameRow = {
   /** JSON: what the maker's list and status say beyond the fields above. */
   listed_extra: string | null;
   status_extra: string | null;
+  /** 1 if the maker stopped saying which picture is showing. */
+  silent: number | null;
+  /** The first of the looks in a row that found it offline. */
+  offline_since: number | null;
+  /** The first of the looks in a row that got no status. */
+  failing_since: number | null;
+  /** Made up when first needed, so that nobody can guess what a picture_key was made from. */
+  salt: string | null;
 };
 
 type TaskRow = {
@@ -161,19 +199,21 @@ type TaskRow = {
   message: string;
   created_at: number;
   not_before: number;
-  /** When the current run of failed tries began. */
+  /** When the current run of refused tries began. Null again once one may have arrived. */
   failing_since: number | null;
   sent_at: number | null;
   ended_at: number | null;
   attempts: number;
   baseline_key: string | null;
   extra_etag: string | null;
+  send_before: number | null;
+  error_code: TaskError | null;
 };
 /** Everything but the picture, which is read only to send it. */
 const TASK_COLUMNS =
-  "seq, task_id, frame_id, request_id, etag, reference, state, message, created_at, not_before, failing_since, sent_at, ended_at, attempts, baseline_key, extra_etag";
+  "seq, task_id, frame_id, request_id, etag, reference, state, message, created_at, not_before, failing_since, sent_at, ended_at, attempts, baseline_key, extra_etag, send_before, error_code";
 
-type Plan = { at: number; what: "look" | "send" | "follow" };
+type Plan = { at: number; what: "look" | "send" | "follow" | "expire" };
 
 export interface QueueOptions {
   sql: Sql;
@@ -181,6 +221,8 @@ export interface QueueOptions {
   /** Null while that maker isn't set up. */
   connection(backend: string): LimitedConnection | null;
   traits(backend: string): FrameTraits;
+  /** Whether this relay offers that maker. It may know frames from before, when it did. */
+  offers(backend: string): boolean;
   /** Called when there may be something to do sooner than before. */
   wake(): void;
   /** Ends the message of every waiting task. */
@@ -200,6 +242,20 @@ const textOf = (error: unknown): string =>
   error instanceof BackendError || error instanceof CallLimitError
     ? error.message
     : "The frame's maker gave an answer that could not be used.";
+
+/** Whether a picture was sent once, and then refused when it was sent again. */
+const wasRefused = ({ state, attempts, failing_since }: TaskRow): boolean =>
+  state === "sent" && attempts === 1 && failing_since !== null;
+
+const codeOf = (error: unknown): TaskError | null =>
+  error instanceof CallLimitError
+    ? "limit_reached"
+    : error instanceof BackendError
+      ? error.reason
+      : null;
+
+const isOver = ({ send_before }: TaskRow, now: number): boolean =>
+  send_before !== null && send_before <= now;
 
 /** The whole chain, for the owner's own logs. */
 function causesOf(error: unknown): string {
@@ -254,6 +310,11 @@ export class FrameQueue {
 
   /** Notes which frames an account has. Known ones keep their id, even when they are renamed. */
   sync(backend: string, devices: Device[]): void {
+    // What was known of a frame before it left the account says nothing once it's back.
+    this.#sql.exec(
+      "UPDATE frames SET offline_since = NULL, failing_since = NULL WHERE backend = ? AND present = 0",
+      backend,
+    );
     this.#sql.exec("UPDATE frames SET present = 0 WHERE backend = ?", backend);
     for (const { device_id, name, model, room, extra } of devices) {
       const listed_extra = JSON.stringify(extra);
@@ -287,13 +348,15 @@ export class FrameQueue {
       `SELECT ${TASK_COLUMNS} FROM tasks WHERE state = 'waiting'
        AND frame_id IN (SELECT frame_id FROM frames WHERE present = 0)`,
     )) {
-      this.#finishTask(row, "failed", `${LEFT} Nothing was sent.`);
+      this.#finishTask(row, "failed", `${LEFT} Nothing was sent.`, "frame_unknown");
     }
     this.#options.wake();
   }
 
   frames(): FrameView[] {
-    const rows = this.#rows<FrameRow>("SELECT * FROM frames WHERE present = 1 ORDER BY name");
+    const rows = this.#rows<FrameRow>(
+      "SELECT * FROM frames WHERE present = 1 ORDER BY name",
+    ).filter(({ backend }) => this.#options.offers(backend));
     return rows.map((row) => this.#toView(row, rows));
   }
 
@@ -381,6 +444,7 @@ export class FrameQueue {
       image_url_expires_at: status.image_url ? iso(until) : null,
       last_changed_at: frame.last_changed_at,
       last_changed_by: frame.last_changed_by,
+      picture_key: this.#pictureKey(this.#known(frameId), status.image_key),
     };
   }
 
@@ -393,7 +457,7 @@ export class FrameQueue {
     this.#mustBeRested(frameId);
     try {
       const { online } = await this.#observe(row, "start");
-      if (!online) throw new BackendError("retry", "The frame is offline.");
+      if (online === false) throw new BackendError("retry", "The frame is offline.");
       // From here to the call nothing else can run, so two commands can't both find it rested.
       this.#mustBeRested(frameId);
       const { rested_from } = this.#frame(frameId);
@@ -428,6 +492,14 @@ export class FrameQueue {
     const now = this.#options.clock.now();
     const earlier = this.repeated(input, picture);
     if (earlier) return earlier;
+    const { send_before = null } = input;
+    if (send_before !== null && send_before <= now) {
+      throw new RelayError(
+        "invalid_input",
+        "send_before is already over.",
+        `Give a time after ${iso(now)}, or leave it out.`,
+      );
+    }
     const waiting = this.#waiting(frame.frame_id);
     if (waiting) this.#finishTask(waiting, "replaced", REPLACED);
     this.#sql.exec(
@@ -437,8 +509,8 @@ export class FrameQueue {
     );
     const taskId = `task_${crypto.randomUUID()}`;
     this.#sql.exec(
-      `INSERT INTO tasks (task_id, frame_id, request_id, etag, reference, kind, image, extra, extra_etag, state, message, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', '', ?)`,
+      `INSERT INTO tasks (task_id, frame_id, request_id, etag, reference, kind, image, extra, extra_etag, send_before, state, message, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', '', ?)`,
       taskId,
       frame.frame_id,
       request_id ?? null,
@@ -448,6 +520,7 @@ export class FrameQueue {
       picture.image.value,
       picture.extra?.json ?? null,
       picture.extra?.etag ?? null,
+      send_before,
       now,
     );
     this.#options.wake();
@@ -546,6 +619,16 @@ export class FrameQueue {
 
   /** The next thing to do for a frame, and when. */
   #plan(frame: FrameRow): Plan | null {
+    const plan = this.#planFor(frame);
+    const end = this.#waiting(frame.frame_id)?.send_before ?? null;
+    if (end === null) return plan;
+    // Without its maker, a picture can still run out of time.
+    const mayEnd = plan ? plan.at >= end : !this.#options.offers(frame.backend);
+    if (!mayEnd) return plan;
+    return { what: "expire", at: end };
+  }
+
+  #planFor(frame: FrameRow): Plan | null {
     const connection = this.#options.connection(frame.backend);
     if (!connection) return null;
     const { calls, traits } = connection;
@@ -556,7 +639,9 @@ export class FrameQueue {
     const active = this.#active(frame.frame_id);
     if (active) {
       const at = next(active.sent_at ?? now, checkTimes(traits)) ?? frame.polled_at + STUCK_MS;
-      return { what: "follow", at };
+      // A picture whose second try was refused gives way to a newer one.
+      const givesWay = wasRefused(active) && this.#waiting(frame.frame_id);
+      return { what: "follow", at: givesWay ? Math.min(at, frame.polled_at + MINUTE) : at };
     }
     if (!frame.present) return null;
 
@@ -589,7 +674,8 @@ export class FrameQueue {
     if (plan.what === "follow") {
       const active = this.#active(frame.frame_id);
       if (active) await this.#follow(frame, active);
-    } else if (plan.what === "look") await this.#observe(frame, "look");
+    } else if (plan.what === "expire") this.#expire(frame.frame_id);
+    else if (plan.what === "look") await this.#observe(frame, "look");
     else await this.#start(frame);
   }
 
@@ -610,8 +696,7 @@ export class FrameQueue {
     const connection = this.#connection(frame);
     // Reading the frame's current link during a change must not count as one of its checks.
     if (!this.#active(frame.frame_id)) this.#setFrame(frame.frame_id, { polled_at: now });
-    const status = await connection.status(frame.device_id, purpose);
-    this.#noteHealth(frame, status);
+    const status = await this.#status(frame, connection, purpose);
     // A picture was sent while this look was under way. The change may be ours, so #follow judges it.
     if (this.#active(frame.frame_id)) return status;
     this.#lastLook.set(frame.frame_id, { at: now, status });
@@ -621,6 +706,14 @@ export class FrameQueue {
       this.#setFrame(frame.frame_id, { image_key: status.image_key, rested_from: now });
       return status;
     }
+    if (status.image_key === null) {
+      // The maker doesn't say. That is no change, but one may be under way, so the frame rests once.
+      if (row.image_key !== null && !row.silent) {
+        this.#setFrame(frame.frame_id, { silent: 1, rested_from: now });
+      }
+      return status;
+    }
+    if (row.silent) this.#setFrame(frame.frame_id, { silent: 0 });
     if (status.image_key === row.image_key) return status;
 
     const late = this.#lastSent(frame.frame_id);
@@ -634,6 +727,11 @@ export class FrameQueue {
       );
       return status;
     }
+    if (row.image_key === null) {
+      // The first that is heard of it. It can't be known since when it has been there.
+      this.#setFrame(frame.frame_id, { image_key: status.image_key, rested_from: now });
+      return status;
+    }
     const secondCopy = recent && late?.state === "probably_showing" && late.attempts > 1;
     this.#setFrame(frame.frame_id, {
       image_key: status.image_key,
@@ -643,6 +741,19 @@ export class FrameQueue {
       changed_by: secondCopy ? "relay" : "elsewhere",
     });
     return status;
+  }
+
+  /** Ends a picture whose `send_before` is over. */
+  #expire(frameId: string): boolean {
+    const task = this.#waiting(frameId);
+    if (!task || !isOver(task, this.#options.clock.now())) return false;
+    this.#finishTask(
+      task,
+      "failed",
+      "Its send_before came before it could be sent, so it isn't sent any more.",
+      "expired",
+    );
+    return true;
   }
 
   async #start(frame: FrameRow): Promise<void> {
@@ -655,28 +766,30 @@ export class FrameQueue {
           : await this.#observe(frame, "start");
     } catch (error) {
       const current = this.#waiting(frame.frame_id);
-      if (current) this.#retryLater(current, textOf(error));
+      if (current) this.#retryLater(current, textOf(error), codeOf(error));
       return;
     }
     // The person may have cancelled or replaced it while the status was being read.
     const task = this.#waiting(frame.frame_id);
-    if (!task) return;
+    if (!task || this.#expire(frame.frame_id)) return;
     const now = this.#options.clock.now();
     // The look may have shown a change made elsewhere, and then the frame rests first.
-    const { rested_from } = this.#known(frame.frame_id);
+    const { rested_from, image_key } = this.#known(frame.frame_id);
     if ((rested_from ?? now) + this.#options.traits(frame.backend).restMs > now) return;
-    if (!status.online) return this.#retryLater(task, "The frame is offline.");
+    if (status.online === false) return this.#retryLater(task, "The frame is offline.", "offline");
     this.#setTask(task.task_id, {
       state: "sending",
       sent_at: now,
       attempts: 1,
-      baseline_key: status.image_key,
+      baseline_key: status.image_key ?? image_key,
       message: "Being sent to the frame.",
     });
     await this.#deliver(frame, task.task_id);
   }
 
-  async #deliver(frame: FrameRow, taskId: string, note = ""): Promise<void> {
+  /** `first` is the task as it was after the first try, if this is the second. */
+  async #deliver(frame: FrameRow, taskId: string, first?: TaskRow): Promise<void> {
+    const note = first ? " This is the second try, because the first changed nothing." : "";
     this.#lastLook.delete(frame.frame_id);
     const { extra, ...image } = this.#sql
       .exec<{ kind: Image["kind"]; value: string; extra: string | null }>(
@@ -689,6 +802,7 @@ export class FrameQueue {
       await this.#connection(frame).send(frame.device_id, image, JSON.parse(extra ?? "{}"));
       this.#setTask(taskId, {
         state: "sent",
+        failing_since: null,
         message: `It was accepted. Drawing takes about ${inMinutes(drawMs)}.${note}`,
       });
     } catch (error) {
@@ -703,18 +817,41 @@ export class FrameQueue {
         console.warn("A send wasn't confirmed.", frame.frame_id, causesOf(error));
         this.#setTask(taskId, {
           state: "sent",
+          failing_since: null,
           message: `${textOf(error)} ${UNSURE}${note}`,
         });
-      } else if (failure === "retry") {
-        this.#retryLater(this.#task(taskId), textOf(error));
+      } else if (first) {
+        this.#refusedAgain(first, failure, textOf(error));
       } else {
-        this.#finishTask(
-          this.#task(taskId),
-          "failed",
-          `${textOf(error)} The frame was not changed.`,
-        );
+        this.#setTask(taskId, { attempts: 0 });
+        const task = this.#task(taskId);
+        if (failure === "retry") return this.#retryLater(task, textOf(error), codeOf(error));
+        const message = `${textOf(error)} The frame was not changed.`;
+        this.#finishTask(task, "failed", message, codeOf(error));
       }
     }
+  }
+
+  /**
+   * The second try didn't reach the frame, but the first may have. So the picture is still followed, and
+   * tried again at the next check if that can help. It is never said that nothing was changed.
+   */
+  #refusedAgain(first: TaskRow, failure: BackendFailure, problem: string): void {
+    const refused = `The first try hasn't shown, and the second was refused. ${problem}`;
+    const { sent_at, attempts } = first;
+    this.#setTask(first.task_id, { state: "sent", sent_at, attempts });
+    const mayTryAgain =
+      failure === "retry" &&
+      this.#known(first.frame_id).present === 1 &&
+      !this.#waiting(first.frame_id);
+    if (!mayTryAgain) {
+      this.#giveUp({ ...first, message: "" }, refused);
+      return;
+    }
+    this.#setTask(first.task_id, {
+      failing_since: first.failing_since ?? this.#options.clock.now(),
+      message: `${refused} It will be tried again.`,
+    });
   }
 
   /** Watches a picture that was sent until the status changes, sending it once more if it doesn't. */
@@ -726,33 +863,45 @@ export class FrameQueue {
     this.#setFrame(frame.frame_id, { polled_at: now });
     let status: DeviceStatus;
     try {
-      status = await connection.status(frame.device_id, "follow");
+      status = await this.#status(frame, connection, "follow");
     } catch (error) {
       // Without a status there's no telling whether it was drawn, so don't send it again blindly.
-      if (now - sentAt < GIVE_UP_MS) throw error;
+      const givesWay = wasRefused(active) && this.#waiting(frame.frame_id);
+      if (now - sentAt < GIVE_UP_MS && !givesWay) throw error;
       return this.#giveUp(
         active,
-        "The frame stopped answering, so it isn't known whether it is showing.",
+        error instanceof CallLimitError
+          ? "The day's calls ran out, so it isn't known whether it is showing."
+          : "The frame stopped answering, so it isn't known whether it is showing.",
       );
     }
-    this.#noteHealth(frame, status);
     if (this.#interrupted.delete(active.task_id)) {
-      const changed = status.image_key !== active.baseline_key;
+      const silent = status.image_key === null;
+      const changed = !silent && status.image_key !== active.baseline_key;
       this.#giveUp(
         active,
         changed
           ? "The relay wasn't running when it should have checked. The frame has changed since, probably to this picture."
-          : "The relay wasn't running when it should have checked. The frame hasn't changed since.",
+          : silent
+            ? `The relay wasn't running when it should have checked. ${SILENT}`
+            : "The relay wasn't running when it should have checked. The frame hasn't changed since.",
       );
       // Who changed it can't be known any more.
       if (changed) {
         this.#setFrame(frame.frame_id, {
           image_key: status.image_key,
+          silent: 0,
           changed_at: now,
           changed_by: null,
         });
-      }
+      } else if (silent) this.#setFrame(frame.frame_id, { silent: 1 });
       return;
+    }
+    if (status.image_key === null) {
+      // There's no telling whether to send it again. If it shows later, a late look notices.
+      if (now - sentAt < traits.confirmMs) return;
+      this.#setFrame(frame.frame_id, { silent: 1 });
+      return this.#giveUp(active, SILENT);
     }
     if (status.image_key !== active.baseline_key) {
       const resent = active.attempts > 1 ? " It had to be sent twice." : "";
@@ -772,18 +921,38 @@ export class FrameQueue {
         "It was sent twice, but the frame never reported that it is showing.",
       );
     }
+    if (!this.#known(frame.frame_id).present) {
+      return this.#giveUp(active, `The frame never reported that it is showing. ${LEFT}`);
+    }
+    // The newest picture is the one meant to stay, so an older one isn't sent again before it.
+    if (this.#waiting(frame.frame_id)) {
+      return this.#giveUp(
+        active,
+        "The frame never reported that it is showing, and a newer picture is waiting.",
+      );
+    }
+    if (wasRefused(active) && now - sentAt >= LATE_CHANGE_MS) {
+      return this.#giveUp(
+        active,
+        "The first try never showed, and the second was refused each time.",
+      );
+    }
     if (calls.freeAt("follow") !== null) {
       return this.#giveUp(
         active,
         "The frame never reported that it is showing, and the day's calls ran out before it could be sent again.",
       );
     }
-    this.#setTask(active.task_id, { state: "sending", sent_at: now, attempts: 2 });
-    await this.#deliver(
-      frame,
-      active.task_id,
-      " This is the second try, because the first changed nothing.",
-    );
+    // Reading the status may have taken a while.
+    const again = this.#options.clock.now();
+    if (isOver(active, again)) {
+      return this.#giveUp(
+        active,
+        "The frame never reported that it is showing, and its send_before came before it could be sent again.",
+      );
+    }
+    this.#setTask(active.task_id, { state: "sending", sent_at: again, attempts: 2 });
+    await this.#deliver(frame, active.task_id, active);
   }
 
   #giveUp(task: TaskRow, reason: string): void {
@@ -799,23 +968,50 @@ export class FrameQueue {
     this.#finishTask(task, "probably_showing", message);
     this.#setFrame(frame.frame_id, {
       image_key: status.image_key,
+      silent: 0,
       rested_from: now,
       changed_at: now,
       changed_by: "relay",
     });
   }
 
+  /** Asks the maker about a frame, and notes what it says, or that its state couldn't be had. */
+  async #status(
+    frame: FrameRow,
+    connection: LimitedConnection,
+    purpose: CallPurpose,
+  ): Promise<DeviceStatus> {
+    const before = this.#known(frame.frame_id).seen_at;
+    try {
+      const status = await connection.status(frame.device_id, purpose);
+      this.#noteHealth(frame, status);
+      return status;
+    } catch (error) {
+      const { failing_since, seen_at } = this.#known(frame.frame_id);
+      // Without a call left, the maker wasn't asked. And a newer look may have worked meanwhile.
+      if (!(error instanceof CallLimitError) && seen_at === before) {
+        const now = this.#options.clock.now();
+        this.#setFrame(frame.frame_id, { failing_since: Math.min(failing_since ?? now, now) });
+      }
+      throw error;
+    }
+  }
+
   #noteHealth(frame: FrameRow, { online, battery, firmware, extra }: DeviceStatus): void {
+    const now = this.#options.clock.now();
+    const { offline_since } = this.#known(frame.frame_id);
     this.#setFrame(frame.frame_id, {
-      online: online ? 1 : 0,
+      offline_since: online === false ? Math.min(offline_since ?? now, now) : null,
+      failing_since: null,
+      online: online === null ? null : Number(online),
       battery,
       firmware,
       status_extra: JSON.stringify(extra),
-      seen_at: this.#options.clock.now(),
+      seen_at: now,
     });
   }
 
-  #retryLater(task: TaskRow, reason: string): void {
+  #retryLater(task: TaskRow, reason: string, code: TaskError | null): void {
     const now = this.#options.clock.now();
     const since = task.failing_since ?? now;
     if (now - since >= GIVE_UP_MS) {
@@ -823,11 +1019,12 @@ export class FrameQueue {
         task,
         "failed",
         `${reason} It was tried for an hour. The frame was not changed.`,
+        code,
       );
       return;
     }
     if (!this.#known(task.frame_id).present) {
-      this.#finishTask(task, "failed", `${reason} ${LEFT}`);
+      this.#finishTask(task, "failed", `${reason} ${LEFT}`, "frame_unknown");
       return;
     }
     const newer = this.#waiting(task.frame_id);
@@ -850,10 +1047,16 @@ export class FrameQueue {
   }
 
   /** The picture itself is forgotten: the relay is not a place to keep pictures. */
-  #finishTask(task: TaskRow, state: TaskState, message: string): void {
+  #finishTask(
+    task: TaskRow,
+    state: TaskState,
+    message: string,
+    error_code: TaskError | null = null,
+  ): void {
     this.#setTask(task.task_id, {
       state,
       message,
+      error_code,
       image: null,
       extra: null,
       ended_at: this.#options.clock.now(),
@@ -883,10 +1086,10 @@ export class FrameQueue {
       "SELECT * FROM frames WHERE frame_id = ? AND present = 1",
       frameId,
     )[0];
-    if (!row) {
-      const known = this.#rows<{ frame_id: string }>(
-        "SELECT frame_id FROM frames WHERE present = 1 ORDER BY frame_id",
-      );
+    if (!row || !this.#options.offers(row.backend)) {
+      const known = this.#rows<{ frame_id: string; backend: string }>(
+        "SELECT frame_id, backend FROM frames WHERE present = 1 ORDER BY frame_id",
+      ).filter(({ backend }) => this.#options.offers(backend));
       throw new RelayError(
         "frame_not_found",
         `There is no frame called "${frameId}".`,
@@ -969,7 +1172,8 @@ export class FrameQueue {
     const { restMs, drawMs } = this.#options.traits(row.backend);
     const active = this.#active(row.frame_id);
     const rested = active
-      ? (active.sent_at ?? now) + drawMs + restMs
+      ? // Its rest starts when it is done with, and that can't be before now.
+        Math.max((active.sent_at ?? now) + drawMs, now) + restMs
       : (row.rested_from ?? now) + restMs;
     return Math.max(now, rested, this.#options.connection(row.backend)?.calls.freeAt("start") ?? 0);
   }
@@ -989,6 +1193,17 @@ export class FrameQueue {
     );
   }
 
+  /**
+   * Stays the same for as long as the picture does. The maker's own name for it can hold an address or a
+   * device id, so it is mixed with something that nobody knows.
+   */
+  #pictureKey({ frame_id, salt }: FrameRow, imageKey: string | null): string | null {
+    if (imageKey === null) return null;
+    const secret = salt ?? crypto.randomUUID();
+    if (!salt) this.#setFrame(frame_id, { salt: secret });
+    return createHash("sha256").update(`${secret} ${imageKey}`).digest("hex");
+  }
+
   #toView(row: FrameRow, all: FrameRow[]): FrameView {
     const traits = this.#options.traits(row.backend);
     const active = this.#active(row.frame_id);
@@ -998,10 +1213,15 @@ export class FrameQueue {
       this.#tasks("frame_id = ? ORDER BY seq DESC LIMIT 1", row.frame_id)[0];
     const sent = active ?? this.#lastSent(row.frame_id);
     const others = all.filter(
-      (other) => other !== row && other.model === row.model && other.firmware !== null,
+      (other) =>
+        other !== row &&
+        other.backend === row.backend &&
+        other.model === row.model &&
+        other.firmware !== null,
     );
     return {
       frame_id: row.frame_id,
+      maker: row.backend,
       name: row.name,
       room: row.room,
       model: row.model,
@@ -1024,6 +1244,10 @@ export class FrameQueue {
       checked_at: iso(row.seen_at),
       last_changed_at: iso(row.changed_at),
       last_changed_by: row.changed_by,
+      picture_key: this.#pictureKey(row, row.silent ? null : row.image_key),
+      offline_since: iso(row.offline_since),
+      checks_failing_since: iso(row.failing_since),
+      offline_is_normal: traits.offlineIsNormal,
       next_send_at: new Date(this.#nextSendAt(row)).toISOString(),
       last_sent: sent
         ? {
@@ -1055,20 +1279,31 @@ export class FrameQueue {
       sends_at: null,
       sent_at: iso(row.sent_at),
       finished_at: iso(row.ended_at),
+      send_before: iso(row.send_before),
+      error_code: row.error_code,
+      attempts: row.attempts,
     };
     if (row.state !== "waiting") return task;
 
     const now = this.#options.clock.now();
     const frame = this.#known(row.frame_id);
+    if (!this.#options.offers(frame.backend)) {
+      return { ...task, message: "It waits, because this relay doesn't offer its maker now." };
+    }
     const calls = this.#options.connection(frame.backend)?.calls;
     const callsFrom = calls?.freeAt("start") ?? 0;
     const at = Math.max(this.#nextSendAt(frame), row.not_before);
     task.sends_at = new Date(at).toISOString();
+    if (isOver(row, at)) {
+      task.message =
+        "The frame can't take it before its send_before, so it will probably not be sent.";
+      return task;
+    }
     const { whileWaiting } = this.#options;
     const withNote = (message: string) => (whileWaiting ? `${message} ${whileWaiting}` : message);
     if (row.message) return { ...task, message: withNote(row.message) };
     if (callsFrom === at && calls) {
-      task.message = `The relay has reached its daily limit of ${calls.limit} calls to the frames' maker. The picture waits, and is sent as soon as there are calls again.`;
+      task.message = `The relay has reached its daily limit of ${calls.limit} calls to ${calls.maker}. The picture waits, and is sent as soon as there are calls again.`;
     } else if (at > now) {
       task.message = `Waiting for the frame to rest. It will be sent in about ${inMinutes(at - now)}.`;
     } else task.message = "It is next to be sent, within seconds.";

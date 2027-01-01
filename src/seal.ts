@@ -34,12 +34,49 @@ export async function createKeyPair(): Promise<KeyPair> {
 export async function open(keys: KeyPair, backend: string, sealed: string): Promise<string> {
   const bytes = fromBase64Url(sealed);
   const oneTime = bytes.slice(0, POINT_BYTES);
-  const [theirs, ours] = await Promise.all([
-    crypto.subtle.importKey("raw", oneTime, CURVE, false, []),
-    crypto.subtle.importKey("jwk", JSON.parse(keys.privateKey) as JsonWebKey, CURVE, false, [
-      "deriveBits",
-    ]),
-  ]);
+  const ours = await crypto.subtle.importKey(
+    "jwk",
+    JSON.parse(keys.privateKey) as JsonWebKey,
+    CURVE,
+    false,
+    ["deriveBits"],
+  );
+  const key = await sharedKey(ours, oneTime, [...oneTime, ...fromBase64Url(keys.publicKey)]);
+  const text = await crypto.subtle.decrypt(
+    {
+      name: "AES-GCM",
+      iv: bytes.slice(POINT_BYTES, POINT_BYTES + IV_BYTES),
+      additionalData: encoder.encode(backend),
+    },
+    key,
+    bytes.slice(POINT_BYTES + IV_BYTES),
+  );
+  return new TextDecoder().decode(text);
+}
+
+/** Seals what a maker gives out only after the setup, in the same way as the browser does. */
+export async function seal(publicKey: string, backend: string, text: string): Promise<string> {
+  const pair = (await crypto.subtle.generateKey(CURVE, false, ["deriveBits"])) as CryptoKeyPair;
+  const oneTime = new Uint8Array(
+    (await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer,
+  );
+  const theirs = fromBase64Url(publicKey);
+  const key = await sharedKey(pair.privateKey, theirs, [...oneTime, ...theirs]);
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
+  const sealed = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: encoder.encode(backend) },
+    key,
+    encoder.encode(text),
+  );
+  return toBase64Url(new Uint8Array([...oneTime, ...iv, ...new Uint8Array(sealed)]));
+}
+
+async function sharedKey(
+  ours: CryptoKey,
+  theirPoint: Uint8Array<ArrayBuffer>,
+  salt: number[],
+): Promise<CryptoKey> {
+  const theirs = await crypto.subtle.importKey("raw", theirPoint, CURVE, false, []);
   // Cloudflare's types call the field "$public", but every runtime follows the standard.
   const algorithm = { name: "ECDH", public: theirs } as unknown as Parameters<
     typeof crypto.subtle.deriveBits
@@ -51,24 +88,18 @@ export async function open(keys: KeyPair, backend: string, sealed: string): Prom
     false,
     ["deriveKey"],
   );
-  const salt = new Uint8Array([...oneTime, ...fromBase64Url(keys.publicKey)]);
-  const key = await crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt, info: encoder.encode(INFO) },
+  return crypto.subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: new Uint8Array(salt),
+      info: encoder.encode(INFO),
+    },
     shared,
     { name: "AES-GCM", length: 256 },
     false,
-    ["decrypt"],
+    ["encrypt", "decrypt"],
   );
-  const text = await crypto.subtle.decrypt(
-    {
-      name: "AES-GCM",
-      iv: bytes.slice(POINT_BYTES, POINT_BYTES + IV_BYTES),
-      additionalData: encoder.encode(backend),
-    },
-    key,
-    bytes.slice(POINT_BYTES + IV_BYTES),
-  );
-  return new TextDecoder().decode(text);
 }
 
 /**
@@ -115,7 +146,14 @@ for (const form of document.querySelectorAll("form[data-key]")) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const button = form.querySelector("button");
-    button.disabled = true;
+    // A disabled button would lose the focus.
+    if (button.getAttribute("aria-disabled") === "true") return;
+    button.setAttribute("aria-disabled", "true");
+    const say = (role, text) => {
+      form.querySelector("[role=" + role + "]").textContent = text;
+    };
+    say("alert", "");
+    say("status", "Connecting. This can take a moment…");
     try {
       const values = {};
       for (const input of form.querySelectorAll("input[data-field]")) {
@@ -128,9 +166,12 @@ for (const form of document.querySelectorAll("form[data-key]")) {
       );
       form.submit();
     } catch {
-      button.disabled = false;
-      form.querySelector("[role=alert]").textContent =
-        "This browser couldn't seal the values, so nothing was sent. Try another browser.";
+      button.removeAttribute("aria-disabled");
+      say("status", "");
+      say(
+        "alert",
+        "This browser couldn't seal the values, so nothing was sent. Try another browser.",
+      );
     }
   });
   form.querySelector("button").disabled = false;

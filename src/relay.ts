@@ -7,6 +7,7 @@ import {
   type MakerFields,
 } from "./backends/backend.ts";
 import { CallLimit, CallLimitError, LimitedConnection } from "./calls.ts";
+import { download } from "./download.ts";
 import { RelayError } from "./errors.ts";
 import { fenced } from "./fence.ts";
 import type { Host, Sql } from "./host.ts";
@@ -14,7 +15,7 @@ import { createMcp } from "./mcp.ts";
 import { MAX_EXTRA_LENGTH, sha256Hex, takePicture } from "./picture.ts";
 import { FrameQueue, type FrameView, type Task, type TaskInput } from "./queue.ts";
 import { setUpTables } from "./schema.ts";
-import { createKeyPair, type KeyPair, open } from "./seal.ts";
+import { createKeyPair, type KeyPair, open, seal } from "./seal.ts";
 import {
   advice,
   compare,
@@ -28,6 +29,8 @@ import {
 } from "./version.ts";
 
 const MINUTE = 60_000;
+/** How long an answer waits for the makers' lists. */
+const LIST_WAIT_MS = 5_000;
 const SETUP_LINK_MS = 15 * MINUTE;
 /** The list of frames is asked for again when it is older than this and someone asks. */
 const LIST_AGE_MS = 60 * MINUTE;
@@ -66,6 +69,17 @@ export interface FrameList {
   limits: { backend: string; calls_per_day: number; calls_left: number; rest_minutes: number }[];
 }
 
+/** What an API key may do: everything, or only look at frames and send pictures. */
+export type KeyRights = "everything" | "pictures";
+
+export interface ApiKey {
+  /** Names the key without giving it away. */
+  id: string;
+  name: string;
+  rights: KeyRights;
+  created_at: string;
+}
+
 export interface SetupLink {
   url: string;
   expires_at: string;
@@ -75,9 +89,19 @@ export interface SetupLink {
 export type SetupForm = Pick<Backend, "id" | "title" | "fields" | "help"> & {
   /** The browser seals the credentials for the relay with this. */
   publicKey: string;
+  /** How many frames are connected. Null if this maker isn't. */
+  frames: number | null;
 };
 
 export type SetupResult = { ok: true; frames: number } | { ok: false; message: string };
+
+type KeyRow = { hash: string; name: string; created_at: number; rights: string | null };
+
+/** A key from before there were limits may do everything. Limits that this version doesn't know stay limits. */
+const rightsOf = ({ rights }: KeyRow): KeyRights =>
+  rights === null || rights === "everything" ? "everything" : "pictures";
+
+const idOf = ({ hash }: KeyRow): string => hash.slice(0, 16);
 
 const newSecret = (): string =>
   btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
@@ -128,6 +152,7 @@ export class Relay {
       connection: (backend) =>
         whyStopped(this.#latest()) ? null : (this.#connections.get(backend) ?? null),
       traits: (backend) => this.#backend(backend).traits,
+      offers: (backend) => this.#backends.has(backend),
       wake: () => this.#schedule(),
       whileWaiting: host.whileWaiting,
     });
@@ -263,26 +288,35 @@ export class Relay {
   /** REST requests. Null means that the API key is missing or wrong. */
   async handleApi(request: Request): Promise<Response | null> {
     const key = /^Bearer (.+)$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
-    const known =
-      key &&
-      this.#sql.exec("SELECT 1 FROM api_keys WHERE hash = ?", await sha256Hex(key)).toArray()
-        .length > 0;
-    return known ? handleApi(this, request) : null;
+    if (!key) return null;
+    const known = this.#sql
+      .exec<KeyRow>("SELECT * FROM api_keys WHERE hash = ?", await sha256Hex(key))
+      .toArray()[0];
+    return known ? handleApi(this, request, rightsOf(known)) : null;
   }
 
   // ---- What both MCP and REST offer
 
   async listFrames(): Promise<FrameList> {
     this.#mustBeSetUp();
-    for (const [id, connection] of this.#connections) {
+    const old = [...this.#connections].filter(([id]) => {
       const { listed_at } = this.#sql
         .exec<{ listed_at: number }>("SELECT listed_at FROM connections WHERE backend = ?", id)
         .one();
-      if (this.#clock.now() - listed_at < LIST_AGE_MS) continue;
-      // The list we have still serves when the maker doesn't answer.
-      await this.#readList(id, connection).catch((error: unknown) =>
-        console.warn("The list of frames could not be read.", String(error)),
+      return this.#clock.now() - listed_at >= LIST_AGE_MS;
+    });
+    if (old.length > 0) {
+      // All at once, so that no maker holds up the others. The list we have still serves when one
+      // doesn't answer, or not in time.
+      const reading = Promise.all(
+        old.map(([id, connection]) =>
+          this.#readList(id, connection).catch((error: unknown) =>
+            console.warn("The list of frames could not be read.", id, String(error)),
+          ),
+        ),
       );
+      this.#host.background(reading);
+      await within(LIST_WAIT_MS, reading);
     }
     await this.queue.refresh();
     return {
@@ -356,6 +390,7 @@ export class Relay {
       fields,
       help,
       publicKey,
+      frames: this.#connections.has(id) ? this.queue.countFrames(id) : null,
     }));
   }
 
@@ -379,7 +414,10 @@ export class Relay {
       console.error("The relay's own key could not be read.", String(error));
       return {
         ok: false,
-        message: "The relay can't get at its own key, so it can't open this. Try again.",
+        message:
+          error instanceof BackendError
+            ? error.message
+            : "The relay can't get at its own key, so it can't open this. Try again.",
       };
     }
     try {
@@ -396,6 +434,7 @@ export class Relay {
     const connection = this.#connect(backend, sealed);
     let devices: Awaited<ReturnType<Connection["listFrames"]>>;
     try {
+      await connection.pair();
       devices = await connection.listFrames();
     } catch (error) {
       const known = error instanceof BackendError || error instanceof CallLimitError;
@@ -431,20 +470,49 @@ export class Relay {
   // ---- API keys and limits on tries
 
   /** Shown once. Only its fingerprint is kept. */
-  async createApiKey(name: string): Promise<string> {
+  async createApiKey(name: string, rights: KeyRights): Promise<string> {
     const key = `ifr_${newSecret()}`;
     this.#sql.exec(
-      "INSERT INTO api_keys (hash, name, created_at) VALUES (?, ?, ?)",
+      "INSERT INTO api_keys (hash, name, rights, created_at) VALUES (?, ?, ?, ?)",
       await sha256Hex(key),
       name,
+      rights,
       this.#clock.now(),
     );
     this.mustBeStored();
     return key;
   }
 
+  /** The newest first. */
+  apiKeys(): ApiKey[] {
+    return this.#sql
+      .exec<KeyRow>("SELECT * FROM api_keys ORDER BY created_at DESC, hash")
+      .toArray()
+      .map((row) => ({
+        id: idOf(row),
+        name: row.name,
+        rights: rightsOf(row),
+        created_at: new Date(row.created_at).toISOString(),
+      }));
+  }
+
+  /** Gives the name of the key that lost its access, or null if there is no such key. */
+  deleteApiKey(id: string): string | null {
+    const row = this.#sql
+      .exec<KeyRow>("SELECT * FROM api_keys")
+      .toArray()
+      .find((each) => idOf(each) === id);
+    if (!row) return null;
+    this.#sql.exec("DELETE FROM api_keys WHERE hash = ?", row.hash);
+    // It may have made a link, and whoever opens that can replace the maker's credentials.
+    if (rightsOf(row) === "everything") this.#sql.exec("DELETE FROM setup_links");
+    this.mustBeStored();
+    return row.name;
+  }
+
   deleteApiKeys(): number {
     const { rowsWritten } = this.#sql.exec("DELETE FROM api_keys");
+    this.#sql.exec("DELETE FROM setup_links");
     this.mustBeStored();
     return rowsWritten;
   }
@@ -485,7 +553,7 @@ export class Relay {
     if (known) return known;
     const { publicKey, privateKey } = await createKeyPair();
     const { vault } = this.#host;
-    const stored = vault ? await vault.put(publicKey, privateKey) : privateKey;
+    const stored = vault ? await fromVault(vault.put(publicKey, privateKey)) : privateKey;
     // Another request may have made one in the meantime. The first one stays.
     this.#sql.exec(
       "INSERT OR IGNORE INTO key_pair (id, public_key, private_key) VALUES (1, ?, ?)",
@@ -499,12 +567,31 @@ export class Relay {
   async #openKeyPair(): Promise<KeyPair> {
     const { publicKey, privateKey } = await this.#keyPair();
     const { vault } = this.#host;
-    return { publicKey, privateKey: vault ? await vault.get(publicKey, privateKey) : privateKey };
+    if (!vault) return { publicKey, privateKey };
+    return { publicKey, privateKey: await fromVault(vault.get(publicKey, privateKey)) };
   }
 
   async #open(backend: string, sealed: string): Promise<Credentials> {
     return JSON.parse(await open(await this.#openKeyPair(), backend, sealed)) as Credentials;
   }
+
+  /** What a maker gives out only after the setup, such as a TV's token. Kept sealed too. */
+  readonly secrets = {
+    get: async (name: string): Promise<string | null> => {
+      const row = this.#sql
+        .exec<{ sealed: string }>("SELECT sealed FROM secrets WHERE name = ?", name)
+        .toArray()[0];
+      return row ? open(await this.#openKeyPair(), `secret ${name}`, row.sealed) : null;
+    },
+    set: async (name: string, value: string): Promise<void> => {
+      const { publicKey } = await this.#keyPair();
+      this.#sql.exec(
+        "INSERT OR REPLACE INTO secrets (name, sealed) VALUES (?, ?)",
+        name,
+        await seal(publicKey, `secret ${name}`, value),
+      );
+    },
+  };
 
   /** The credentials stay sealed here, and are opened for each call. */
   #connect(backend: Backend, sealed: string): LimitedConnection {
@@ -512,15 +599,32 @@ export class Relay {
       () => this.#open(backend.id, sealed),
       fenced(backend.reach, (deviceId) => this.queue.isFrame(backend.id, deviceId), this.#fetch),
     );
-    const { id, traits } = backend;
+    const { id, title, traits } = backend;
     const calls = new CallLimit({
       sql: this.#sql,
       backend: id,
+      maker: title,
       clock: this.#clock,
       limit: traits.callsPerDay,
       frames: () => this.queue.countFrames(id),
     });
-    return new LimitedConnection(connection, traits, calls);
+    return new LimitedConnection(this.#withLinks(backend, connection), traits, calls);
+  }
+
+  /** For a maker that takes files alone, downloads what is behind a link when it is sent. */
+  #withLinks({ takes, traits }: Backend, connection: Connection): Connection {
+    const { openLink } = this.#host;
+    if (takes.includes("url") || !openLink) return connection;
+    return {
+      ...connection,
+      send: async (deviceId, image, extra) => {
+        const file =
+          image.kind === "url"
+            ? await download(image.value, openLink, { maxBytes: traits.maxFileBytes })
+            : image;
+        await connection.send(deviceId, file, extra);
+      },
+    };
   }
 
   async #readList(backend: string, connection: LimitedConnection): Promise<void> {
@@ -530,12 +634,27 @@ export class Relay {
       this.#clock.now(),
       backend,
     );
-    this.queue.sync(backend, await connection.listFrames());
+    const devices = await connection.listFrames();
+    // Meanwhile the owner may have connected another account, whose frames these aren't.
+    if (this.#connections.get(backend) === connection) this.queue.sync(backend, devices);
   }
 
   #schedule(): void {
     if (this.#connections.size === 0) return;
     const at = Math.min(this.queue.nextAt() ?? Number.POSITIVE_INFINITY, this.#latestDueAt());
     this.#host.wakeAt(Math.max(at, this.#clock.now()));
+  }
+}
+
+/** Nothing was asked of a maker when this fails, and the owner may still unlock the vault. */
+async function fromVault(answer: Promise<string>): Promise<string> {
+  try {
+    return await answer;
+  } catch (cause) {
+    throw new BackendError(
+      "retry",
+      "The relay couldn't use its key in this computer's keychain. The owner may have to unlock the keychain, or allow it there.",
+      { cause },
+    );
   }
 }

@@ -4,7 +4,7 @@
     "title": "Image Frame Relay",
     "version": "v1",
     "summary": "Gets finished pictures onto digital picture frames, gently.",
-    "description": "The REST API of a relay that its owner runs. It passes finished pictures on to the maker of the frames, and never resizes, crops or recolours one.\n\n**Sending.** `POST /frames/{frame_id}/pictures` answers at once with a task. The relay sends the picture when the frame has rested, and nothing can skip that rest. Only the newest waiting picture for a frame is kept. Follow the task with `GET /tasks/{task_id}?wait=50`.\n\n**Errors.** Every error is JSON with a `code` for programs, and a `message` and a `next_step` for people. An address or method that isn't described here answers 404 with the code `not_found`, if the key is right. Where the relay runs has limits of its own, such as on the size of a request, and so has a proxy in front of it. Their errors may not be JSON.\n\n**What may be added.** Ignore fields and codes you don't know. The relay ignores fields it doesn't know in a request.\n\n**Times** are ISO 8601 in UTC."
+    "description": "The REST API of a relay that its owner runs. It passes finished pictures on to the maker of the frames, and never resizes, crops or recolours one.\n\n**Sending.** `POST /frames/{frame_id}/pictures` answers at once with a task. The relay sends the picture when the frame has rested, and nothing can skip that rest. Only the newest waiting picture for a frame is kept. Follow the task with `GET /tasks/{task_id}?wait=50`.\n\n**Errors.** Every error is JSON with a `code` for programs, and a `message` and a `next_step` for people. An address or method that isn't described here answers 404 with the code `not_found`, or 403 with `not_allowed` if the key may not do everything. Where the relay runs has limits of its own, such as on the size of a request, and so has a proxy in front of it. Their errors may not be JSON.\n\n**What may be added.** Ignore fields and codes you don't know. The relay ignores fields it doesn't know in a request.\n\n**Times** are ISO 8601 in UTC."
   },
   "servers": [
     {
@@ -121,7 +121,7 @@
         "operationId": "describeFrame",
         "tags": ["Frames"],
         "summary": "Note a frame's room and size",
-        "description": "Notes what the maker's API doesn't say, so that senders can prepare the right picture. The relay doesn't check pictures against it. What is left out stays as it is, and null forgets a value. A frame has both a width and a height or neither, so a change that leaves it with only one is refused. If the maker reports a room, that one replaces yours when the list is next read.",
+        "description": "Notes what the maker's API doesn't say, so that senders can prepare the right picture. The relay doesn't check pictures against it. What is left out stays as it is, and null forgets a value. A frame has both a width and a height or neither, so a change that leaves it with only one is refused. If the maker reports a room, that one replaces yours when the list is next read. It needs a key that may do everything.",
         "requestBody": {
           "required": true,
           "content": {
@@ -160,6 +160,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/NotAllowed"
           },
           "404": {
             "description": "`frame_not_found`: there is no such frame. `next_step` lists the frames there are. This is also the answer while no maker is connected.",
@@ -254,7 +257,7 @@
         "operationId": "sendPicture",
         "tags": ["Frames"],
         "summary": "Send a picture",
-        "description": "Queues a finished picture for the frame. It is passed on unchanged when the frame has rested. A picture that is still waiting for that frame is replaced, and its task ends as `replaced`.\n\nA call with a `request_id` that was used before, for the same frame, picture and `maker_fields`, sends nothing. It answers 202 with the task of the first call as it is now, which may be finished. The relay forgets a `request_id` together with its task.",
+        "description": "Queues a finished picture for the frame. It is passed on unchanged when the frame has rested. A picture that is still waiting for that frame is replaced, and its task ends as `replaced`.\n\nA call with a `request_id` that was used before, for the same frame, picture and `maker_fields`, sends nothing. It answers 202 with the task of the first call as it is now, which may be finished. The relay forgets a `request_id` together with its task. Another `send_before` in the repeated call changes nothing.",
         "requestBody": {
           "required": true,
           "content": {
@@ -353,7 +356,7 @@
         "operationId": "sendCommand",
         "tags": ["Frames"],
         "summary": "Send another command",
-        "description": "Rarely needed. Sends the frame a command of its maker's own API, other than a picture. It is passed on as given, also when the relay doesn't know it. It is never queued: it goes out at once or not at all. The frame rests after it.",
+        "description": "Rarely needed. Sends the frame a command of its maker's own API, other than a picture. It is passed on as given, also when the relay doesn't know it. It is never queued: it goes out at once or not at all. The frame rests after it. It needs a key that may do everything.",
         "requestBody": {
           "required": true,
           "content": {
@@ -390,6 +393,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/NotAllowed"
           },
           "404": {
             "description": "`frame_not_found`: there is no such frame. `next_step` lists the frames there are.",
@@ -548,7 +554,7 @@
         "operationId": "createSetupLink",
         "tags": ["Setting up"],
         "summary": "Make a setup link",
-        "description": "Makes a link for the owner to connect the relay to the frames' maker, or to replace the credentials. Give it only to the owner. The request has no body.",
+        "description": "Makes a link for the owner to connect the relay to the frames' maker, or to replace the credentials. Give it only to the owner. The request has no body. It needs a key that may do everything.",
         "responses": {
           "201": {
             "description": "The link.",
@@ -562,6 +568,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/NotAllowed"
           },
           "500": {
             "$ref": "#/components/responses/Internal"
@@ -578,7 +587,7 @@
       "key": {
         "type": "http",
         "scheme": "bearer",
-        "description": "An API key, which the owner makes at `/owner` on the relay."
+        "description": "An API key, which the owner makes at `/owner` on the relay, one for each app. It may do everything, or only look at frames, send pictures, and follow and cancel tasks. The owner can withdraw it at any time."
       }
     },
     "parameters": {
@@ -642,6 +651,16 @@
             }
           }
         }
+      },
+      "NotAllowed": {
+        "description": "`not_allowed`: this key may only look at frames and send pictures.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
       }
     },
     "schemas": {
@@ -682,6 +701,12 @@
             "minLength": 1,
             "maxLength": 200,
             "description": "Any text of your own. Repeating a call with the same one never sends twice."
+          },
+          "send_before": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2027-01-01T18:00:00Z",
+            "description": "From this time on, the relay doesn't start to send the picture, and doesn't send it a second time. If it still waits then, its task ends as `failed` with the `error_code` `expired`. It must be in the future. Left out: it waits for as long as it takes."
           }
         }
       },
@@ -759,7 +784,10 @@
           "created_at",
           "sends_at",
           "sent_at",
-          "finished_at"
+          "finished_at",
+          "send_before",
+          "error_code",
+          "attempts"
         ],
         "properties": {
           "task_id": {
@@ -811,7 +839,7 @@
           "sends_at": {
             "type": ["string", "null"],
             "format": "date-time",
-            "description": "While it waits: when it will probably be sent. Otherwise null."
+            "description": "While it waits: when it will probably be sent. Otherwise null. If this isn't before `send_before`, the picture will probably expire."
           },
           "sent_at": {
             "type": ["string", "null"],
@@ -822,6 +850,34 @@
             "type": ["string", "null"],
             "format": "date-time",
             "description": "When `finished` became true, or when an `unconfirmed` picture turned out to be showing. Null until then."
+          },
+          "send_before": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "From when it isn't sent any more, as the sender asked. Null if it doesn't expire."
+          },
+          "error_code": {
+            "type": ["string", "null"],
+            "enum": [
+              "offline",
+              "rate_limited",
+              "link_unreachable",
+              "no_answer",
+              "bad_picture",
+              "file_too_large",
+              "frame_full",
+              "not_authorized",
+              "frame_unknown",
+              "refused",
+              "limit_reached",
+              "expired",
+              null
+            ],
+            "description": "Why it is `failed`. Null in every other state, and when the reason has no name. More may be added.\n\nThe relay tries again for an hour before it fails with one of these. The code is the reason of the last try:\n- `offline`: the frame was offline.\n- `rate_limited`: the maker asked for fewer requests.\n- `link_unreachable`: the picture's link could not be opened.\n- `no_answer`: the maker could not be reached.\n- `limit_reached`: the relay's calls for the day were used up.\n\nIt also fails with these, at once if the maker says so when the picture is sent, and otherwise after an hour:\n- `bad_picture`: the picture can't be opened or read.\n- `file_too_large`: the file is too large for the maker.\n- `frame_full`: the frame has no room for more pictures.\n- `not_authorized`: the maker refused the owner's credentials.\n- `frame_unknown`: the frame is no longer in the maker's account.\n- `refused`: the maker refused for another reason.\n\nAnd with this one when its time is over:\n- `expired`: its `send_before` came before it could be sent."
+          },
+          "attempts": {
+            "type": "number",
+            "description": "How many tries may have reached the frame. 2 means that it was sent again, because the first try changed nothing. A try that the maker refused doesn't count."
           }
         }
       },
@@ -829,6 +885,7 @@
         "type": "object",
         "required": [
           "frame_id",
+          "maker",
           "name",
           "room",
           "model",
@@ -845,13 +902,22 @@
           "last_sent",
           "maker_fields",
           "max_file_bytes",
-          "task"
+          "task",
+          "picture_key",
+          "offline_since",
+          "checks_failing_since",
+          "offline_is_normal"
         ],
         "properties": {
           "frame_id": {
             "type": "string",
             "example": "hall",
             "description": "The frame's id. It stays the same when the frame is renamed."
+          },
+          "maker": {
+            "type": "string",
+            "example": "switchbot",
+            "description": "The relay's name for the frame's maker. It is the same as `backend` in the `limits` of that maker."
           },
           "name": {
             "type": "string",
@@ -881,7 +947,7 @@
           },
           "online": {
             "type": ["boolean", "null"],
-            "description": "Null until the maker has answered about this frame."
+            "description": "Null if the maker doesn't say, or hasn't answered about this frame yet."
           },
           "battery": {
             "type": ["number", "null"],
@@ -956,6 +1022,24 @@
               }
             ],
             "description": "The picture waiting or being sent, or else the last one. If one waits while another is being sent, this is the one that waits."
+          },
+          "picture_key": {
+            "type": ["string", "null"],
+            "description": "A name for the picture that the maker reports as current. It stays the same for as long as that picture does, and another picture has another one. The same picture on another frame has another one too. Null when the maker doesn't say. It doesn't say which task the picture came from. While a picture is being sent, this can be behind the one of the current picture."
+          },
+          "offline_since": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the relay first found the frame offline, if the maker has said so in every answer since. The relay looks about every 12 hours when nobody asks, so the frame may have gone offline earlier. Null if the last answer didn't say that it is offline, and for a frame that came back to the account, until the next answer."
+          },
+          "checks_failing_since": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the relay first failed to get this frame's state from the maker, if it has failed every time since. Until it works again, `online`, `battery` and `offline_since` are from `checked_at`. Null if the last try worked."
+          },
+          "offline_is_normal": {
+            "type": "boolean",
+            "description": "True for a frame that is often offline in daily use, such as a TV that is off or being watched. Then there is no need to tell its owner."
           }
         }
       },
@@ -983,7 +1067,7 @@
                 "backend": {
                   "type": "string",
                   "example": "switchbot",
-                  "description": "The relay's name for the maker."
+                  "description": "The relay's name for the maker. It is the same as `maker` on that maker's frames."
                 },
                 "calls_per_day": {
                   "type": "number",
@@ -1009,7 +1093,8 @@
           "image_url",
           "image_url_expires_at",
           "last_changed_at",
-          "last_changed_by"
+          "last_changed_by",
+          "picture_key"
         ],
         "properties": {
           "frame_id": {
@@ -1019,7 +1104,7 @@
           },
           "image_url": {
             "type": ["string", "null"],
-            "description": "The maker's own copy of the picture."
+            "description": "The maker's own link to its copy of the picture, as it is. Anyone who has it can open the picture until it expires. It may contain the maker's own id for the frame, so treat it as private."
           },
           "image_url_expires_at": {
             "type": ["string", "null"],
@@ -1035,6 +1120,10 @@
             "type": ["string", "null"],
             "enum": ["relay", "elsewhere", null],
             "description": "Who made that change: the relay, or something else such as the maker's app."
+          },
+          "picture_key": {
+            "type": ["string", "null"],
+            "description": "A name for the picture that the maker reports as current. It stays the same for as long as that picture does, and another picture has another one. The same picture on another frame has another one too. Null when the maker doesn't say. It doesn't say which task the picture came from. It is the same as the frame's `picture_key`, except while a picture is being sent, when the frame's can be behind."
           }
         }
       },
@@ -1067,6 +1156,7 @@
                 "enum": [
                   "invalid_input",
                   "unauthorized",
+                  "not_allowed",
                   "not_found",
                   "frame_not_found",
                   "task_not_found",

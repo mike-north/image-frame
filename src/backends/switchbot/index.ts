@@ -1,14 +1,20 @@
 import type { Reach } from "../../fence.ts";
 import {
+  BACKEND_REASONS,
   type Backend,
   BackendError,
-  type BackendFailure,
+  type BackendReason,
   type Connection,
   extraFields,
   type FrameTraits,
   type OpenCredentials,
 } from "../backend.ts";
-import { MAX_IMAGE_BYTES, SwitchBotClient, type SwitchBotClientOptions } from "./client.ts";
+import {
+  holdsAnId,
+  MAX_IMAGE_BYTES,
+  SwitchBotClient,
+  type SwitchBotClientOptions,
+} from "./client.ts";
 import { SwitchBotError } from "./errors.ts";
 
 const SECOND = 1000;
@@ -24,6 +30,7 @@ export const SWITCHBOT_TRAITS: FrameTraits = {
   // Real changes took 57 seconds or more. A stuck frame's status changed after about 8.
   suspiciouslyFastMs: 20 * SECOND,
   imageUrlMs: 20 * MINUTE,
+  offlineIsNormal: false,
 };
 
 const PICTURE_COMMAND = "uploadImage";
@@ -69,6 +76,7 @@ export function switchbot(options: Pick<SwitchBotClientOptions, "now"> = {}): Ba
     ],
     traits: SWITCHBOT_TRAITS,
     reach: SWITCHBOT_REACH,
+    takes: ["url", "base64"],
     pictureFields: ["imageUrl", "imageBase64"],
     refusal: (command) => {
       if (command.toLowerCase() === PICTURE_COMMAND.toLowerCase()) {
@@ -100,7 +108,7 @@ function connect(
           device_id: deviceId,
           name,
           model: deviceType,
-          extra: extraFields(raw, LIST_FIELDS, deviceId),
+          extra: extraFields(raw, LIST_FIELDS, deviceId, holdsAnId),
         })),
       ),
     status: (deviceId) =>
@@ -112,7 +120,7 @@ function connect(
           firmware,
           image_url: imageUrl,
           image_key: imageUrl && withoutSignature(imageUrl),
-          extra: extraFields(raw, STATUS_FIELDS, deviceId),
+          extra: extraFields(raw, STATUS_FIELDS, deviceId, holdsAnId),
         };
       }),
     send: (deviceId, { kind, value }, extra) =>
@@ -125,7 +133,12 @@ function connect(
       ),
     command: (deviceId, command, parameter) =>
       translated(async () =>
-        extraFields(await client.sendCommand(deviceId, command, parameter), [], deviceId),
+        extraFields(
+          await client.sendCommand(deviceId, command, parameter),
+          [],
+          deviceId,
+          holdsAnId,
+        ),
       ),
   };
 }
@@ -135,7 +148,8 @@ async function translated<T>(call: () => Promise<T>): Promise<T> {
     return await call();
   } catch (cause) {
     if (!(cause instanceof SwitchBotError)) throw cause;
-    throw new BackendError(failureFor(cause), messageFor(cause), { cause });
+    const reason = reasonFor(cause);
+    throw new BackendError(BACKEND_REASONS[reason], messageFor(cause), { reason, cause });
   }
 }
 
@@ -149,12 +163,31 @@ function withoutSignature(imageUrl: string): string {
   }
 }
 
-function failureFor(error: SwitchBotError): BackendFailure {
-  if (error.kind === "device_offline" || error.kind === "rate_limited") return "retry";
-  if (error.kind === "bad_picture") return "permanent";
-  if (error.kind === "network" || error.kind === "bad_response") return "unknown";
-  if ((error.httpStatus ?? 0) >= 500 || error.statusCode === 190) return "unknown";
-  return "permanent";
+function reasonFor(error: SwitchBotError): BackendReason {
+  switch (error.kind) {
+    case "device_offline":
+      return "offline";
+    case "rate_limited":
+      return "rate_limited";
+    case "bad_picture":
+      return "bad_picture";
+    case "network":
+    case "bad_response":
+      return "no_answer";
+  }
+  if ((error.httpStatus ?? 0) >= 500 || error.statusCode === 190) return "no_answer";
+  switch (error.kind) {
+    case "too_large":
+      return "file_too_large";
+    case "upload_limit":
+      return "frame_full";
+    case "unauthorized":
+      return "not_authorized";
+    case "device_not_found":
+      return "frame_unknown";
+    default:
+      return "refused";
+  }
 }
 
 function messageFor(error: SwitchBotError): string {
@@ -166,7 +199,7 @@ function messageFor(error: SwitchBotError): string {
     case "too_large":
       return "SwitchBot refused the picture because the file is too large.";
     case "bad_picture": {
-      const status = /status (\d{3})/.exec(error.message.split("failed").pop() ?? "")?.[1];
+      const status = error.linkStatus;
       return `SwitchBot couldn't open the picture${status ? ` (HTTP ${status})` : ""}. A link must still work when the picture is sent.`;
     }
     case "upload_limit":

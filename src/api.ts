@@ -1,18 +1,22 @@
 import { z } from "zod";
 import { CallLimitError } from "./calls.ts";
 import { asRelayError, RelayError } from "./errors.ts";
-import type { Relay } from "./relay.ts";
-import { command, frameDetails, picture, sending } from "./shapes.ts";
+import type { KeyRights, Relay } from "./relay.ts";
+import { command, frameDetails, picture, restSending } from "./shapes.ts";
 
 export const MAX_WAIT_SECONDS = 50;
 
-const sendJson = z.object({ ...picture, ...sending });
+const sendJson = z.object({ ...picture, ...restSending });
 
 /** The REST API, for programs. The caller has already been checked. */
-export async function handleApi(relay: Relay, request: Request): Promise<Response> {
+export async function handleApi(
+  relay: Relay,
+  request: Request,
+  rights: KeyRights,
+): Promise<Response> {
   try {
     await relay.mustBeReady();
-    const response = await route(relay, request);
+    const response = await route(relay, request, rights);
     relay.mustBeStored();
     return response;
   } catch (error) {
@@ -27,9 +31,27 @@ function withReason(error: RelayError): RelayError {
   return new RelayError("limit_reached", error.cause.message, error.nextStep);
 }
 
-async function route(relay: Relay, request: Request): Promise<Response> {
+/** All that a key for pictures may do. Whatever isn't here is refused, also what is added later. */
+const FOR_PICTURES = [
+  /^GET frames$/,
+  /^GET frames\/[^/]+$/,
+  /^GET frames\/[^/]+\/current-picture$/,
+  /^POST frames\/[^/]+\/pictures$/,
+  /^(GET|DELETE) tasks\/[^/]+$/,
+];
+
+async function route(relay: Relay, request: Request, rights: KeyRights): Promise<Response> {
   const url = new URL(request.url);
-  const path = url.pathname.replace(/^\/api\/v1\//, "").split("/");
+  const address = url.pathname.replace(/^\/api\/v1\//, "");
+  const asked = `${request.method} ${address}`;
+  if (rights !== "everything" && !FOR_PICTURES.some((allowed) => allowed.test(asked))) {
+    throw new RelayError(
+      "not_allowed",
+      "This API key may only look at frames and send pictures.",
+      "The owner can make a key that may do everything, on the relay's owner page.",
+    );
+  }
+  const path = address.split("/");
   const [collection, id = "", action] = path.map(decode);
   const is = (method: string, name: string, length: number) =>
     request.method === method && collection === name && path.length === length;
@@ -46,7 +68,12 @@ async function route(relay: Relay, request: Request): Promise<Response> {
     return Response.json(await relay.queue.currentPicture(id));
   }
   if (is("POST", "frames", 3) && action === "pictures") {
-    const task = await relay.send({ frame_id: id, ...parse(sendJson, await json(request)) });
+    const { send_before, ...input } = parse(sendJson, await json(request));
+    const task = await relay.send({
+      frame_id: id,
+      ...input,
+      ...(send_before && { send_before: Date.parse(send_before) }),
+    });
     return Response.json(task, {
       status: 202,
       headers: { Location: `/api/v1/tasks/${task.task_id}` },

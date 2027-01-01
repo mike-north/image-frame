@@ -1,9 +1,12 @@
 import type { Backend } from "../backends/backend.ts";
 import { createBackends, createFetch } from "../backends/index.ts";
+import { samsung } from "../backends/samsung/index.ts";
 import type { Sql, Vault } from "../host.ts";
 import { Relay } from "../relay.ts";
 import type { Upgrade } from "../version.ts";
 import { openDatabase } from "./database.ts";
+import { type LinkOptions, openLinks } from "./links.ts";
+import { SamsungHome, type SamsungOptions } from "./samsung/home.ts";
 
 /** The clock is read at least this often, because a timer stands still while a computer sleeps. */
 const MAX_SLEEP_MS = 30_000;
@@ -22,18 +25,23 @@ export interface OpenOptions {
   runsAs: "npx" | "docker";
   /** See `readVersionCheck`. Left out: true. */
   lookUpVersions?: boolean;
-  /** The makers it offers. Left out: every maker that can be reached from anywhere. */
+  /** The makers it offers. Left out: every maker, also those that can be reached only from home. */
   backends?: Backend[];
   /** The way to the makers. Left out: the internet. */
   fetch?: typeof fetch;
   vault?: Vault;
   whileWaiting?: string;
+  /** Only for tests, whose made-up TVs and servers are on this computer. */
+  samsungTvs?: Omit<SamsungOptions, "secrets">;
+  links?: LinkOptions;
 }
 
 export interface OpenRelay {
   relay: Relay;
   /** For what the host itself keeps, in tables of its own. */
   sql: Sql;
+  /** Resolves when it can't store anything any more, as on a full disk. Close it then, and open another. */
+  broken: Promise<void>;
   /**
    * Lets background work finish, for some seconds at most, and frees the folder. Answer the requests
    * that are under way first.
@@ -54,8 +62,10 @@ export function openRelay({
   fetch = createFetch(false),
   vault,
   whileWaiting,
+  samsungTvs,
+  links,
 }: OpenOptions): OpenRelay {
-  const { sql, store, close } = openDatabase(folder);
+  const { sql, store, broken, close } = openDatabase(folder);
   const working = new Set<Promise<unknown>>();
   let timer: NodeJS.Timeout | undefined;
   let wakeAt = Number.POSITIVE_INFINITY;
@@ -112,7 +122,16 @@ export function openRelay({
     }, wait);
   };
 
-  const makers = backends ? new Map(backends.map((each) => [each.id, each])) : createBackends();
+  const offered = backends ?? [...createBackends().values(), samsung()];
+  const makers = new Map(offered.map((each) => [each.id, each]));
+  const home = new SamsungHome({
+    ...samsungTvs,
+    secrets: {
+      get: (name) => relay.secrets.get(name),
+      set: (name, value) => relay.secrets.set(name, value),
+    },
+  });
+  const toMakers = home.over(fetch);
   const open = (): Relay =>
     new Relay({
       sql,
@@ -126,8 +145,9 @@ export function openRelay({
       fetch: async (input, init) => {
         // Otherwise a crash could forget what is being sent, and send it again.
         store();
-        return fetch(input, init);
+        return toMakers(input, init);
       },
+      openLink: openLinks(links),
       upgrade,
       runsAs,
       lookUpVersions,
@@ -147,6 +167,7 @@ export function openRelay({
   return {
     relay,
     sql,
+    broken,
     close: () => {
       closing ??= (async () => {
         clearTimeout(timer);

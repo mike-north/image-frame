@@ -1,4 +1,5 @@
-import { kindForHttpStatus, kindForStatusCode, SwitchBotError } from "./errors.ts";
+import { decoded, withoutSecrets } from "../backend.ts";
+import { kindForHttpStatus, kindForStatusCode, linkStatusIn, SwitchBotError } from "./errors.ts";
 import { type SwitchBotCredentials, signedHeaders } from "./sign.ts";
 
 export interface ArtFrame {
@@ -11,7 +12,8 @@ export interface ArtFrame {
 
 export interface ArtFrameStatus {
   deviceId: string;
-  online: boolean;
+  /** Null if SwitchBot doesn't say. Its documentation of the first AI Art Frame has no such field. */
+  online: boolean | null;
   /** 0 to 100. */
   battery: number | null;
   slideshow: boolean;
@@ -37,6 +39,18 @@ export interface SwitchBotClientOptions {
  * limit isn't documented.
  */
 export const MAX_IMAGE_BYTES = 750_000;
+
+const UUID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi;
+const ID = /(?<![0-9a-z])([0-9a-f]{2}[:-]?){5}[0-9a-f]{2}(?![0-9a-z])/gi;
+
+/**
+ * Whether a text seems to name a device, perhaps another one, such as a hub. SwitchBot's ids are 12
+ * hexadecimal digits. With only 0 to 9 it is more likely a time.
+ */
+export const holdsAnId = (text: string): boolean =>
+  [text, decoded(text)].some((each) =>
+    (each.replace(UUID, "").match(ID) ?? []).some((found) => /[a-f]/i.test(found)),
+  );
 
 type Json = Record<string, unknown>;
 
@@ -74,13 +88,21 @@ export class SwitchBotClient {
   }
 
   async getStatus(deviceId: string): Promise<ArtFrameStatus> {
-    const body = await this.#request("GET", `/v1.1/devices/${encodeURIComponent(deviceId)}/status`);
-    if (typeof body.onlineStatus !== "string") {
+    const body = await this.#request(
+      "GET",
+      `/v1.1/devices/${encodeURIComponent(deviceId)}/status`,
+      deviceId,
+    );
+    const { deviceType, onlineStatus, battery } = body;
+    // Only the first generation may leave it out. From any other frame such an answer is incomplete.
+    const isFirstGeneration =
+      onlineStatus === undefined && deviceType === "AI Art Frame" && typeof battery === "number";
+    if (typeof onlineStatus !== "string" && !isFirstGeneration) {
       throw new SwitchBotError("bad_response", "SwitchBot's answer had no frame status in it.");
     }
     return {
       deviceId,
-      online: body.onlineStatus === "online",
+      online: isFirstGeneration ? null : onlineStatus === "online",
       battery: typeof body.battery === "number" ? body.battery : null,
       slideshow: body.displayMode === 1,
       imageUrl: typeof body.imageUrl === "string" && body.imageUrl !== "" ? body.imageUrl : null,
@@ -103,15 +125,19 @@ export class SwitchBotClient {
 
   /** Any command, as SwitchBot names it. Gives what is in its answer. */
   sendCommand(deviceId: string, command: string, parameter: unknown): Promise<Json> {
-    return this.#request("POST", `/v1.1/devices/${encodeURIComponent(deviceId)}/commands`, {
-      commandType: "command",
-      command,
-      parameter,
-    });
+    const path = `/v1.1/devices/${encodeURIComponent(deviceId)}/commands`;
+    return this.#request("POST", path, deviceId, { commandType: "command", command, parameter });
   }
 
-  async #request(method: "GET" | "POST", path: string, payload?: Json): Promise<Json> {
-    const headers = await signedHeaders(await this.#credentials(), this.#now(), this.#nonce());
+  /** `deviceId` is the device that it's about, so that an error never names it. */
+  async #request(
+    method: "GET" | "POST",
+    path: string,
+    deviceId = "",
+    payload?: Json,
+  ): Promise<Json> {
+    const credentials = await this.#credentials();
+    const headers = await signedHeaders(credentials, this.#now(), this.#nonce());
     let response: Response;
     let text: string;
     try {
@@ -135,11 +161,18 @@ export class SwitchBotClient {
       json = undefined;
     }
     const message = isObject(json) && typeof json.message === "string" ? json.message : "";
+    const { token, secret } = credentials;
+    // Without a device to look for, such as in the list, nothing is quoted.
+    const quoted =
+      deviceId === "" || holdsAnId(message)
+        ? ""
+        : withoutSecrets(message, [token, secret, deviceId]);
+    const said = quoted && `: ${quoted}`;
 
     if (!response.ok) {
       throw new SwitchBotError(
         kindForHttpStatus(response.status),
-        `SwitchBot answered HTTP ${response.status}${message ? `: ${message}` : ""}`,
+        `SwitchBot answered HTTP ${response.status}${said}.`,
         { httpStatus: response.status },
       );
     }
@@ -151,8 +184,12 @@ export class SwitchBotClient {
     if (json.statusCode !== 100) {
       throw new SwitchBotError(
         kindForStatusCode(json.statusCode, message),
-        `SwitchBot answered status ${json.statusCode}${message ? `: ${message}` : ""}`,
-        { httpStatus: response.status, statusCode: json.statusCode },
+        `SwitchBot answered status ${json.statusCode}${said}.`,
+        {
+          httpStatus: response.status,
+          statusCode: json.statusCode,
+          linkStatus: linkStatusIn(message),
+        },
       );
     }
     return isObject(json.body) ? json.body : {};

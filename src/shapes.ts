@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TASK_STATES } from "./queue.ts";
+import { TASK_ERRORS, TASK_STATES } from "./queue.ts";
 
 const requestId = z
   .string()
@@ -134,3 +134,26 @@ export const currentPicture = z.object({
 });
 
 export const setupLink = z.object({ url: z.string(), expires_at: time });
+
+// ---- Only in the REST API, because the tools are frozen
+
+export const restSending = { ...sending, send_before: z.iso.datetime({ offset: true }).optional() };
+
+export const restTask = task.extend({
+  send_before: time.nullable(),
+  error_code: z.enum(TASK_ERRORS).nullable(),
+  attempts: z.number(),
+});
+
+export const restFrame = frame.extend({
+  maker: z.string(),
+  picture_key: z.string().nullable(),
+  offline_since: time.nullable(),
+  checks_failing_since: time.nullable(),
+  offline_is_normal: z.boolean(),
+  task: restTask.nullable(),
+});
+
+export const restFrameList = frameList.extend({ frames: z.array(restFrame) });
+
+export const restCurrentPicture = currentPicture.extend({ picture_key: z.string().nullable() });

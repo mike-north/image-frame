@@ -7,6 +7,7 @@ import { FakeSwitchBot } from "../../src/backends/switchbot/fake.ts";
 import { FolderInUseError, openDatabase } from "../../src/node/database.ts";
 import { type OpenOptions, openRelay } from "../../src/node/open.ts";
 import { readVersionCheck } from "../../src/node/version-check.ts";
+import { setUp } from "../../src/setup.ts";
 import { LATEST_URL } from "../../src/version.ts";
 import { sealFor } from "../seal.ts";
 import { tempFolder } from "./temp.ts";
@@ -75,7 +76,8 @@ const picture = { frame_id: "hall", image_url: "https://art.example/a.png" };
 
 it("sends a picture once the frame has rested, without being asked again", async () => {
   const { fake, open } = setting();
-  const opened = open({ whileWaiting: "Keep the app open." });
+  const mayConnect = vi.fn(() => false);
+  const opened = open({ whileWaiting: "Keep the app open.", links: { mayConnect } });
   await connect(opened, fake);
   await pass(10_000);
   const task = await opened.relay.send(picture);
@@ -84,6 +86,8 @@ it("sends a picture once the frame has rested, without being asked again", async
   await pass(9 * MINUTE);
   expect(opened.relay.queue.task(task.task_id)).toMatchObject({ state: "probably_showing" });
   expect(fake.uploads.map(({ image }) => image)).toEqual([picture.image_url]);
+  // S8: this maker opens links itself.
+  expect(mayConnect).not.toHaveBeenCalled();
   await opened.close();
 });
 
@@ -226,6 +230,24 @@ it("S4: leaves the private key to a vault when there is one", async () => {
     private_key: "elsewhere",
   });
   expect(kept.size).toBe(1);
+
+  const refusing = open({
+    folder: tempFolder(),
+    vault: { ...vault, put: () => Promise.reject(new Error("denied")) },
+  });
+  const { url } = await refusing.relay.createSetupLink("http://localhost");
+  const page = await setUp(new Request(url), refusing.relay, url.split("/").at(-1) ?? "");
+  expect(page.status).toBe(503);
+  expect(await page.text()).toContain("unlock the keychain");
+  await refusing.close();
+
+  // Locked later, when the frame is known and rested.
+  await pass(10 * MINUTE);
+  vault.get = async () => {
+    throw new Error("locked");
+  };
+  const command = { frame_id: "hall", command: "next" };
+  await expect(opened.relay.sendCommand(command)).rejects.toThrow("unlock the keychain");
   await opened.close();
 });
 

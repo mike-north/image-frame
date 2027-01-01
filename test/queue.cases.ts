@@ -19,7 +19,10 @@ const picture = (name: string) => ({
 
 type Context = Awaited<ReturnType<typeof create>>;
 
-async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: number }) {
+async function create(
+  sql: Sql,
+  options: { rested?: boolean; callsPerDay?: number; firstGeneration?: boolean },
+) {
   setUpTables(sql);
   const clock = { time: 1_800_000_000_000, now: () => clock.time };
   const fake = new FakeSwitchBot(
@@ -27,22 +30,36 @@ async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: numbe
       deviceId: `device-${name}`,
       name,
       imageUrl: `https://images.example/original-${name}.jpg?sig=1`,
+      firstGeneration: options.firstGeneration ?? false,
     })),
     clock.now,
   );
   const backend = switchbot({ now: clock.now });
+  let slowness = 0;
   const makeQueue = () => {
     const calls: CallLimit = new CallLimit({
       sql,
       clock,
+      maker: "SwitchBot",
       backend: "switchbot",
       limit: options.callsPerDay ?? 1000,
       frames: () => 2,
     });
     const connection = new LimitedConnection(
       backend.connect(
-        async () => ({ token: fake.token, secret: fake.secret }),
-        fenced(backend.reach, (id) => id.startsWith("device-"), fake.fetch),
+        async () => {
+          if (context.locked) throw new Error("The credentials could not be opened.");
+          return { token: fake.token, secret: fake.secret };
+        },
+        fenced(
+          backend.reach,
+          (id) => id.startsWith("device-"),
+          async (input, init) => {
+            clock.time += slowness;
+            if (context.unreachable) throw new TypeError("connection reset");
+            return fake.fetch(input, init);
+          },
+        ),
       ),
       backend.traits,
       calls,
@@ -51,6 +68,7 @@ async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: numbe
       sql,
       clock,
       connection: () => connection,
+      offers: () => true,
       traits: () => backend.traits,
       wake: () => {},
     });
@@ -60,6 +78,10 @@ async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: numbe
     clock,
     fake,
     queue: makeQueue(),
+    /** True while no call gets through to the maker. */
+    unreachable: false,
+    /** True while the relay can't open the credentials for the maker. */
+    locked: false,
     /** Jumps from one alarm to the next, as the relay does. */
     async pass(ms: number) {
       const end = clock.time + ms;
@@ -78,6 +100,10 @@ async function create(sql: Sql, options: { rested?: boolean; callsPerDay?: numbe
     send: (name: string, input: Partial<Parameters<FrameQueue["add"]>[0]> = {}) =>
       context.queue.add({ frame_id: "one", picture: picture(name), ...input }).task_id,
     sent: () => fake.uploads.map(({ image }) => image),
+    /** Every answer of the maker takes this long from now on. */
+    behaveSlowly: (ms: number) => {
+      slowness = ms;
+    },
     behave: (...behaviors: FakeUploadBehavior[]) => fake.nextUploads.push(...behaviors),
     storedPictures: () =>
       sql.exec("SELECT count(*) AS count FROM tasks WHERE image IS NOT NULL").one().count,
@@ -101,6 +127,177 @@ export function queueCases(withSql: WithSql): void {
     run: (t: Context) => Promise<void>,
     options: Parameters<typeof create>[1] = {},
   ) => it(name, () => withSql(async (sql) => run(await create(sql, options))));
+
+  describe("a picture with send_before", () => {
+    const soon = (t: Context, ms: number) => ({ send_before: t.clock.time + ms });
+    const expired = { state: "failed", error_code: "expired", sent_at: null, attempts: 0 };
+
+    test("isn't sent from then on, whatever kept it waiting", async (t) => {
+      t.send("A");
+      await t.pass(2 * MINUTE);
+      // The frame rests for longer than this.
+      const resting = t.send("B", soon(t, 3 * MINUTE));
+      await t.pass(3 * MINUTE - 1);
+      expect(t.state(resting)).toBe("waiting");
+      await t.pass(1);
+      expect(t.queue.task(resting)).toMatchObject(expired);
+
+      await t.pass(7 * MINUTE);
+      t.fake.setOnline("device-one", false);
+      const offline = t.send("C", soon(t, 10 * MINUTE));
+      await t.pass(11 * MINUTE);
+      expect(t.queue.task(offline)).toMatchObject(expired);
+      expect(t.storedPictures()).toBe(0);
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("isn't sent when the relay wakes up too late", async (t) => {
+      const id = t.send("A", soon(t, MINUTE));
+      t.clock.time += MINUTE;
+      await t.queue.tick();
+      expect(t.queue.task(id)).toMatchObject(expired);
+      expect(t.sent()).toEqual([]);
+    });
+
+    test("isn't sent a second time from then on", async (t) => {
+      t.behave("ignored", "ignored");
+      const id = t.send("A", soon(t, 2 * MINUTE));
+      await t.pass(10 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({
+        state: "unconfirmed",
+        error_code: null,
+        attempts: 1,
+        message: expect.stringContaining("send_before"),
+      });
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("isn't sent a second time when the maker takes long to answer", async (t) => {
+      t.behave("ignored", "ignored");
+      const id = t.send("A", soon(t, 3 * MINUTE + 10 * SECOND));
+      await t.pass(2 * MINUTE);
+      t.behaveSlowly(20 * SECOND);
+      await t.pass(5 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("isn't called failed when it ends after a refused second try", async (t) => {
+      t.behave("ignored", "rate_limited", "ignored");
+      const id = t.send("A", soon(t, 4 * MINUTE));
+      await t.pass(20 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({
+        state: "unconfirmed",
+        error_code: null,
+        attempts: 1,
+        message: expect.stringContaining("send_before"),
+      });
+      expect(t.sent()).toEqual(["A", "A"]);
+    });
+
+    test("ends on time while another picture is on its way", async (t) => {
+      t.behave("ignored", "ignored");
+      t.send("A");
+      await t.pass(MINUTE);
+      const id = t.send("B", soon(t, MINUTE));
+      expect(t.queue.task(id).message).toContain("probably not be sent");
+      await t.pass(MINUTE);
+      expect(t.queue.task(id)).toMatchObject(expired);
+    });
+
+    test("is followed to the end once it was sent", async (t) => {
+      const id = t.send("A", soon(t, 30 * SECOND));
+      await t.pass(2 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({ state: "probably_showing", attempts: 1 });
+    });
+
+    test("can't come from the past, but a repeated call still gets its task", async (t) => {
+      const waiting = t.send("A", { request_id: "r1", ...soon(t, MINUTE) });
+      expect(() => t.send("B", soon(t, 0))).toThrow("already over");
+      expect(t.state(waiting)).toBe("waiting");
+      await t.pass(2 * MINUTE);
+      expect(t.send("A", { request_id: "r1", ...soon(t, -MINUTE) })).toBe(waiting);
+    });
+  });
+
+  describe("a failed task", () => {
+    const failed = (code: string) => ({ state: "failed", error_code: code });
+
+    test("says why in a code", async (t) => {
+      for (const [behavior, code] of [
+        ["dead_link", "bad_picture"],
+        ["too_large", "file_too_large"],
+        ["upload_limit", "frame_full"],
+      ] as const) {
+        t.behave(behavior);
+        const id = t.send(code);
+        await t.pass(MINUTE);
+        expect(t.queue.task(id)).toMatchObject({ ...failed(code), attempts: 0 });
+      }
+      t.behave(...Array<"rate_limited">(20).fill("rate_limited"));
+      const refused = t.send("A");
+      await t.pass(HOUR + MINUTE);
+      expect(t.queue.task(refused)).toMatchObject({ ...failed("rate_limited"), attempts: 0 });
+      t.fake.nextUploads.length = 0;
+      t.fake.setOnline("device-one", false);
+      const offline = t.send("A");
+      await t.pass(MINUTE);
+      expect(t.queue.task(offline)).toMatchObject({ state: "waiting", error_code: null });
+      await t.pass(HOUR + MINUTE);
+      expect(t.queue.task(offline)).toMatchObject({ ...failed("offline"), attempts: 0 });
+      const left = t.send("B");
+      t.queue.sync("switchbot", []);
+      expect(t.queue.task(left)).toMatchObject(failed("frame_unknown"));
+    });
+
+    test("names a refusal that came while the frame was looked at", async (t) => {
+      const id = t.send("A");
+      t.sql.exec("UPDATE frames SET device_id = 'device-gone' WHERE frame_id = 'one'");
+      await t.pass(HOUR + 20 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject(failed("frame_unknown"));
+    });
+  });
+
+  describe("a picture's key", () => {
+    const key = (t: Context, frame = "one") => t.queue.frame(frame).picture_key;
+
+    test("stays while the picture does, and is the same wherever it is given", async (t) => {
+      const first = key(t);
+      expect(first).toMatch(/^[0-9a-f]{64}$/);
+      expect(await t.queue.currentPicture("one")).toMatchObject({ picture_key: first });
+      await t.pass(HOUR);
+      t.restart();
+      expect(key(t)).toBe(first);
+      t.send("A");
+      await t.pass(3 * MINUTE);
+      expect(key(t)).not.toBe(first);
+      expect(await t.queue.currentPicture("one")).toMatchObject({ picture_key: key(t) });
+    });
+
+    test("differs between frames that show the same", async (t) => {
+      for (const one of ["one", "two"]) {
+        t.fake.changeElsewhere(`device-${one}`, "https://images.example/same.jpg");
+        await t.queue.currentPicture(one);
+      }
+      expect(key(t)).not.toBe(key(t, "two"));
+    });
+
+    it("can't be worked out without the relay's own secret", async () => {
+      const keys = new Set<string | null>();
+      for (let relays = 0; relays < 2; relays++) {
+        await withSql(async (sql) => {
+          keys.add(key(await create(sql, {})));
+        });
+      }
+      expect(keys.size).toBe(2);
+    });
+
+    test("is null while the maker doesn't say", async (t) => {
+      t.fake.learn("device-one", { reported: { imageUrl: "" } });
+      expect(await t.queue.currentPicture("one")).toMatchObject({ picture_key: null });
+      expect(key(t)).toBeNull();
+    });
+  });
 
   describe("sending", () => {
     test("sends the exact file and reports it once the status changes", async (t) => {
@@ -203,6 +400,148 @@ export function queueCases(withSql: WithSql): void {
     expect(t.sent()).toEqual(["A", "A"]);
   });
 
+  describe("how a frame is doing", () => {
+    const health = (t: Context) => {
+      const { online, battery, checked_at, offline_since, checks_failing_since } =
+        t.queue.frame("one");
+      return { online, battery, checked_at, offline_since, checks_failing_since };
+    };
+    /** Looks an hour later, and says when that was. */
+    const look = async (t: Context) => {
+      t.clock.time += HOUR;
+      await t.queue.refresh(["one"]);
+      return new Date(t.clock.time).toISOString();
+    };
+    const fine = { online: true, offline_since: null, checks_failing_since: null };
+
+    test("says since when it is offline, until it is back", async (t) => {
+      expect(health(t)).toMatchObject(fine);
+      expect(t.queue.frame("one").offline_is_normal).toBe(false);
+      t.fake.setOnline("device-one", false);
+      const since = await look(t);
+      expect(health(t)).toMatchObject({ online: false, offline_since: since });
+      const later = await look(t);
+      expect(health(t)).toMatchObject({ checked_at: later, offline_since: since });
+      t.restart();
+      expect(health(t)).toMatchObject({ offline_since: since });
+      t.fake.setOnline("device-one", true);
+      await look(t);
+      expect(health(t)).toMatchObject(fine);
+      t.fake.setOnline("device-one", false);
+      const again = await look(t);
+      expect(health(t)).toMatchObject({ offline_since: again });
+    });
+
+    test("says since when the maker doesn't answer, and keeps what it said last", async (t) => {
+      t.fake.setOnline("device-one", false);
+      const since = await look(t);
+      const before = health(t);
+      t.unreachable = true;
+      const failing = await look(t);
+      await look(t);
+      expect(health(t)).toEqual({ ...before, checks_failing_since: failing });
+      expect(t.queue.frame("two").checks_failing_since).toBeNull();
+      t.unreachable = false;
+      await look(t);
+      expect(health(t)).toMatchObject({ offline_since: since, checks_failing_since: null });
+    });
+
+    test("notices it when the relay can't open its credentials", async (t) => {
+      t.locked = true;
+      const failing = await look(t);
+      expect(health(t)).toMatchObject({ online: true, checks_failing_since: failing });
+    });
+
+    test("doesn't let an older look that fails late undo a newer one", async (t) => {
+      let fail = () => {};
+      const { fetch } = t.fake;
+      const hanging = () =>
+        new Promise((_, reject) => {
+          fail = () => reject(new TypeError("connection reset"));
+        });
+      Object.assign(t.fake, { fetch: hanging });
+      t.clock.time += HOUR;
+      const older = t.queue.refresh(["one"]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      Object.assign(t.fake, { fetch });
+      t.restart();
+      await look(t);
+      fail();
+      await older;
+      expect(health(t)).toMatchObject(fine);
+    });
+
+    test("starts anew when a frame comes back to the account", async (t) => {
+      const two = { device_id: "device-two", name: "Two", model: "AI Art Frame 2", extra: {} };
+      const one = { ...two, device_id: "device-one", name: "One" };
+      t.fake.setOnline("device-one", false);
+      const since = await look(t);
+      t.queue.sync("switchbot", [one, two]);
+      expect(health(t)).toMatchObject({ offline_since: since });
+      t.queue.sync("switchbot", [two]);
+      t.queue.sync("switchbot", [one, two]);
+      expect(health(t)).toMatchObject({ offline_since: null, checks_failing_since: null });
+    });
+
+    test("never names a time to come when the clock was set back", async (t) => {
+      t.fake.setOnline("device-one", false);
+      await look(t);
+      t.clock.time -= 5 * HOUR;
+      await t.queue.currentPicture("one").catch(() => {});
+      const now = new Date(t.clock.time).toISOString();
+      expect(health(t)).toMatchObject({ offline_since: now });
+      t.clock.time -= 5 * HOUR;
+      t.unreachable = true;
+      await t.queue.currentPicture("one").catch(() => {});
+      expect(health(t).checks_failing_since).toBe(new Date(t.clock.time).toISOString());
+    });
+
+    test("knows a frame that was offline before the relay kept the time", async (t) => {
+      t.fake.setOnline("device-one", false);
+      const since = await look(t);
+      t.sql.exec("ALTER TABLE frames DROP COLUMN offline_since");
+      t.sql.exec("ALTER TABLE frames DROP COLUMN failing_since");
+      setUpTables(t.sql);
+      await look(t);
+      expect(health(t)).toMatchObject({ offline_since: since });
+      expect(t.queue.frame("two").offline_since).toBeNull();
+    });
+
+    test("notices it while it follows a picture too", async (t) => {
+      t.send("A");
+      await t.pass(5 * SECOND);
+      t.unreachable = true;
+      await t.pass(2 * MINUTE);
+      expect(health(t).checks_failing_since).not.toBeNull();
+      t.unreachable = false;
+      await t.pass(10 * MINUTE);
+      expect(health(t)).toMatchObject(fine);
+    });
+
+    test(
+      "doesn't blame the maker when the day's calls are used up",
+      async (t) => {
+        for (let count = 0; count < 20; count++) {
+          await t.queue.currentPicture("two").catch(() => {});
+        }
+        const before = health(t);
+        await look(t);
+        expect(health(t)).toEqual(before);
+      },
+      { callsPerDay: 20 },
+    );
+
+    test(
+      "says nothing about a frame that doesn't say",
+      async (t) => {
+        t.fake.setOnline("device-one", false);
+        await look(t);
+        expect(health(t)).toMatchObject({ online: null, offline_since: null });
+      },
+      { firstGeneration: true },
+    );
+  });
+
   describe("when something goes wrong", () => {
     test("sends once more when success changed nothing", async (t) => {
       t.behave("ignored");
@@ -247,6 +586,109 @@ export function queueCases(withSql: WithSql): void {
       expect(t.queue.task(id).message).toMatch(/upload limit/);
     });
 
+    /** Those that may have reached the frame. */
+    const taken = (t: Context) =>
+      t.fake.uploads.filter(({ behavior }) => /ignored|normal|network_error/.test(behavior));
+
+    test("S11: counts a try from before a refused one, and sends at most twice", async (t) => {
+      t.behave("ignored", "rate_limited", "ignored", "ignored");
+      const id = t.send("A");
+      await t.pass(4 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({ state: "sent" });
+      expect(t.queue.task(id).message).toMatch(/second was refused.*tried again/);
+      await t.pass(2 * HOUR);
+      expect(t.state(id)).toBe("unconfirmed");
+      expect(t.fake.uploads).toHaveLength(3);
+      expect(taken(t)).toHaveLength(2);
+    });
+
+    test("S11: sends the second try once the maker takes it again", async (t) => {
+      t.behave("ignored", "rate_limited", "offline");
+      const id = t.send("A");
+      await t.pass(25 * MINUTE);
+      expect(t.state(id)).toBe("probably_showing");
+      expect(taken(t)).toHaveLength(2);
+    });
+
+    test("never says that nothing was changed once a try was accepted", async (t) => {
+      for (const last of ["upload_limit", "rate_limited"] as const) {
+        t.behave("ignored", ...Array<typeof last>(20).fill(last));
+        const start = t.clock.time;
+        const id = t.send("A");
+        await t.pass(50 * MINUTE);
+        expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+        expect(Date.parse(t.queue.task(id).sent_at ?? "")).toBe(start);
+        expect(t.queue.task(id).message).toMatch(/second was refused/);
+        expect(t.queue.task(id).message).not.toMatch(/not changed|not sent/);
+        t.fake.nextUploads.length = 0;
+      }
+    });
+
+    test("doesn't send an older picture again while a newer one waits", async (t) => {
+      t.behave("ignored");
+      const old = t.send("A");
+      await t.pass(MINUTE);
+      const id = t.send("B");
+      await t.pass(15 * MINUTE);
+      expect(t.queue.task(old)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+      expect(t.queue.task(old).message).toMatch(/newer picture/);
+      expect(t.state(id)).toBe("probably_showing");
+      expect(t.sent()).toEqual(["A", "B"]);
+    });
+
+    test("doesn't send a picture again to a frame that has left", async (t) => {
+      t.behave("ignored");
+      const id = t.send("A");
+      await t.pass(MINUTE);
+      t.queue.sync("switchbot", []);
+      await t.pass(10 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("S11: sends only once if the maker never says what is showing", async (t) => {
+      t.sql.exec("UPDATE frames SET image_key = NULL");
+      t.fake.learn("device-one", { reported: { imageUrl: "" } });
+      t.behave("ignored", "ignored");
+      const id = t.send("A");
+      await t.pass(HOUR);
+      expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("S6: takes no command while a refused second try may still go out", async (t) => {
+      t.behave("ignored", ...Array<"rate_limited">(20).fill("rate_limited"));
+      const id = t.send("A");
+      await t.pass(13 * MINUTE);
+      expect(t.state(id)).toBe("sent");
+      await expect(t.queue.command("one", "next", {})).rejects.toThrow("resting");
+      const next = t.send("B");
+      const promised = Date.parse(t.queue.task(next).sends_at ?? "");
+      expect(promised).toBeGreaterThanOrEqual(t.clock.time + 6 * MINUTE);
+    });
+
+    test("lets a newer picture go first even if the maker stops answering", async (t) => {
+      t.behave("ignored", "rate_limited");
+      const old = t.send("A");
+      await t.pass(4 * MINUTE);
+      t.sql.exec("UPDATE frames SET device_id = 'device-gone' WHERE frame_id = 'one'");
+      t.send("B");
+      await t.pass(2 * MINUTE);
+      expect(t.queue.task(old)).toMatchObject({ state: "unconfirmed", attempts: 1 });
+    });
+
+    test("lets a newer picture go first when the second try is refused", async (t) => {
+      t.behave("ignored", "rate_limited");
+      const old = t.send("A");
+      await t.pass(4 * MINUTE);
+      const id = t.send("B");
+      await t.pass(2 * MINUTE);
+      expect(t.state(old)).toBe("unconfirmed");
+      await t.pass(9 * MINUTE);
+      expect(t.state(id)).toBe("probably_showing");
+      expect(t.sent()).toEqual(["A", "A", "B"]);
+    });
+
     test("tries again after a rate limit", async (t) => {
       t.behave("rate_limited");
       const id = t.send("A");
@@ -264,6 +706,54 @@ export function queueCases(withSql: WithSql): void {
       expect(t.state(id)).toBe("failed");
       expect(t.sent()).toEqual([]);
     });
+
+    test(
+      "sends to a frame that doesn't say whether it is online",
+      async (t) => {
+        expect(t.queue.frame("one")).toMatchObject({ online: null, battery: 100 });
+        const id = t.send("A");
+        await t.pass(2 * MINUTE);
+        expect(t.state(id)).toBe("probably_showing");
+        expect(t.sent()).toEqual(["A"]);
+        await t.pass(7 * MINUTE);
+        await t.queue.command("one", "next", "default");
+        expect(t.fake.commands).toHaveLength(1);
+      },
+      { firstGeneration: true },
+    );
+
+    test(
+      "waits when such a frame turns out to be offline",
+      async (t) => {
+        t.fake.setOnline("device-one", false);
+        await expect(t.queue.command("one", "next", "default")).rejects.toThrow(/offline/);
+        const id = t.send("A");
+        await t.pass(10 * MINUTE);
+        expect(t.queue.task(id)).toMatchObject({ state: "waiting" });
+        expect(t.queue.task(id).message).toMatch(/offline/);
+        t.fake.setOnline("device-one", true);
+        await t.pass(20 * MINUTE);
+        expect(t.state(id)).toBe("probably_showing");
+        expect(t.sent()).toEqual(["A"]);
+      },
+      { firstGeneration: true },
+    );
+
+    test(
+      "gives up after an hour when such a frame stays offline",
+      async (t) => {
+        t.fake.setOnline("device-one", false);
+        const id = t.send("A");
+        await t.pass(65 * MINUTE);
+        expect(t.queue.task(id)).toMatchObject({
+          state: "failed",
+          error_code: "offline",
+          attempts: 0,
+        });
+        expect(t.sent()).toEqual([]);
+      },
+      { firstGeneration: true },
+    );
 
     test("gives up at once when the maker can't open the link", async (t) => {
       t.behave("dead_link");
@@ -298,6 +788,78 @@ export function queueCases(withSql: WithSql): void {
       t.restart();
       await t.pass(SECOND);
       expect(t.state(id)).toBe("probably_showing");
+    });
+  });
+
+  describe("a maker that doesn't say which picture is showing", () => {
+    /** SwitchBot then leaves the link empty. */
+    const silent = (t: Context, yes: boolean) =>
+      t.fake.learn("device-one", { reported: yes ? { imageUrl: "" } : {} });
+
+    test("S12: isn't taken for one that shows the picture", async (t) => {
+      const id = t.send("A");
+      await t.pass(5 * SECOND);
+      silent(t, true);
+      await t.pass(10 * MINUTE);
+      expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed" });
+      expect(t.queue.task(id).message).toMatch(/doesn't say which picture/);
+      expect(t.queue.frame("one").picture_key).toBeNull();
+      silent(t, false);
+      await t.pass(20 * MINUTE);
+      expect(t.state(id)).toBe("probably_showing");
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("S6: makes the frame rest once, because a change may be under way", async (t) => {
+      silent(t, true);
+      t.send("A");
+      await t.pass(3 * MINUTE);
+      // A relay on Cloudflare stops whenever it has nothing to do.
+      t.restart();
+      await t.pass(2 * MINUTE);
+      expect(t.sent()).toEqual([]);
+      t.restart();
+      await t.pass(2 * MINUTE);
+      expect(t.sent()).toEqual(["A"]);
+    });
+
+    test("isn't said to be unchanged after a long stop", async (t) => {
+      const id = t.send("A");
+      await t.pass(5 * SECOND);
+      silent(t, true);
+      t.clock.time += 40 * MINUTE;
+      t.restart();
+      t.queue.resume();
+      await t.pass(MINUTE);
+      expect(t.queue.task(id).state).toBe("unconfirmed");
+      expect(t.queue.task(id).message).toMatch(/wasn't running.*doesn't say which picture/);
+      expect(t.queue.frame("one").picture_key).toBeNull();
+    });
+
+    test("counts as unchanged before, meanwhile and after", async (t) => {
+      const before = t.queue.frame("one");
+      for (const yes of [true, false]) {
+        silent(t, yes);
+        await t.pass(6 * MINUTE);
+        await t.queue.refresh();
+        const { last_changed_at, last_changed_by, checked_at } = t.queue.frame("one");
+        expect({ last_changed_at, last_changed_by }).toEqual({
+          last_changed_at: null,
+          last_changed_by: null,
+        });
+        expect(checked_at).not.toBe(before.checked_at);
+      }
+    });
+
+    test("is still compared with the picture from before when one is sent", async (t) => {
+      silent(t, true);
+      await t.pass(6 * MINUTE);
+      t.behave("ignored", "ignored");
+      const id = t.send("A");
+      await t.pass(7 * MINUTE);
+      silent(t, false);
+      await t.pass(10 * MINUTE);
+      expect(t.state(id)).toBe("unconfirmed");
     });
   });
 
@@ -430,11 +992,19 @@ export function queueCases(withSql: WithSql): void {
       const id = t.send("A");
       t.sql.exec("ALTER TABLE frames DROP COLUMN status_extra");
       t.sql.exec("ALTER TABLE tasks DROP COLUMN extra");
+      for (const column of ["send_before", "error_code"]) {
+        t.sql.exec(`ALTER TABLE tasks DROP COLUMN ${column}`);
+      }
+      t.sql.exec("ALTER TABLE frames DROP COLUMN salt");
+      t.sql.exec("ALTER TABLE api_keys DROP COLUMN rights");
+      t.sql.exec("INSERT INTO api_keys (hash, name, created_at) VALUES ('h', 'old', 1)");
       setUpTables(t.sql);
       setUpTables(t.sql);
+      expect(t.sql.exec("SELECT rights FROM api_keys").toArray()).toEqual([{ rights: null }]);
       await t.pass(2 * MINUTE);
       expect(t.state(id)).toBe("probably_showing");
       expect(t.queue.frame("one").maker_fields).toEqual({ displayMode: 0 });
+      expect(t.queue.frame("one").picture_key).toMatch(/^[0-9a-f]{64}$/);
     });
 
     test("S5: never show a device id", async (t) => {

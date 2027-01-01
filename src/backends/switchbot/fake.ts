@@ -6,6 +6,8 @@ export interface FakeFrame {
   imageUrl: string;
   online?: boolean;
   battery?: number;
+  /** As SwitchBot documents the first generation: its status doesn't say whether it is online. */
+  firstGeneration?: boolean;
   /** Fields that SwitchBot might add one day, in the list and in the status. */
   listed?: Record<string, unknown>;
   reported?: Record<string, unknown>;
@@ -108,7 +110,7 @@ export class FakeSwitchBot {
         deviceList: [...this.#frames.values()].map((frame) => ({
           deviceId: frame.deviceId,
           deviceName: frame.name,
-          deviceType: "AI Art Frame 2",
+          deviceType: typeOf(frame),
           enableCloudService: true,
           hubDeviceId: "",
           ...frame.listed,
@@ -125,16 +127,20 @@ export class FakeSwitchBot {
       this.#settle();
       return ok({
         deviceId: frame.deviceId,
-        deviceType: "AI Art Frame 2",
+        deviceType: typeOf(frame),
         hubDeviceId: "",
         battery: frame.battery ?? 100,
         displayMode: 0,
-        imageUrl: frame.imageUrl,
-        onlineStatus: frame.online === false ? "offline" : "online",
+        // The real one signs the link again each time.
+        imageUrl: frame.imageUrl.replace(/([?&]sig=)[^&]*/, `$1${this.requestCount}`),
+        ...(!frame.firstGeneration && {
+          onlineStatus: frame.online === false ? "offline" : "online",
+        }),
         version: "V1.3-2.4",
         ...frame.reported,
       });
     }
+    if (frame.online === false) return offline();
     return this.#upload(frame, await request.json());
   };
 
@@ -171,7 +177,7 @@ export class FakeSwitchBot {
       case "upload_limit":
         return Response.json({ statusCode: 402, body: {}, message: "upload limit reached" });
       case "offline":
-        return Response.json({ statusCode: 161, body: {}, message: "device offline" });
+        return offline();
       case "ignored":
         return ok({});
       case "normal":
@@ -201,6 +207,13 @@ export class FakeSwitchBot {
   }
 }
 
+const typeOf = ({ firstGeneration }: FakeFrame) =>
+  firstGeneration ? "AI Art Frame" : "AI Art Frame 2";
+
 function ok(body: unknown): Response {
   return Response.json({ statusCode: 100, body, message: "success" });
+}
+
+function offline(): Response {
+  return Response.json({ statusCode: 161, body: {}, message: "device offline" });
 }

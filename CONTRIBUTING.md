@@ -27,9 +27,21 @@ One code base runs on Cloudflare and in Node. Everything in `src/` is shared, ex
   10 ms of processor time a request.
 - `src/node/` is for Node: a SQLite file that one process at a time can use, and a timer.
   `openRelay` in `src/node/open.ts` puts them together.
+- `src/node/samsung/` talks to Samsung TVs at home. The adapter in `src/backends/samsung/` is like any
+  other, but calls an address that exists nowhere, and `home.ts` answers it. `channel.ts` holds the only
+  list of what a TV is ever asked.
+- `src/download.ts` with `src/node/links.ts` is the only code that opens a sender's link, so a change to
+  either needs a review of its own.
 - `src/node/docker.ts` is what the container runs, on `src/node/serve.ts`: Node's own web server, and a
   table in the same database in place of Cloudflare's KV. `pnpm test:docker` builds the image and tries it
   from outside. It needs Docker, so `pnpm check` leaves it out, and CI runs it.
+- `src/node/npx.ts` is what `npx image-frame` runs: MCP over standard input and output, without REST or
+  sign-in. Each AI app starts a process of its own. `src/node/member.ts` lets the first one run the relay and
+  the others use it from there, over the socket of `src/node/share.ts`. `src/node/setup-page.ts` opens a port
+  on this computer only while a setup link is open. Standard output is for MCP only, and nothing secret may go
+  to standard error, because AI apps keep that in their logs.
+  `pnpm test:npm` installs the built package into an empty folder and uses it as an AI app does. `pnpm check`
+  leaves it out, and CI runs it on Linux, Mac and Windows.
 
 What they share:
 
@@ -130,9 +142,14 @@ more right before npm publishes. Don't loosen it to make a check pass.
 
 ### The npm package
 
-`npm/` is the npm package `image-frame`. It has its own version, apart from the relay's, and nothing to run
-yet. To publish it, raise the version in `npm/package.json`, merge, and start the workflow "Publish to npm"
-on `main`. Published versions can't be replaced.
+`npm/` is the npm package `image-frame`. `pnpm build:npm` adds the relay to it as one file, in `dist/npm`. It
+has no dependencies and no install scripts, and should stay that way. Its version is always the relay's, and
+the build stops if they differ, so after `pnpm changeset version`, put the new version in `npm/package.json`
+and in the README's commands too.
+
+Once the release is out, start the workflow "Publish to npm" on `main`. It builds the package from the tag of
+that release. Published versions can't be replaced. Then put the version in `NPX` in `installer/wrangler.jsonc`
+(see [The install page](#the-install-page)).
 
 There is no npm token. npm trusts that one workflow in this repo, and only from `main`. The maintainer sets
 this up once with `scripts/set-up-npm-publishing.sh`. npm forgets a new setup that hasn't published within
@@ -147,8 +164,9 @@ published" ticked. A published version is never replaced. Before a release, put 
 
 ## Adding a maker
 
-Write an adapter that is a `Backend` (`src/backends/backend.ts`) and add it to
-`src/backends/index.ts`. In `reach`, list the exact calls it makes. `src/fence.ts` stops all others. The setup page builds its form from the adapter's `fields`. For
+[ADAPTERS.md](ADAPTERS.md) says what an adapter must do. Write one that is a `Backend`
+(`src/backends/backend.ts`) and a pretend maker for it, run the checks in `test/backend.checks.ts` on them, and
+add the adapter to `src/backends/index.ts`. In `reach`, list the exact calls it makes. `src/fence.ts` stops all others. The setup page builds its form from the adapter's `fields`. For
 a device that does more than display art, let `refusal` and `reach` pass only a list of art commands.
 
 ## The spec
@@ -163,7 +181,8 @@ an error code that no test has seen. So a change to the API comes with a change 
 
 ## Conventions
 
-- Tests never call a real maker. Use `FakeSwitchBot`, which behaves the way the real one was seen to.
+- Tests never call a real maker. Use `FakeSwitchBot`, which behaves the way the real one was seen to, and
+  `FakeTv`, which behaves the way others recorded it from real TVs.
 - MCP code uses version 2 of the SDK (`@modelcontextprotocol/server`).
 - Work on a branch, and keep `pnpm check` passing.
 - Never commit keys, device ids, real frame or room names, or private links. Use made-up examples.

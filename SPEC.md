@@ -17,23 +17,29 @@ has to keep that key to art. It reaches only devices that display art, and only 
 - **S1.** Every call that goes out is checked last of all: it must be one of the few kinds that its adapter
   lists, and if it names a device, that device must be one that displays art. All else is stopped, whoever
   asks. A device that does nothing but display art may get any command. One that does more, as a TV does,
-  may get only a list.
+  may get only a list. To a TV, which the relay speaks to directly at home, go only a few questions about
+  its art and the picture itself.
 - **S2.** It sees only devices that display art, whatever else the account holds. If such a device does
   more, as a TV does, the relay still offers only the art.
 - **S3.** Only the owner gets in, or an app or program that the owner let in.
+- **S20.** The owner can withdraw each API key alone. One that is limited to frames and pictures can't send
+  another command, change what is noted about a frame or make a setup link.
 
 ## What it protects
 
 - **S4.** The maker's credentials are stored sealed, and opened only to sign a call to the maker. An adapter
   gets those of its own maker only.
-- **S5.** A maker's device ids never leave the relay.
+- **S5.** A maker's device ids never leave the relay. The one exception is the maker's own temporary link to
+  the current picture, which may contain one. It is passed on as it is, but only to an app that the owner let
+  in and that asks for it. It is in no log, no error message and nothing else that the relay answers.
 - **S6.** A frame rests between changes, whatever caused them. Nothing can skip that.
 - **S19.** It passes on nothing that deletes or resets, because that can't be undone.
 - **S7.** All calls to a maker together stay under a daily limit. Nothing can go around that.
 
 ## What it does with a picture
 
-- **S8.** It passes on exactly what it was given. It never opens a link and never changes a file.
+- **S8.** It passes on exactly what it was given, and never changes a file. It opens a link only when the
+  frames' maker takes files alone, and then only an https link to a public address on the internet.
 - **S9.** It forgets a picture once the picture's task is finished.
 - **S10.** The same `request_id` never sends twice.
 - **S11.** When an answer is lost, it looks at the frame before it sends again, and it sends at most twice.
