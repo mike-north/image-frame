@@ -10,7 +10,7 @@ import {
   type Image,
   type MakerFields,
 } from "./backends/backend.ts";
-import { CallLimitError, type LimitedConnection } from "./calls.ts";
+import { CallLimitError, type CallPurpose, type LimitedConnection } from "./calls.ts";
 import type { Clock } from "./clock.ts";
 import { RelayError } from "./errors.ts";
 import type { Sql, SqlValue } from "./host.ts";
@@ -121,6 +121,9 @@ export interface FrameView {
   last_changed_by: "relay" | "elsewhere" | null;
   /** A name for the picture that the maker last reported. Only in the REST API. */
   picture_key: string | null;
+  offline_since: string | null;
+  checks_failing_since: string | null;
+  offline_is_normal: boolean;
   /** The earliest time at which a new picture could be sent. */
   next_send_at: string;
   /**
@@ -177,6 +180,10 @@ type FrameRow = {
   status_extra: string | null;
   /** 1 if the maker stopped saying which picture is showing. */
   silent: number | null;
+  /** The first of the looks in a row that found it offline. */
+  offline_since: number | null;
+  /** The first of the looks in a row that got no status. */
+  failing_since: number | null;
   /** Made up when first needed, so that nobody can guess what a picture_key was made from. */
   salt: string | null;
 };
@@ -303,6 +310,11 @@ export class FrameQueue {
 
   /** Notes which frames an account has. Known ones keep their id, even when they are renamed. */
   sync(backend: string, devices: Device[]): void {
+    // What was known of a frame before it left the account says nothing once it's back.
+    this.#sql.exec(
+      "UPDATE frames SET offline_since = NULL, failing_since = NULL WHERE backend = ? AND present = 0",
+      backend,
+    );
     this.#sql.exec("UPDATE frames SET present = 0 WHERE backend = ?", backend);
     for (const { device_id, name, model, room, extra } of devices) {
       const listed_extra = JSON.stringify(extra);
@@ -684,8 +696,7 @@ export class FrameQueue {
     const connection = this.#connection(frame);
     // Reading the frame's current link during a change must not count as one of its checks.
     if (!this.#active(frame.frame_id)) this.#setFrame(frame.frame_id, { polled_at: now });
-    const status = await connection.status(frame.device_id, purpose);
-    this.#noteHealth(frame, status);
+    const status = await this.#status(frame, connection, purpose);
     // A picture was sent while this look was under way. The change may be ours, so #follow judges it.
     if (this.#active(frame.frame_id)) return status;
     this.#lastLook.set(frame.frame_id, { at: now, status });
@@ -852,7 +863,7 @@ export class FrameQueue {
     this.#setFrame(frame.frame_id, { polled_at: now });
     let status: DeviceStatus;
     try {
-      status = await connection.status(frame.device_id, "follow");
+      status = await this.#status(frame, connection, "follow");
     } catch (error) {
       // Without a status there's no telling whether it was drawn, so don't send it again blindly.
       const givesWay = wasRefused(active) && this.#waiting(frame.frame_id);
@@ -864,7 +875,6 @@ export class FrameQueue {
           : "The frame stopped answering, so it isn't known whether it is showing.",
       );
     }
-    this.#noteHealth(frame, status);
     if (this.#interrupted.delete(active.task_id)) {
       const silent = status.image_key === null;
       const changed = !silent && status.image_key !== active.baseline_key;
@@ -965,13 +975,39 @@ export class FrameQueue {
     });
   }
 
+  /** Asks the maker about a frame, and notes what it says, or that its state couldn't be had. */
+  async #status(
+    frame: FrameRow,
+    connection: LimitedConnection,
+    purpose: CallPurpose,
+  ): Promise<DeviceStatus> {
+    const before = this.#known(frame.frame_id).seen_at;
+    try {
+      const status = await connection.status(frame.device_id, purpose);
+      this.#noteHealth(frame, status);
+      return status;
+    } catch (error) {
+      const { failing_since, seen_at } = this.#known(frame.frame_id);
+      // Without a call left, the maker wasn't asked. And a newer look may have worked meanwhile.
+      if (!(error instanceof CallLimitError) && seen_at === before) {
+        const now = this.#options.clock.now();
+        this.#setFrame(frame.frame_id, { failing_since: Math.min(failing_since ?? now, now) });
+      }
+      throw error;
+    }
+  }
+
   #noteHealth(frame: FrameRow, { online, battery, firmware, extra }: DeviceStatus): void {
+    const now = this.#options.clock.now();
+    const { offline_since } = this.#known(frame.frame_id);
     this.#setFrame(frame.frame_id, {
+      offline_since: online === false ? Math.min(offline_since ?? now, now) : null,
+      failing_since: null,
       online: online === null ? null : Number(online),
       battery,
       firmware,
       status_extra: JSON.stringify(extra),
-      seen_at: this.#options.clock.now(),
+      seen_at: now,
     });
   }
 
@@ -1209,6 +1245,9 @@ export class FrameQueue {
       last_changed_at: iso(row.changed_at),
       last_changed_by: row.changed_by,
       picture_key: this.#pictureKey(row, row.silent ? null : row.image_key),
+      offline_since: iso(row.offline_since),
+      checks_failing_since: iso(row.failing_since),
+      offline_is_normal: traits.offlineIsNormal,
       next_send_at: new Date(this.#nextSendAt(row)).toISOString(),
       last_sent: sent
         ? {

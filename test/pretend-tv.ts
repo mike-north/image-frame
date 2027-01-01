@@ -35,6 +35,7 @@ export const pretendTv: Backend = {
     confirmMs: 30_000,
     suspiciouslyFastMs: 0,
     imageUrlMs: 60_000,
+    offlineIsNormal: true,
   },
   takes: ["base64"],
   pictureFields: ["file"],

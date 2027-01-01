@@ -32,6 +32,8 @@ const SCHEMA = `
     listed_extra TEXT,
     status_extra TEXT,
     silent INTEGER,
+    offline_since INTEGER,
+    failing_since INTEGER,
     salt TEXT,
     UNIQUE (backend, device_id)
   ) STRICT;
@@ -79,6 +81,8 @@ const ADDED = [
   ["frames", "status_extra TEXT"],
   ["frames", "silent INTEGER"],
   ["frames", "salt TEXT"],
+  ["frames", "offline_since INTEGER"],
+  ["frames", "failing_since INTEGER"],
   ["tasks", "extra TEXT"],
   ["tasks", "extra_etag TEXT"],
   ["tasks", "send_before INTEGER"],
@@ -94,5 +98,9 @@ export function setUpTables(sql: Sql): void {
     const names = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray();
     if (names.some(({ name }) => name === column.split(" ")[0])) continue;
     sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column}`);
+    // The last look is the earliest time that is known of a frame that is offline already.
+    if (column.startsWith("offline_since ")) {
+      sql.exec("UPDATE frames SET offline_since = seen_at WHERE online = 0");
+    }
   }
 }

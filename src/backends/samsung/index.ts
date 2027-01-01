@@ -34,6 +34,7 @@ export const SAMSUNG_TRAITS: FrameTraits = {
   suspiciouslyFastMs: 0,
   // It gives out no links, so this is never used.
   imageUrlMs: MINUTE,
+  offlineIsNormal: true,
 };
 
 /** Longer than the relay's side waits for a TV in the usual case. Nothing may hold up other frames. */
