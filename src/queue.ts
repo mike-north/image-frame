@@ -836,10 +836,11 @@ export class FrameQueue {
       if (changed) {
         this.#setFrame(frame.frame_id, {
           image_key: status.image_key,
+          silent: 0,
           changed_at: now,
           changed_by: null,
         });
-      }
+      } else if (silent) this.#setFrame(frame.frame_id, { silent: 1 });
       return;
     }
     if (status.image_key === null && active.baseline_key !== null) {

@@ -286,6 +286,32 @@ describe("an AI app", () => {
     });
   });
 
+  it("S5: gets the maker's own link only when it asks for the current picture", async () => {
+    const logs = (["log", "info", "warn", "error"] as const).map((name) => vi.spyOn(console, name));
+    await connect();
+    const client = await mcpClient();
+    const use = async (name: string, input = {}) =>
+      JSON.stringify(await client.callTool({ name, arguments: input }));
+    fake.changeElsewhere("SECRET-DEVICE", "https://images.example/SECRET-DEVICE/new.jpg?sig=1");
+    const answers = [await use("get_current_picture", { frame_id: "hall" })];
+    expect(answers[0]).toContain("https://images.example/SECRET-DEVICE/new.jpg?sig=");
+    await rest();
+    fake.nextUploads.push("network_error");
+    answers.push(await use("send_picture", { frame_id: "hall", image_url: LINK }));
+    await runDurableObjectAlarm(relay());
+    answers.push(await use("list_frames"), await use("describe_frame", { frame_id: "hall" }));
+    const key = await apiKey();
+    const api = await SELF.fetch(`${ORIGIN}/api/v1/frames`, {
+      headers: { Authorization: `Bearer ${key}` },
+    });
+    answers.push(await api.text());
+    const logged = logs.flatMap(({ mock }) => mock.calls.map(String));
+    expect(logged).not.toEqual([]);
+    for (const text of [...answers.slice(1), ...logged]) {
+      expect(text).not.toMatch(/SECRET-DEVICE|images\.example/);
+    }
+  });
+
   it("is told to make a setup link while no frames are connected", async () => {
     const client = await mcpClient();
     const list = await client.callTool({ name: "list_frames", arguments: {} });

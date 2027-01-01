@@ -478,6 +478,7 @@ export function queueCases(withSql: WithSql): void {
       await t.pass(10 * MINUTE);
       expect(t.queue.task(id)).toMatchObject({ state: "unconfirmed" });
       expect(t.queue.task(id).message).toMatch(/doesn't say which picture/);
+      expect(t.queue.frame("one").picture_key).toBeNull();
       silent(t, false);
       await t.pass(20 * MINUTE);
       expect(t.state(id)).toBe("probably_showing");
@@ -507,6 +508,7 @@ export function queueCases(withSql: WithSql): void {
       await t.pass(MINUTE);
       expect(t.queue.task(id).state).toBe("unconfirmed");
       expect(t.queue.task(id).message).toMatch(/wasn't running.*doesn't say which picture/);
+      expect(t.queue.frame("one").picture_key).toBeNull();
     });
 
     test("counts as unchanged before, meanwhile and after", async (t) => {
