@@ -2,7 +2,7 @@ import { request } from "node:http";
 import { type AddressInfo, connect } from "node:net";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { version } from "../../package.json" with { type: "json" };
-import { readSettings } from "../../src/node/docker.ts";
+import { readSettings, UPGRADE } from "../../src/node/docker.ts";
 import { createHttpServer } from "../../src/node/http.ts";
 import { type ServeOptions, serve } from "../../src/node/serve.ts";
 import { LATEST_URL } from "../../src/version.ts";
@@ -233,19 +233,21 @@ it("S18: a stopped version still serves the owner page, and says so", async () =
   onTestFinished(() => {
     vi.restoreAllMocks();
   });
-  const { port } = await start();
+  const { port } = await start({ upgrade: UPGRADE });
   await ask(port, "/health");
   await vi.waitFor(async () => {
     const health = await ask(port, "/health");
     expect(health.status).toBe(503);
     expect(JSON.parse(health.text)).toMatchObject({
       status: "stopped",
-      upgrade_url: "https://upgrade.example",
+      upgrade_url: UPGRADE.url,
     });
   });
   const page = await ask(port, "/owner");
   expect(page.status).toBe(200);
   expect(page.text).toContain("has a serious problem");
+  expect(page.text).toContain("Change the version in compose.yaml to v0.99.0");
+  expect(page.text).not.toContain(">Upgrade</a>");
 });
 
 it("can be stopped while an app waits for an answer, and started again", async () => {
@@ -265,7 +267,9 @@ it("reads the settings, and says what is wrong with them", () => {
     origin: "https://relay.example",
     behindProxy: false,
     demo: false,
+    lookUpVersions: true,
   });
+  expect(readSettings({ ...good, VERSION_CHECK: "off" }).lookUpVersions).toBe(false);
   expect(() => readSettings({})).toThrow("at least 16 characters");
   expect(() => readSettings({ ...good, OWNER_PASSPHRASE_FILE: "/x" })).toThrow("not both");
   expect(() => readSettings({ OWNER_PASSPHRASE_FILE: "/nowhere" })).toThrow("can't be read");

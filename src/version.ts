@@ -101,10 +101,12 @@ export const nextStep = (latest: Latest | null, upgrade: Upgrade, own = version)
     ? NO_FIX
     : upgrade.nextStep(latest?.version ?? null);
 
-/** What to do about a newer version. Null if there is none. */
+/** What to do about a newer version, or about a problem in this one. Null if there is nothing to do. */
 export function advice(latest: Latest | null, upgrade: Upgrade, own = version): string | null {
-  if (!latest || !isOlder(own, latest.version)) return null;
-  return isOut(latest) ? upgrade.advice(latest.version) : NO_FIX;
+  if (!latest) return null;
+  if (isOut(latest) && isOlder(own, latest.version)) return upgrade.advice(latest.version);
+  const hasProblem = latest.stopped.includes(own) || isOlder(own, latest.oldest_good);
+  return hasProblem ? NO_FIX : null;
 }
 
 /** What AI apps tell the owner. Null unless this version has a problem. */

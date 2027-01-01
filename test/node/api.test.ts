@@ -28,7 +28,7 @@ describeApi(async ({ connected, ready }) => {
     behindProxy: false,
     demo: false,
     fetch: fake.fetch,
-    upgrade: { url: "https://upgrade.example", nextStep: "", advice: "" },
+    upgrade: { url: "https://upgrade.example", nextStep: () => "", advice: () => "" },
   });
   onTestFinished(stop);
   const origin = `http://127.0.0.1:${port}`;
