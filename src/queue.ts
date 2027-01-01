@@ -506,8 +506,10 @@ export class FrameQueue {
 
   // ---- Working through it
 
-  /** Call it once after a stop that may have been long. */
+  /** Call it after a stop that may have been long, before anything else is done. */
   resume(): void {
+    // The hour of tries starts again, because nothing was tried in the meantime.
+    this.#sql.exec("UPDATE tasks SET failing_since = NULL, not_before = 0 WHERE state = 'waiting'");
     const longAgo = this.#options.clock.now() - LATE_CHANGE_MS;
     for (const { task_id } of this.#tasks(
       "state IN ('sending', 'sent') AND sent_at < ?",

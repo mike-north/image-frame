@@ -7,7 +7,10 @@ import { openDatabase } from "./database.ts";
 
 /** The clock is read at least this often, because a timer stands still while a computer sleeps. */
 const MAX_SLEEP_MS = 30_000;
-/** After an alarm that failed for a reason nobody foresaw. */
+/** A timer this late means that the computer slept. */
+const LATE_MS = 60_000;
+/** An alarm may be due again at once, but this often in a row means that something is broken. */
+const MAX_IN_A_ROW = 10;
 const RETRY_MS = 60_000;
 /** How long closing waits for what is under way. What was sent is stored, so none of it is lost. */
 const CLOSE_WAIT_MS = 5_000;
@@ -28,7 +31,10 @@ export interface OpenRelay {
   relay: Relay;
   /** For what the host itself keeps, in tables of its own. */
   sql: Sql;
-  /** Lets what is under way finish, for some seconds at most, and frees the folder. */
+  /**
+   * Lets background work finish, for some seconds at most, and frees the folder. Answer the requests
+   * that are under way first.
+   */
   close(): Promise<void>;
 }
 
@@ -44,11 +50,15 @@ export function openRelay({
   vault,
   whileWaiting,
 }: OpenOptions): OpenRelay {
-  const { sql, close } = openDatabase(folder);
+  const { sql, store, close } = openDatabase(folder);
   const working = new Set<Promise<unknown>>();
   let timer: NodeJS.Timeout | undefined;
   let wakeAt = Number.POSITIVE_INFINITY;
   let ringing = false;
+  /** How many alarms in a row were due again at once. */
+  let inARow = 0;
+  /** When there should have been a sign of life. */
+  let expectedBy = Number.POSITIVE_INFINITY;
   let closing: Promise<void> | undefined;
 
   const background = (work: Promise<unknown>): void => {
@@ -57,24 +67,38 @@ export function openRelay({
       .finally(() => working.delete(done));
     working.add(done);
   };
+  const noticeSleep = () => {
+    if (Date.now() > expectedBy + LATE_MS) relay.queue.resume();
+    expectedBy = Number.POSITIVE_INFINITY;
+  };
   const ring = async () => {
     ringing = true;
+    expectedBy = Date.now() + LATE_MS;
     wakeAt = Number.POSITIVE_INFINITY;
     try {
       await relay.alarm();
+      inARow = wakeAt <= Date.now() ? inARow + 1 : 0;
     } catch (error) {
       console.error("Unexpected failure", error);
-      wakeAt = Math.min(wakeAt, Date.now() + RETRY_MS);
+      inARow = MAX_IN_A_ROW;
     } finally {
       ringing = false;
+      if (inARow >= MAX_IN_A_ROW) wakeAt = Date.now() + RETRY_MS;
       arm();
     }
   };
   const arm = () => {
     clearTimeout(timer);
-    if (closing || ringing || wakeAt === Number.POSITIVE_INFINITY) return;
+    if (closing || ringing) return;
+    noticeSleep();
+    if (wakeAt === Number.POSITIVE_INFINITY) return;
     const wait = Math.max(0, Math.min(wakeAt - Date.now(), MAX_SLEEP_MS));
-    timer = setTimeout(() => (wakeAt <= Date.now() ? background(ring()) : arm()), wait);
+    expectedBy = Date.now() + wait;
+    timer = setTimeout(() => {
+      noticeSleep();
+      if (wakeAt <= Date.now()) background(ring());
+      else arm();
+    }, wait);
   };
 
   const makers = backends ? new Map(backends.map((each) => [each.id, each])) : createBackends();
@@ -87,7 +111,11 @@ export function openRelay({
       },
       background,
       backends: makers,
-      fetch,
+      fetch: async (input, init) => {
+        // Otherwise a crash could forget what is being sent, and send it again.
+        store();
+        return fetch(input, init);
+      },
       upgrade,
       ...(vault && { vault }),
       ...(whileWaiting && { whileWaiting }),
