@@ -18,7 +18,7 @@ export interface ServeOptions extends Address, OpenOptions {
   demo: boolean;
 }
 
-export interface Serving extends Pick<OpenRelay, "relay" | "sql"> {
+export interface Serving extends Pick<OpenRelay, "relay" | "sql" | "broken"> {
   port: number;
   /** Stopping at any moment is safe: what waits is stored, and goes on at the next start. */
   stop(): Promise<void>;
@@ -74,6 +74,7 @@ export async function serve(options: ServeOptions): Promise<Serving> {
   return {
     relay: open.relay,
     sql: open.sql,
+    broken: open.broken,
     port: (server.address() as AddressInfo).port,
     stop: () => {
       stopping ??= close();
