@@ -1,0 +1,118 @@
+/**
+ * Drives a browser with Safari's engine, over the protocol that all of them speak (W3C WebDriver):
+ * Safari on a Mac, Safari on a simulated iPhone, and WebKitGTK on Linux.
+ */
+import { type ChildProcess, spawn } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const PORT = 4466;
+const KINDS = {
+  safari: { command: "safaridriver", wants: { browserName: "Safari" } },
+  iphone: {
+    command: "safaridriver",
+    wants: {
+      browserName: "Safari",
+      platformName: "iOS",
+      "safari:useSimulator": true,
+      "safari:deviceType": "iPhone",
+    },
+  },
+  webkitgtk: {
+    command: "WebKitWebDriver",
+    wants: {
+      "webkitgtk:browserOptions": {
+        binary: process.env.MINIBROWSER ?? "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser",
+        args: ["--automation"],
+      },
+    },
+  },
+} as const;
+export type Kind = keyof typeof KINDS;
+
+export class Browser {
+  /** What the browser says it is. */
+  about = "";
+  #driver: ChildProcess | undefined;
+  #session = "";
+
+  async open(kind: Kind): Promise<void> {
+    const { command, wants } = KINDS[kind];
+    // The pages are on this computer, so a proxy would only be in the way.
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !/_proxy$/i.test(name)),
+    );
+    this.#driver = spawn(command, [`--port=${PORT}`], { env, stdio: "inherit" });
+    this.#driver.on("error", (error) => console.error(`${command} didn't start.`, error.message));
+    for (const end = Date.now() + 20_000; ; await sleep(200)) {
+      if (await fetch(`http://localhost:${PORT}/status`).catch(() => null)) break;
+      if (Date.now() > end) throw new Error(`${command} doesn't answer.`);
+    }
+    const { sessionId, capabilities } = await this.#ask<{
+      sessionId: string;
+      capabilities: Record<string, unknown>;
+    }>("POST", "/session", { capabilities: { alwaysMatch: wants } });
+    this.#session = `/session/${sessionId}`;
+    const { browserName, browserVersion, platformName } = capabilities;
+    this.about = `${browserName} ${browserVersion} on ${platformName}`;
+  }
+
+  async close(): Promise<void> {
+    if (this.#session) await this.#ask("DELETE", this.#session).catch(() => {});
+    this.#driver?.kill();
+  }
+
+  goTo = (url: string) => this.#ask("POST", `${this.#session}/url`, { url });
+  address = () => this.#ask<string>("GET", `${this.#session}/url`);
+  title = () => this.#ask<string>("GET", `${this.#session}/title`);
+  text = () => this.run<string>("return document.body.innerText");
+
+  /** Runs the body of a function in the page. */
+  run = <T>(script: string, ...args: unknown[]) =>
+    this.#ask<T>("POST", `${this.#session}/execute/sync`, { script, args });
+
+  async type(selector: string, text: string): Promise<void> {
+    await this.#ask("POST", `${await this.#find(selector)}/value`, { text });
+  }
+
+  /** A real click, so it fails if something covers the element. */
+  async click(selector: string): Promise<void> {
+    await this.#ask("POST", `${await this.#find(selector)}/click`, {});
+  }
+
+  /** Waits until the page says this, and answers all of its text. */
+  async reads(words: RegExp): Promise<string> {
+    let text = "";
+    for (const end = Date.now() + 15_000; Date.now() < end; await sleep(150)) {
+      // Between two pages there is nothing to ask.
+      text = await this.text().catch(() => "");
+      if (words.test(text)) return text;
+    }
+    throw new Error(`The page never said ${words}. It says: ${text}`);
+  }
+
+  async picture(): Promise<Buffer> {
+    return Buffer.from(await this.#ask<string>("GET", `${this.#session}/screenshot`), "base64");
+  }
+
+  async #find(selector: string): Promise<string> {
+    const found = await this.#ask<Record<string, string>>("POST", `${this.#session}/element`, {
+      using: "css selector",
+      value: selector,
+    });
+    return `${this.#session}/element/${Object.values(found)[0]}`;
+  }
+
+  async #ask<T>(method: string, path: string, body?: object): Promise<T> {
+    const response = await fetch(`http://localhost:${PORT}${path}`, {
+      method,
+      ...(body && { body: JSON.stringify(body) }),
+      // Starting a simulated iPhone takes minutes.
+      signal: AbortSignal.timeout(path === "/session" ? 300_000 : 60_000),
+    });
+    const { value } = (await response.json()) as {
+      value: T & { error?: string; message?: string };
+    };
+    if (!response.ok) throw new Error(`${method} ${path}: ${value.error} ${value.message}`);
+    return value;
+  }
+}

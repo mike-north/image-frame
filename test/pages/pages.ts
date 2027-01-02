@@ -1,0 +1,342 @@
+/**
+ * Tries all pages in a browser with Safari's engine, with made-up frames only: `pnpm test:pages`.
+ * BROWSER is `safari` or `iphone` (a simulated one) on a Mac, or `webkitgtk` on Linux. SCREENSHOTS names a
+ * folder for pictures of every page.
+ */
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { after, before, describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
+import { build } from "esbuild";
+import { sealFor } from "../seal.ts";
+import { Browser, type Kind } from "./browser.ts";
+
+const PASSPHRASE = "only for the tests, not a secret";
+const LONG_NAME =
+  "A made-up program with a rather long name, and-one-word-that-has-no-good-place-to-break";
+/** A small phone, a usual one, a tablet and a computer. Safari's windows don't get as narrow as the first two. */
+const WIDTHS = [320, 390, 768, 1280];
+const root = join(import.meta.dirname, "../..");
+const kind = (process.env.BROWSER ?? "webkitgtk") as Kind;
+const pictures = process.env.SCREENSHOTS;
+const folder = mkdtempSync(join(tmpdir(), "image-frame-pages-"));
+const browser = new Browser();
+
+let server: ChildProcess | undefined;
+/** The relay, by both names of this computer. Docker's guide uses the first, and npx the second. */
+let relay = "";
+let relayByNumber = "";
+/** Our own server, which also shows pages inside a frame. */
+let gallery = "";
+let states: Record<string, string> = {};
+
+const closing: (() => void)[] = [];
+before(async () => {
+  for (const name of ["relay", "install"]) {
+    await build({
+      entryPoints: [join(root, `test/pages/${name}.ts`)],
+      outfile: join(folder, `${name}.mjs`),
+      bundle: true,
+      platform: "node",
+      conditions: ["workerd"],
+      format: "esm",
+      target: "node22",
+      alias: { "cloudflare:workers": join(root, "src/node/workers-stub.ts") },
+      banner: {
+        js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+      },
+      logLevel: "warning",
+    });
+  }
+  const port = await startRelay();
+  relay = `http://localhost:${port}`;
+  relayByNumber = `http://127.0.0.1:${port}`;
+  const { installPages } = await import(pathToFileURL(join(folder, "install.mjs")).href);
+  states = { ...(await installPages()), ...(await relayPages()) };
+  gallery = await startGallery();
+  await browser.open(kind);
+  console.log(`In ${browser.about}.`);
+});
+after(async () => {
+  await browser.close();
+  server?.kill();
+  for (const close of closing) close();
+  rmSync(folder, { recursive: true, force: true });
+});
+
+async function startRelay(): Promise<string> {
+  const args = ["--disable-warning=ExperimentalWarning", join(folder, "relay.mjs")];
+  server = spawn(process.execPath, [...args, join(folder, "data"), PASSPHRASE], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  assert.ok(server.stdout);
+  for await (const line of createInterface({ input: server.stdout })) {
+    const port = /^port (\d+)$/.exec(line)?.[1];
+    if (port) return port;
+  }
+  throw new Error("The relay didn't start.");
+}
+
+const post = (path: string, fields: Record<string, string>) =>
+  fetch(`${relay}${path}`, {
+    method: "POST",
+    redirect: "manual",
+    body: new URLSearchParams({ passphrase: PASSPHRASE, ...fields }),
+  });
+const asOwner = async (fields: Record<string, string>) => (await post("/owner", fields)).text();
+const setupLink = async () =>
+  new URL((await post("/owner", { action: "setup" })).headers.get("Location") ?? "").pathname;
+
+/** As an AI app starts to sign in. It answers the address that the app opens in the browser. */
+async function signInLink(callback: string): Promise<string> {
+  const registered = await fetch(`${relay}/oauth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client_name: "Made-up AI app",
+      redirect_uris: [callback],
+      token_endpoint_auth_method: "none",
+    }),
+  });
+  const { client_id } = (await registered.json()) as { client_id: string };
+  return `/authorize?${new URLSearchParams({
+    response_type: "code",
+    client_id,
+    redirect_uri: callback,
+    scope: "frames",
+    state: "s",
+    code_challenge: createHash("sha256").update("v".repeat(43)).digest("base64url"),
+    code_challenge_method: "S256",
+  })}`;
+}
+
+/** Every page of the relay, in every state that looks different. */
+async function relayPages(): Promise<Record<string, string>> {
+  const read = async (path: string) => (await fetch(`${relay}${path}`)).text();
+  const pages: Record<string, string> = {
+    "relay-home": await read("/"),
+    "relay-not-found": await read("/nothing"),
+    "relay-owner": await read("/owner"),
+    "relay-owner-wrong": await asOwner({ passphrase: "wrong", action: "setup" }),
+    "relay-check-empty": await asOwner({ action: "check" }),
+    "relay-keys-none": await asOwner({ action: "keys" }),
+    "relay-key": await asOwner({ action: "key", name: LONG_NAME, rights: "pictures" }),
+    "relay-keys": await asOwner({ action: "keys" }),
+    "relay-keys-wrong": await asOwner({ action: "key", name: "", rights: "pictures" }),
+  };
+  const signIn = await signInLink("http://localhost:9/callback");
+  pages["relay-sign-in"] = await read(signIn);
+  pages["relay-sign-in-wrong"] = await (
+    await post(signIn, { passphrase: "wrong", decision: "approve" })
+  ).text();
+  const link = await setupLink();
+  const setup = await read(link);
+  pages["relay-setup"] = setup;
+  const key = /data-key="([^"]+)"/.exec(setup)?.[1] ?? "";
+  const backend = /name="backend" value="([^"]+)"/.exec(setup)?.[1] ?? "";
+  const connect = async (token: string) => {
+    const sealed = await sealFor(key, backend, JSON.stringify({ token, secret: "fake-secret" }));
+    return (await post(link, { backend, sealed })).text();
+  };
+  pages["relay-setup-wrong"] = await connect("wrong-token");
+  pages["relay-connected"] = await connect("fake-token");
+  pages["relay-setup-used"] = await read(link);
+  pages["relay-check"] = await asOwner({ action: "check" });
+  return pages;
+}
+
+/** Shows the pages above, and any page inside a frame, which real ones refuse. */
+async function startGallery(): Promise<string> {
+  const files = new Map([
+    ["woff2", "font/woff2"],
+    ["jpg", "image/jpeg"],
+  ]);
+  const gallery = createServer((request, response) => {
+    const { pathname, searchParams } = new URL(request.url ?? "/", "http://localhost");
+    const html = (text: string) =>
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(text);
+    if (pathname === "/callback") return html("The app has its answer.");
+    if (pathname === "/framed") {
+      const [name, width] = [searchParams.get("page"), searchParams.get("width")];
+      return html(
+        `<!doctype html><title>framed</title><style>body{margin:0}iframe{border:0}</style><iframe src="/${name}" width="${width}" height="800"></iframe>`,
+      );
+    }
+    const state = states[pathname.slice(1)];
+    if (state !== undefined) return html(state);
+    if (pathname === "/") return html(readFileSync(join(root, "home/public/index.html"), "utf8"));
+    const [, name, type = ""] = /^\/([\w-]+\.(\w+))$/.exec(pathname) ?? [];
+    const known = files.get(type);
+    if (!name || !known) return response.writeHead(404).end();
+    response.writeHead(200, { "Content-Type": known });
+    response.end(readFileSync(join(root, "home/public", name)));
+  });
+  closing.push(() => {
+    gallery.close();
+    gallery.closeAllConnections();
+  });
+  await new Promise<void>((resolve) => gallery.listen(0, "127.0.0.1", resolve));
+  return `http://localhost:${(gallery.address() as AddressInfo).port}`;
+}
+
+/** Runs in the page. Answers what doesn't fit or is too small, in words. */
+const MEASURE = `
+const frame = document.querySelector("iframe[src]");
+const view = frame ? frame.contentWindow : window;
+const page = view.document;
+if (arguments[0]) page.documentElement.style.fontSize = arguments[0];
+const wrong = page.querySelector("h1") ? [] : ["there is no page"];
+const width = page.documentElement.clientWidth;
+if (page.documentElement.scrollWidth > width) wrong.push("the page is " + page.documentElement.scrollWidth + " wide");
+const name = (element) => element.tagName + " " + (element.textContent || element.name || "").trim().slice(0, 40);
+for (const element of page.querySelectorAll("h1, h2, h3, p, li, label, input, button, a, code, legend, figure, img, strong, span")) {
+  const style = view.getComputedStyle(element);
+  const box = element.getBoundingClientRect();
+  if (style.display === "none" || box.width === 0) continue;
+  if (box.left < -1 || box.right > width + 1) wrong.push(name(element) + " ends at " + Math.round(box.right));
+  if (element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0 && style.display !== "inline" && !element.matches("input"))
+    wrong.push(name(element) + " has text outside of it");
+  const isField = element.matches("input:not([type=radio])");
+  // Safari on a phone zooms in when a field with smaller letters is touched, and doesn't zoom out again.
+  if (isField && parseFloat(style.fontSize) < 16) wrong.push(name(element) + " makes a phone zoom in");
+  if ((isField || element.matches("button, .button, .choice, .links a")) && box.height < 43.5)
+    wrong.push(name(element) + " is only " + Math.round(box.height) + " high");
+}
+return { width, wrong };
+`;
+interface Measured {
+  width: number;
+  wrong: string[];
+}
+
+async function keepPicture(name: string): Promise<void> {
+  if (!pictures) return;
+  mkdirSync(pictures, { recursive: true });
+  writeFileSync(join(pictures, `${kind}-${name}.png`), await browser.picture());
+}
+
+describe("every page", () => {
+  it("fits its width, with fields and buttons that are large enough", async () => {
+    const found: string[] = [];
+    for (const name of ["", ...Object.keys(states)]) {
+      const look = async (at: string, size = "") => {
+        const { width, wrong } = await browser.run<Measured>(MEASURE, size);
+        found.push(...wrong.map((each) => `${name || "home"} at ${at} (${width}): ${each}`));
+      };
+      await browser.goTo(`${gallery}/${name}`);
+      await look("full size");
+      await keepPicture(name || "home");
+      // A frame would be a pretend phone inside a pretend phone.
+      if (kind === "iphone") continue;
+      for (const width of WIDTHS) {
+        await browser.goTo(`${gallery}/framed?page=${name}&width=${width}`);
+        await look(String(width));
+        if (width <= 390) await keepPicture(`${name || "home"}-${width}`);
+        // The home page's sizes are fixed, and Safari enlarges those in its own way.
+        if (name !== "" && width === 390) await look("390 and text twice as large", "200%");
+      }
+    }
+    assert.deepEqual(found, []);
+  });
+});
+
+describe("the home page", () => {
+  it("loads its letters and pictures, and shows the picture that is asked for", async () => {
+    await browser.goTo(`${gallery}/`);
+    const loaded = `return [...document.fonts].map((font) => font.family + " " + font.status)
+      .concat([...document.images].map((image) => image.complete && image.naturalWidth > 0))`;
+    await settles(async () => {
+      const all = await browser.run<(string | boolean)[]>(loaded);
+      return all.length === 6 && all.every((each) => each === true || / loaded$/.test(`${each}`));
+    }, "Something didn't load.");
+    await browser.click(".ask:nth-child(2)");
+    await browser.reads(/Evening Snow at Kanbara/);
+    const snow = `const snow = document.querySelectorAll(".pic")[1];
+      return [getComputedStyle(snow).opacity, snow.getAnimations().length, getComputedStyle(snow).clipPath]`;
+    assert.deepEqual((await browser.run<unknown[]>(snow)).slice(0, 2), ["1", 1]);
+    await settles(
+      async () => /^inset\(0(px|%)?\)|^none$/.test(String((await browser.run<unknown[]>(snow))[2])),
+      "The picture is never finished.",
+    );
+  });
+});
+
+async function settles(isSo: () => Promise<boolean>, problem: string): Promise<void> {
+  for (const end = Date.now() + 15_000; !(await isSo()); ) {
+    assert.ok(Date.now() < end, problem);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+}
+
+const FOCUS = "return document.activeElement.id || document.activeElement.className";
+
+describe("the relay's pages, at http://localhost as with Docker", () => {
+  it("say what is wrong with the passphrase, and put the focus there", async () => {
+    await browser.goTo(`${relay}/owner`);
+    await browser.type("input[type=password]", "wrong");
+    await browser.click("button[value=check]");
+    await browser.reads(/That isn't the passphrase/);
+    assert.equal(await browser.title(), "Problem: Your relay");
+    await settles(async () => (await browser.run(FOCUS)) === "problem", "It has no focus.");
+  });
+
+  it("make a key and withdraw it", async () => {
+    await browser.goTo(`${relay}/owner`);
+    await browser.type("input[type=password]", PASSPHRASE);
+    await browser.click("button[value=keys]");
+    await browser.reads(/Make a key/);
+    await browser.type("input[name=name]", "Short-lived");
+    await browser.type("input[type=password]", PASSPHRASE);
+    await browser.click("button[value=key]");
+    await browser.reads(/It isn't shown again/);
+    await browser.goTo(`${relay}/owner`);
+    await browser.type("input[type=password]", PASSPHRASE);
+    await browser.click("button[value=keys]");
+    await browser.reads(/Short-lived/);
+    const place = `const all = [...document.querySelectorAll("form")].at(-1).querySelectorAll(".choice");
+      const at = [...all].findIndex((each) => each.innerText.includes("Short-lived"));
+      all[at].id = "short-lived"`;
+    await browser.run(place);
+    await browser.click("#short-lived");
+    await browser.type("form:last-of-type input[type=password]", PASSPHRASE);
+    await browser.click("button[value=withdraw]");
+    await browser.reads(/"Short-lived" has lost its access/);
+    await settles(async () => (await browser.run(FOCUS)) === "done", "It has no focus.");
+  });
+
+  for (const [name, origin] of [
+    ["localhost", () => relay],
+    ["127.0.0.1", () => relayByNumber],
+  ] as const) {
+    it(`seal the codes of the frames in the browser, at ${name}`, async () => {
+      await browser.goTo(`${origin()}${await setupLink()}`);
+      await browser.type("[data-field=token]", "fake-token");
+      await browser.type("[data-field=secret]", "fake-secret");
+      await browser.click("form[data-key] button");
+      await browser.reads(/Your frames are connected/);
+    });
+  }
+
+  it("check the relay", async () => {
+    await browser.goTo(`${relay}/owner`);
+    await browser.type("input[type=password]", PASSPHRASE);
+    await browser.click("button[value=check]");
+    await browser.reads(/What works/);
+  });
+
+  // Safari refuses the sign-in's cookie without https, also from this computer: bugs.webkit.org/232088.
+  it("let an AI app in", { todo: "Safari needs https for this" }, async () => {
+    await browser.goTo(`${relay}${await signInLink(`${gallery}/callback`)}`);
+    await browser.type("input[type=password]", PASSPHRASE);
+    await browser.click("button[value=approve]");
+    await browser.reads(/The app has its answer/);
+    assert.match(await browser.address(), /\/callback\?.*code=/);
+  });
+});

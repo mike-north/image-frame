@@ -1,0 +1,75 @@
+# Tries the pages with Safari's engine, with made-up frames. It may only read this repository.
+name: Pages in Safari
+on:
+  pull_request:
+    paths:
+      - src/front.ts
+      - src/look.ts
+      - src/pages.ts
+      - src/seal.ts
+      - src/setup.ts
+      - src/node/http.ts
+      - home/public/**
+      - installer/src/**
+      - test/pages/**
+      - test/upgrade/**
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  safari:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [safari, iphone]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: sudo safaridriver --enable
+      # Otherwise Safari's first start on it takes longer than its driver waits.
+      - if: matrix.browser == 'iphone'
+        run: |
+          phone=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl bootstatus "$phone" -b
+      - run: pnpm test:pages
+        env:
+          BROWSER: ${{ matrix.browser }}
+          SCREENSHOTS: screenshots
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.browser }}
+          path: screenshots
+          retention-days: 7
+  # The whole install, from the install page to frames that are connected.
+  install:
+    # Copies made with the deploy button have no releases to start from.
+    if: github.repository == 'mike-north/image-frame'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm exec playwright-core install --with-deps webkit
+      - run: pnpm test:upgrade
+        env:
+          BROWSER: webkit
