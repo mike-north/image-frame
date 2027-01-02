@@ -250,6 +250,26 @@ describe("the container", () => {
     assert.equal((frames.structuredContent as { frames: unknown[] }).frames.length, 2);
   });
 
+  it("keeps everything when it is killed, also a picture that it had accepted", async () => {
+    const { frames } = (await api("/frames")) as { frames: { frame_id: string }[] };
+    const { task_id } = (await api(`/frames/${frames[1]?.frame_id}/pictures`, {
+      image_url: "https://art.example/b.png",
+      reference: "right before the crash",
+    })) as { task_id: string };
+    docker("kill", "--signal", "KILL", name);
+    docker("start", name);
+    await untilHealthy();
+    const task = (await api(`/tasks/${task_id}`)) as { reference: string; state: string };
+    assert.equal(task.reference, "right before the crash");
+    assert.equal(task.state, "waiting");
+    const older = (await api(`/tasks/${taskId}`)) as { reference: string };
+    assert.equal(older.reference, "before the restart");
+    const listed = await withApp((client) =>
+      client.callTool({ name: "list_frames", arguments: {} }),
+    );
+    assert.equal((listed.structuredContent as { frames: unknown[] }).frames.length, 2);
+  });
+
   it("counts wrong passphrases by the real caller, whatever address one claims", async () => {
     let last = "";
     for (let i = 0; i < 12; i++) {

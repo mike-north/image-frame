@@ -34,11 +34,13 @@ Each way has a guide that goes from nothing to your first picture. Each can also
 
 On Cloudflare and with Docker, your own programs can use [REST](#rest) too. A [Samsung TV](#samsung-the-frame) works
 only from your own computer or with Docker. To move to another place later, turn the old relay off first, then set up
-the new one and connect your frames again. Delete the old one once the new one works.
+the new one and connect your frames again. [Remove the old one](#removing-it) once the
+new one works. In your AI apps, remove only the entry with the old address or command.
 
 **Something doesn't work?** Open `https://<your relay>/owner` and choose "Check my relay". On your own computer,
-run `npx -y image-frame@0.4.0 --check` in a terminal. It says what is wrong and what to
-do about it. It asks your frames nothing, and shows no keys.
+run `npx -y image-frame@0.4.0 --check` in a terminal (on Windows, in Command Prompt). It says what is wrong and what to
+do about it. It asks your frames nothing, and shows no keys. Versions before 0.4.0 don't have it.
+If that doesn't help, [ask or report it](#getting-help).
 
 <details>
 <summary>Deploying to Cloudflare from the command line instead</summary>
@@ -83,8 +85,9 @@ The guide says [what a backup is good for, and how to bring it back](guides/own-
 | `DEMO_FRAMES` | `true` uses made-up frames, and keeps them apart from your real ones |
 | `VERSION_CHECK` | `off` never looks up versions. See below |
 
-They are environment variables. In Claude Desktop's file, they go in `"env": { }` beside `"args"`. In Claude Code,
-put `--env NAME=value` right after `image-frame`, before the `--`.
+They are environment variables. In Claude Desktop's file, they go in `"env": { }` beside `"args"`. Write a Windows
+folder with forward slashes there, such as `"C:/Users/you/frames"`, because a single backslash breaks the file. In
+Claude Code, put `--env NAME=value` right after `image-frame`, before the `--`.
 
 ### Upgrade on your own computer
 
@@ -127,6 +130,8 @@ The guide says [what a backup is good for, and how to bring it back](guides/dock
 
 The health check says when a newer version is out, and the owner page says what to do. Change the
 version in `compose.yaml` to it, then run `docker compose up --detach --build`. Your frames, apps and waiting pictures stay.
+The relay can't be reached for some seconds meanwhile. If the new version gives you trouble, go back to the one before
+in the same way, unless that one was stopped.
 
 To know this, the relay reads the same small file as on Cloudflare, once an hour at most (see
 [Upgrading](#upgrading)). That shows the install page your home's internet address, and nothing about you,
@@ -349,12 +354,50 @@ That file can also stop a version. If a version turns out to be dangerous, it ma
 frames' maker, and the health check, your apps and the owner page say so. Nothing is deleted, and after the
 upgrade it carries on. If the file can't be reached, your relay keeps working.
 
+## Getting help
+
+[Open an issue](https://github.com/mike-north/image-frame/issues/new/choose), and choose whether something doesn't work,
+your frame isn't supported, or you have a question. You need a free GitHub account. This is a small project, so an
+answer can take a while.
+
+**Everyone can read an issue.** Never put in a passphrase, a key or token, a setup link, your relay's address, a
+link to a picture, a device id, or the names of people, rooms and frames. What "Check my relay" and `--check` show has
+names in it, and the folder there often has yours, so take them out first.
+[If something private got out](SECURITY.md#if-something-private-got-out), replace it.
+
+Found a security problem? Please [report it in private](SECURITY.md) instead.
+
+## Removing it
+
+Each guide ends with the steps to remove the relay:
+[on Cloudflare](guides/cloudflare.md#remove-it), [on your own computer](guides/own-computer.md#remove-it) and
+[with Docker](guides/docker.md#remove-it). This is what each way leaves behind until you do them:
+
+| | On Cloudflare | On your own computer | With Docker |
+| --- | --- | --- | --- |
+| The relay and all that it keeps | A Worker with its storage | [One folder](#on-your-own-computer), and on a Mac a key in the keychain | A container, its volume and its network |
+| Signed-in apps | A KV namespace, which stays when you delete the Worker | None | In the volume |
+| The passphrase | In the Worker's settings | None | `passphrase.txt` |
+| The program | In the Worker. If you used the deploy button, also a private copy on GitHub, Cloudflare's access to GitHub, and a token for building | In npm's cache | An image, and what Docker downloaded to build it |
+| In your AI app | A connector | A part of its settings, and its logs | A connector |
+
+### What stays at your frames' maker
+
+The maker isn't told that the relay is gone. If you moved to a new relay, leave all of this as it is, because the new
+one uses it.
+
+- **SwitchBot:** the token and the secret key still work. If someone else may have them, replace them in the SwitchBot
+  app, where you found them. Other programs that use them then need the new ones.
+- **Samsung:** the TV still allows Image Frame Relay. In the TV's settings, look for **External Device Manager**, then
+  **Device List**, and delete it there. The name of the menu differs between years. The pictures stay under My
+  Photos until you delete them on the TV.
+
 ## Keeping it safe
 
 - Anyone with your passphrase can use your frames. Ten wrong tries in 15 minutes lock out the address
   they came from. For a passphrase you made up yourself, there are limits for the whole day too.
-- If something leaks, "Sign everything out" on the owner page cancels every app's access and every
-  API key. Then change `OWNER_PASSPHRASE` too.
+- If something leaks, change `OWNER_PASSPHRASE` first if it may be known. Then "Sign everything out" on the owner
+  page cancels every app's access and every API key.
 - Your browser seals your maker's credentials before it sends them, with a public key that only your
   relay has the private half of. They are stored sealed, and opened only to sign a request to the
   maker. No tool, page or log shows them.

@@ -164,8 +164,9 @@ step 1.
    ```
 
    The first time, it shows a link for allowing this. Then it shows your address, such as `https://<this
-   computer>.<your network>.ts.net`. `tailscale funnel reset` ends it again. We haven't tried this tunnel with the
-   relay yet. [Tailscale's own guide](https://tailscale.com/docs/features/tailscale-funnel) has more.
+   computer>.<your network>.ts.net`. `tailscale funnel --https=443 off` ends it again. A new
+   address can take 10 minutes to work everywhere. We have tried the relay behind Tailscale's proxy, but not yet over the internet with
+   this command. [Tailscale's own guide](https://tailscale.com/docs/features/tailscale-funnel) has more.
 2. In `compose.yaml`, remove the `# ` before `PUBLIC_URL` and `BEHIND_PROXY`, and set `PUBLIC_URL` to your
    address. Do this before you sign in any app, because apps are signed in to that address.
 3. Run `docker compose up --detach --wait` again.
@@ -173,8 +174,39 @@ step 1.
 5. In your AI app, add `https://<your address>/mcp` as a custom connector, and sign in with your passphrase.
    [The guide for Cloudflare](cloudflare.md#5-add-it-to-your-ai-app) shows where that is in Claude.
 
-**With a proxy of your own,** such as Caddy or nginx: pass on the `Host` header unchanged. If the proxy sets
-`X-Forwarded-Proto`, that must be `https`, also when there is a second proxy behind the first.
+**With a proxy of your own,** do steps 2 to 5 with its address. These settings are for one proxy that visitors reach
+directly, installed on the same computer. In Caddy, this is enough:
+
+```
+relay.example {
+  reverse_proxy 127.0.0.1:8787
+}
+```
+
+nginx needs these lines, in the `server` block that has your certificate:
+
+```nginx
+location / {
+  proxy_pass http://127.0.0.1:8787;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_read_timeout 130s;
+  client_max_body_size 8m;
+}
+```
+
+**Don't leave out `X-Forwarded-For`.** The relay counts wrong passphrases by the last address there. Without that line,
+visitors can make up an address for each try. They can then guess far more often, or lock you out for the day.
+
+- **The proxy runs in Docker too:** add it to the same `compose.yaml`, and use `relay:8787` in place of
+  `127.0.0.1:8787`, which would be the proxy itself. If nginx still answers `502` a while after an upgrade, restart
+  nginx, because it remembers the relay's old address.
+- **Another proxy, or several in a row:** the `Host` header must arrive unchanged. The last address in
+  `X-Forwarded-For` must be the visitor's, not that of another proxy, or one stranger can lock everyone out. If
+  `X-Forwarded-Proto` is set, it must be `https`. Allow answers that take 2 minutes, and requests of 8 MB.
+
+While the relay restarts or is upgraded, the proxy answers with an error for some seconds.
 
 ## Change from made-up frames to your own
 
@@ -268,5 +300,35 @@ Then delete copies of the backup that you don't need any more, and the old relay
 | "Connected, but no frames found" | In the SwitchBot app, turn on Cloud Service for each frame |
 | Anything else | Open `http://localhost:8787/owner`, type your passphrase and press **Check my relay**. It says what is wrong, and what to do |
 
+Still stuck? [Ask for help](../README.md#getting-help).
+
 Next: [settings and upgrades](../README.md#run-it-with-docker) and
 [keeping it safe](../README.md#keeping-it-safe).
+
+## Remove it
+
+Your frames keep their last picture, and still work with their maker's app. Deleting can't be undone, but you can
+always set up a new relay.
+
+1. **Delete the relay.** If you added other programs to your `compose.yaml`, take them out first, because this deletes
+   everything in that file, with its data. Then run it in the folder with that file:
+
+   ```sh
+   docker compose down --volumes --rmi all
+   ```
+
+   From then on nothing is sent. This deletes the program, and all that the relay kept: the values that you
+   connected your frames with, the waiting pictures, the signed-in apps and the API keys.
+2. **Delete the folder**, with `passphrase.txt` in it. If other programs use the folder too, delete only
+   `passphrase.txt`, and the relay's part of `compose.yaml`. Delete your backups of the relay's data too, because they can
+   open your account at the frames' maker.
+3. **Close the way in from the internet**, if you did step 5. For Tailscale, run `tailscale funnel --https=443 off`. With
+   a proxy of your own, take the relay's address out of its settings.
+4. **Remove it from your AI apps.** In Claude, open
+   [**Customize**, then **Connectors**](https://claude.ai/customize/connectors), and choose **Remove** in the menu
+   beside the one with this relay's address. In Claude Code, run `claude mcp remove --scope user image-frame`, unless
+   you gave that name to a new relay by now. Delete the API key from your own programs and scripts too.
+5. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
+
+Docker keeps what it downloaded to build the relay. Nothing of yours is in it, and it only takes up space.
+`docker builder prune` deletes it, and the same of everything else that you built with Docker.

@@ -13,6 +13,9 @@ It works for AI apps on this computer only, and sends pictures only while one of
 - A SwitchBot AI Art Frame that already works with the SwitchBot app, and has **Cloud Service** turned on there,
   or a [Samsung The Frame](../README.md#samsung-the-frame). No frame yet? You can try it with made-up ones.
 
+**On Windows, the terminal to use is Command Prompt:** press the Windows key, type `cmd` and press Enter. PowerShell
+refuses some of the commands here, or changes them. If you have just installed Node, open a new one.
+
 ## 1. Add it to your AI app
 
 These steps turn on two made-up frames, Hall and Stairs, so that you can try everything first. Nothing that you
@@ -68,6 +71,7 @@ send them leaves your computer. For your own frames, leave out the part that eac
    Not sure? Paste the text of your file and the first block into a chat with Claude, and ask it to put them
    together. Take out passwords and keys of other servers first.
 3. Save the file, quit Claude Desktop completely and open it again. Closing the window isn't enough.
+   On Windows, right-click its icon near the clock and choose **Quit**. It may be behind the small arrow there.
 
 ### Claude Code
 
@@ -134,7 +138,9 @@ credentials isn't in the folder, but in this Mac's keychain. So set up again the
 | Windows | `%LOCALAPPDATA%\image-frame` |
 | Linux | `~/.local/share/image-frame` |
 
-If it isn't there, run `npx -y image-frame@0.4.0 --check` in a terminal. It names the folder at the beginning.
+Windows keeps the files of some apps in another place. If the folder isn't there, look for `image-frame` in
+`%LOCALAPPDATA%\Packages\<the app>\LocalCache\Local`, and put it back into the same place of the new computer. We
+haven't tried that. If you have set `IMAGE_FRAME_FOLDER`, it is that folder.
 
 **Keep the copy as safe as a password.** That key is in it, so whoever has the copy can use your account at the frames'
 maker. Don't put it in a shared or synced folder, unless you encrypt it first.
@@ -152,7 +158,7 @@ To bring it back:
    restored one at the same time. They don't know of each other, so your frames wouldn't get their rest.
 2. On the new computer, quit every AI app that uses Image Frame. If the folder is already there, give it another name.
    Don't copy into it.
-3. Copy the saved folder to its place in the table, so that the file `relay.db` is directly in `image-frame`. On
+3. Copy the saved folder to its place, so that the file `relay.db` is directly in `image-frame`. On
    Linux, run `chmod 700 ~/.local/share/image-frame`, so that only you can read it.
 4. Do [step 1](#1-add-it-to-your-ai-app) for your own frames, with the version that you had or a newer one.
 5. Ask your AI app: **"List my picture frames."** They are there without connecting them again. If not, run
@@ -168,12 +174,59 @@ Then delete copies that you don't need any more.
 | The app doesn't know Image Frame | Quit the app completely and open it again. In Claude Desktop, **Settings**, then **Developer**, shows whether it started, and its log. In Claude Code, type `/mcp` and choose to reconnect |
 | The app says that the connection closed, or can't read its settings | Look for a missing or extra comma or bracket. Then run `npx -y image-frame@0.4.0 --check` in a terminal, which also says if Node is too old |
 | "image-frame needs Node 22.19 or later" | Install a newer [Node](https://nodejs.org), and restart the app |
+| "Running scripts is disabled on this system", or "unknown option '-y'" | That is PowerShell. Use Command Prompt: press the Windows key, type `cmd` and press Enter |
 | "npx" isn't found | Install Node from [nodejs.org](https://nodejs.org). Some other ways to install it hide it from apps |
 | "This link no longer works", or the page can't be reached | A link works once, for 15 minutes, and while the app is open. Ask the app for a new one |
 | The page to connect your frames doesn't say that they are made up | Check the spelling of `DEMO_FRAMES` in the settings |
 | The maker refuses the values | Copy the token and the secret key again, and check that they aren't swapped |
 | "Connected, but no frames found" | In the SwitchBot app, turn on Cloud Service for each frame |
-| Anything else | Run `npx -y image-frame@0.4.0 --check` in a terminal. It says what is wrong, and what to do. With made-up frames on a Mac or Linux, put `DEMO_FRAMES=true ` in front |
+| Anything else | Run `npx -y image-frame@0.4.0 --check` in a terminal. It says what is wrong, and what to do. With made-up frames on a Mac or Linux, put `DEMO_FRAMES=true ` in front. On Windows, run `set DEMO_FRAMES=true` first, in the same Command Prompt, and close that window afterwards |
+
+Still stuck? [Ask for help](../README.md#getting-help).
 
 Next: [where everything is kept, and other settings](../README.md#on-your-own-computer) and
 [what an app can do](../README.md#what-an-app-can-do).
+
+## Remove it
+
+Your frames keep their last picture, and still work with their maker's app. Deleting can't be undone, but you can
+always set up a new relay.
+
+1. **Take it out of every AI app that uses it.** In Claude Desktop, open the settings file again and delete the part
+   for `image-frame`, and the comma that is left over if there is one. In Claude Code, run
+   `claude mcp remove --scope user image-frame`, unless you gave that name to a new relay by now.
+2. **Quit those apps completely.** From then on nothing is sent.
+3. **Delete what the relay kept.** That is the values that you connected your frames with and the waiting pictures,
+   also those of made-up frames. If you set `IMAGE_FRAME_FOLDER`, delete that folder instead. Look into it first, in
+   case you keep other things there. On a Mac, run the second command below as well. Delete your copies of the folder
+   too, because they can open your account at the frames' maker.
+
+   On a Mac, run this in a terminal. The second command deletes the key in your keychain:
+
+   ```sh
+   rm -r ~/Library/Application\ Support/image-frame
+   while security delete-generic-password -s image-frame; do :; done
+   ```
+
+   It ends by saying that the item could not be found, because none is left.
+
+   On Windows, this one step needs PowerShell: press the Windows key, type `powershell` and press Enter. Then run:
+
+   ```powershell
+   Remove-Item -Recurse -Force "$env:LOCALAPPDATA\image-frame"
+   Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Packages\*\LocalCache\Local\image-frame"
+   ```
+
+   Windows may keep the files of some apps in the second place. It is fine if one of the two isn't found.
+
+   On Linux:
+
+   ```sh
+   rm -r "${XDG_DATA_HOME:-$HOME/.local/share}/image-frame"
+   ```
+
+4. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
+
+npm keeps a copy of the program, and your AI app may keep old logs about it. Your frames' token and key are in neither.
+To delete npm's copy, run `npm cache clean --force` in a terminal (on Windows, in Command Prompt), and delete the folder `_npx` in the folder that
+`npm config get cache` names. That empties npm's cache for everything, so npm downloads what it needs again.

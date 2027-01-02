@@ -73,7 +73,7 @@ interface App {
 }
 
 /** An AI app that starts the package, as they all do. */
-async function openApp(folder: string): Promise<App> {
+async function openApp(folder: string, env: Record<string, string> = {}): Promise<App> {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [start],
@@ -82,6 +82,7 @@ async function openApp(folder: string): Promise<App> {
       IMAGE_FRAME_FOLDER: join(home, folder),
       DEMO_FRAMES: "true",
       VERSION_CHECK: "off",
+      ...env,
     },
     stderr: "pipe",
   });
@@ -396,4 +397,62 @@ test("names its own version in its README", () => {
   const readme = readFileSync(join(home, "node_modules/image-frame/README.md"), "utf8");
   assert.ok(readme.includes(`image-frame@${version}`));
   assert.ok(!readme.includes("<version>"));
+});
+
+// Last, because on a Mac it deletes the keys of every relay of this user. So it runs there only on GitHub.
+const isOnlyForTests = process.platform !== "darwin" || process.env.GITHUB_ACTIONS === "true";
+test("the guide's way to remove it leaves nothing", { skip: !isOnlyForTests }, async () => {
+  const guide = readFileSync(join(root, "guides/own-computer.md"), "utf8");
+  const steps = guide.slice(guide.indexOf("\n## Remove it")).replaceAll("\r\n", "\n");
+  const blocks = [...steps.matchAll(/```(\w+)\n([\s\S]*?)```/g)].map(([, kind, text]) => ({
+    kind,
+    text,
+  }));
+  assert.deepEqual(
+    blocks.map(({ kind }) => kind),
+    ["sh", "powershell", "sh"],
+    "the commands for Mac, Windows and Linux",
+  );
+  const order = ["darwin", "win32", "linux"];
+  const command = blocks[order.indexOf(process.platform)]?.text ?? "";
+
+  const user = join(home, "user");
+  mkdirSync(user);
+  // On a Mac the keychain belongs to the real home.
+  const env: Record<string, string> = {
+    IMAGE_FRAME_FOLDER: "",
+    XDG_DATA_HOME: "",
+    ...(isWindows && { LOCALAPPDATA: user }),
+    ...(process.platform === "linux" && { HOME: user }),
+  };
+  const folder =
+    {
+      darwin: join(process.env.HOME ?? "", "Library/Application Support/image-frame"),
+      win32: join(user, "image-frame"),
+    }[process.platform as "darwin" | "win32"] ?? join(user, ".local/share/image-frame");
+  assert.equal(existsSync(folder), false);
+  for (const DEMO_FRAMES of ["true", "false"]) {
+    const app = await openApp("", { ...env, DEMO_FRAMES });
+    if (DEMO_FRAMES === "true") await connect(app);
+    else await app.use("create_setup_link");
+    await app.close();
+    assert.equal(await ended(app.pid), true);
+  }
+  assert.ok(existsSync(join(folder, "relay.db")) && existsSync(join(folder, "demo", "relay.db")));
+  const packaged = join(user, "Packages/Some.App/LocalCache/Local/image-frame");
+  mkdirSync(packaged, { recursive: true });
+  const keys = () => spawnSync("security", ["find-generic-password", "-s", "image-frame"]).status;
+  if (process.platform === "darwin") assert.equal(keys(), 0);
+
+  const [shell, ...options] = isWindows
+    ? ["powershell", "-NoProfile", "-Command"]
+    : ["/bin/sh", "-c"];
+  const { status, stderr } = spawnSync(shell as string, [...options, command], {
+    env: { ...process.env, ...env },
+    encoding: "utf8",
+  });
+  assert.equal(status, 0, stderr);
+  assert.equal(existsSync(folder), false);
+  if (isWindows) assert.equal(existsSync(packaged), false);
+  if (process.platform === "darwin") assert.notEqual(keys(), 0);
 });
