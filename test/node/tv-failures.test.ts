@@ -24,7 +24,9 @@ const says = (reason: string, kind: string, message: string) => ({
 const NOT_IN = says("not_authorized", "permanent", "choose Allow");
 const ART_SILENT = says("offline", "retry", "Art Mode doesn't answer");
 const ART_BUSY = says("offline", "retry", "busy");
-const AWAY = says("offline", "retry", "can't be reached");
+const AWAY = says("offline", "retry", "look for a new address");
+/** The TV described itself, so its address is right. */
+const NO_CONNECTION = says("offline", "retry", "doesn't take the relay's connection");
 
 /** A TV that has let the relay in, and then begins to fail. */
 async function connected(change: Partial<FakeTv> = {}, settings: Partial<FakeTv> = {}) {
@@ -60,6 +62,28 @@ describe("switched off, or in use", () => {
     expect(await failure(send())).toMatchObject({ reason: "offline", failure: "retry" });
   });
 
+  it.each(["closed", "mute", "hangs-up"] as const)(
+    "doesn't blame the address of a TV that is on, when its channel for art is %s",
+    async (channel) => {
+      const { tv, relay, send } = await connected({ channel });
+      if (channel === "closed") await tv.closeChannel();
+      for (const work of [relay.status(tv.id), send(), relay.pair()]) {
+        const found = await failure(work);
+        // One that hangs up may have let the relay in first, or not.
+        if (channel === "hangs-up") expect([NO_CONNECTION, ART_SILENT]).toContainEqual(found);
+        else expect(found).toEqual(NO_CONNECTION);
+      }
+      expect(tv.asked).toBe(1);
+    },
+  );
+
+  it("sends nothing to a TV that doesn't say whether it is in Art Mode", async () => {
+    const { tv, relay, send } = await connected({ reportedMode: { value: undefined } });
+    const unclear = says("offline", "retry", "doesn't say whether it is in Art Mode");
+    for (const work of [relay.status(tv.id), send()]) expect(await failure(work)).toEqual(unclear);
+    expect(tv.asks("send_image")).toEqual([]);
+  });
+
   it("works with a TV that doesn't say whether it is on standby", async () => {
     const { tv, relay, send } = await connected({}, { saysPower: false });
     expect(await relay.status(tv.id)).toMatchObject({ online: true });
@@ -69,12 +93,17 @@ describe("switched off, or in use", () => {
 });
 
 describe("the TV's permission", () => {
-  it.each(["denied", "timed-out", "never-asked"] as const)(
+  it.each([
+    ["denied", says("not_authorized", "permanent", "remove Image Frame Relay from its list")],
+    ["timed-out", says("not_authorized", "permanent", "not on a guest network")],
+    ["never-asked", says("not_authorized", "permanent", "choose Allow with its remote")],
+    ["hangs-up", NO_CONNECTION],
+  ] as const)(
     "gets no further when the question is %s, and keeps nothing",
-    async (question) => {
+    async (question, expected) => {
       const tv = await startTv({ question });
       const relay = connectTo(tv);
-      expect(await failure(relay.pair())).toEqual(NOT_IN);
+      expect(await failure(relay.pair())).toEqual(expected);
       expect(relay.kept.size).toBe(0);
       expect(tv.requests).toEqual([]);
     },
@@ -101,8 +130,8 @@ describe("another address", () => {
       address: "127.0.0.2, 127.0.0.3",
       isAtHome: (address) => address.startsWith("127."),
     });
-    const listed = await relay.pair();
-    expect(new Set(listed.map(({ device_id }) => device_id))).toEqual(new Set([tv.id]));
+    // Once, or the setup page would speak of two frames.
+    expect((await relay.pair()).map(({ device_id }) => device_id)).toEqual([tv.id]);
     // Both in turn, so that the one that worked last is gone at least once.
     for (const [index, listensOn] of ["127.0.0.2", "127.0.0.3", "127.0.0.2"].entries()) {
       await tv.stop();
@@ -160,7 +189,7 @@ describe("a dropped connection, or no answer", () => {
     ["cut", says("no_answer", "unknown", "didn't say whether it stored")],
     ["silent", says("no_answer", "unknown", "didn't say whether it stored")],
     ["no-port", ART_SILENT],
-    ["closed", says("offline", "retry", "TV")],
+    ["closed", NO_CONNECTION],
   ])("while the file is on its way (%s): never says that it is there", async (store, expected) => {
     const { tv, send } = await connected({ nextStores: [store] });
     expect(await failure(send())).toEqual(expected);
@@ -198,12 +227,42 @@ describe("the TV's own errors", () => {
     }
   });
 
-  it.each([-1, -5, -6, -7, -8, -99])("passes on error %s, and doesn't try again", async (code) => {
+  it.each([
+    [-1, "Unplug it for a minute"],
+    [-5, "Unplug it for a minute"],
+    [-6, "maker_fields"],
+    [-7, "maker_fields"],
+    [-8, "sign in to a Samsung account"],
+    [-9, "may need an update"],
+    [-99, "Unplug the TV for a minute"],
+  ])("says what to do about error %s, and doesn't try again", async (code, next) => {
     const { tv, found } = await onError("send_image", code);
-    expect(found).toMatchObject({ reason: "refused", failure: "permanent" });
-    expect(found.message).toContain(`error ${code}`);
+    expect(found).toEqual(says("refused", "permanent", next));
+    expect(found.message).toContain(`error ${code}.`);
     expect(tv.pictures.size).toBe(0);
   });
+
+  it("says what to do about an error without a number", async () => {
+    const { found } = await onError("send_image", "none");
+    expect(found).toEqual(says("refused", "permanent", "Unplug the TV for a minute"));
+    expect(found.message).not.toContain("NaN");
+  });
+
+  it.each(["2.03", "4.3.4.0"])(
+    "says what is wrong during setup too (version %s)",
+    async (version) => {
+      for (const [code, expected] of [
+        [-2, says("refused", "permanent", "accept the terms")],
+        [-10, ART_BUSY],
+      ] as const) {
+        const tv = await startTv({ version });
+        tv.failsWith.set("api_version", code).set("get_api_version", code);
+        const relay = connectTo(tv);
+        expect(await failure(relay.pair())).toEqual(expected);
+        expect(relay.kept.size).toBe(0);
+      }
+    },
+  );
 
   it("stores a picture only once when the TV was busy as it should show it", async () => {
     const { tv, send } = await onError("select_image", -10);

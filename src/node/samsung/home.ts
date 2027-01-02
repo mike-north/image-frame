@@ -150,13 +150,14 @@ export class SamsungHome {
    * it may only be off.
    */
   async #list(addresses: string[]): Promise<TvAnswer[]> {
-    const tvs: TvAnswer[] = [];
+    // By id, because a TV may have two addresses, one by cable and one by Wi-Fi.
+    const tvs = new Map<string, TvAnswer>();
     for (const address of addresses) {
       const { id, device } = await this.#describe(address);
       if (!(await this.#access(id))) throw new NotAllowedError();
-      tvs.push({ device_id: id, device });
+      tvs.set(id, { device_id: id, device });
     }
-    return tvs;
+    return [...tvs.values()];
   }
 
   /** What a TV tells anyone at home about itself. */
@@ -296,7 +297,10 @@ export class SamsungHome {
       const found = await select(art, contentId);
       this.#stored.delete(id);
       if (!found) {
-        throw new TvError("no_answer", "The TV stored the picture, and then didn't find it.");
+        throw new TvError(
+          "no_answer",
+          "The TV stored the picture, and then didn't find it. If the TV doesn't show it, send it again.",
+        );
       }
     } finally {
       art.close();
@@ -357,8 +361,14 @@ function typeOf(file: Buffer): "jpg" | "png" {
 
 const secretName = (id: string) => `samsung ${id}`;
 
-const artMode = async (art: ArtChannel): Promise<"on" | "off"> =>
-  (await art.need("get_artmode_status")).value === "on" ? "on" : "off";
+async function artMode(art: ArtChannel): Promise<"on" | "off"> {
+  const { value } = await art.need("get_artmode_status");
+  if (value === "on" || value === "off") return value;
+  throw new TvError(
+    "offline",
+    "The TV doesn't say whether it is in Art Mode. If this goes on, unplug the TV for a minute.",
+  );
+}
 
 const isAsleep = ({ standby, year }: Tv, mode: "on" | "off") =>
   standby && !(year >= SAYS_STANDBY_SINCE && mode === "on");
@@ -366,8 +376,13 @@ const isAsleep = ({ standby, year }: Tv, mode: "on" | "off") =>
 /** Never wakes a TV, and never takes the screen from someone who is watching. */
 async function mustShowArt(tv: Tv, art: ArtChannel): Promise<void> {
   const mode = await artMode(art);
-  if (isAsleep(tv, mode)) throw new TvError("offline", "The TV is off.");
-  if (mode === "off") throw new TvError("offline", "The TV isn't in Art Mode.");
+  if (isAsleep(tv, mode))
+    throw new TvError("offline", "The TV is off. Switch it on and let it show art.");
+  if (mode === "off")
+    throw new TvError(
+      "offline",
+      "The TV isn't in Art Mode. Let it show art when nobody is watching.",
+    );
 }
 
 /** False if the TV no longer has the picture. Some TVs don't answer, and then the status tells. */
@@ -381,14 +396,22 @@ async function select(art: ArtChannel, contentId: string): Promise<boolean> {
   }
 }
 
+/** Null if the TV doesn't know this request. Older ones know only the next one. */
+async function askVersion(art: ArtChannel): Promise<MakerFields | null> {
+  try {
+    return await art.ask("api_version");
+  } catch (error) {
+    if (!(error instanceof TvError) || error.tvCode === null) throw error;
+    // Another problem is the better answer, unless the next request gets one.
+    const next = await art.ask("get_api_version");
+    if (next || error.tvCode === -9) return next;
+    throw error;
+  }
+}
+
 /** TVs before 2021 take pictures in another way. */
 async function checkVersion(art: ArtChannel): Promise<void> {
-  const answer =
-    (await art.ask("api_version").catch((error: unknown) => {
-      // Older TVs don't know this request, only the next one.
-      if (error instanceof TvError && error.tvCode !== null) return null;
-      throw error;
-    })) ?? (await art.need("get_api_version"));
+  const answer = (await askVersion(art)) ?? (await art.need("get_api_version"));
   if (Number.parseInt(String(answer.version), 10) >= 2) return;
   throw new TvError(
     "refused",

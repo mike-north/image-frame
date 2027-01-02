@@ -35,11 +35,23 @@ export class NotAllowedError extends TvError {
   }
 }
 
+/** Nothing at its addresses says that it is this TV. */
 export class UnreachableError extends TvError {
   constructor(cause?: unknown) {
     super(
       "offline",
-      "The TV can't be reached. It may be off, or it may have a new address at home.",
+      "The TV can't be reached. It may be off. If it is on, look for a new address in its network settings, and connect it again with that one.",
+      { cause },
+    );
+  }
+}
+
+/** The TV says what it is, so its address is right. */
+export class NoConnectionError extends TvError {
+  constructor(cause?: unknown) {
+    super(
+      "offline",
+      "The TV is on the network, but doesn't take the relay's connection. It may be turning on or off. If this goes on, unplug the TV for a minute.",
       { cause },
     );
   }

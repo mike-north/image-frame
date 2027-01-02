@@ -58,7 +58,7 @@ describe("letting the relay in", () => {
   it("says what to do when nobody chooses Allow, and keeps nothing", async () => {
     const tv = await startTv({ question: "denied" });
     const relay = connectTo(tv);
-    await expect(relay.pair()).rejects.toThrow("Nobody chose Allow");
+    await expect(relay.pair()).rejects.toThrow("Device Connection Manager");
     expect(relay.kept.size).toBe(0);
   });
 

@@ -1051,12 +1051,11 @@ export class FrameQueue {
     const failing_since = this.#task(task.task_id).failing_since ?? now;
     const since = this.#clock.since(failing_since);
     if (now - since >= GIVE_UP_MS) {
-      this.#finishTask(
-        task,
-        "failed",
-        `${reason} It was tried for an hour. The frame was not changed.`,
-        code,
-      );
+      const ended = `${reason} It was tried for an hour. The frame was not changed.`;
+      // Any other reason says itself what to do.
+      const advice =
+        reason === OFFLINE ? ` ${this.#whenOffline(this.#known(task.frame_id).backend)}` : "";
+      this.#finishTask(task, "failed", `${ended}${advice}`, code);
       return;
     }
     if (!this.#known(task.frame_id).present) {
@@ -1406,9 +1405,13 @@ export class FrameQueue {
       at >= over
         ? "for the last time. If the frame is still offline then, the picture isn't sent."
         : `and if the frame is still offline, again and again until about ${iso(until)}. If it isn't back by then, the picture isn't sent.`;
-    const advice = this.#options.traits(frame.backend).offlineIsNormal
-      ? "This is normal for a frame that is switched off or in use. Switch it on and let it show art."
+    return `${seen} ${next}, ${end} ${this.#whenOffline(frame.backend)}`;
+  }
+
+  /** What the owner can do. */
+  #whenOffline(backend: string): string {
+    return this.#options.traits(backend).offlineIsNormal
+      ? "This is normal for a frame that is switched off or in use. Switch it on and let it show art. If it is on, its address at home may have changed: connect it again with the new one."
       : "Charge the frame, or check its Wi-Fi.";
-    return `${seen} ${next}, ${end} ${advice}`;
   }
 }

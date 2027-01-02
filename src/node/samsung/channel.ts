@@ -4,7 +4,7 @@ import net from "node:net";
 import tls from "node:tls";
 import { WebSocket } from "ws";
 import type { BackendReason } from "../../backends/backend.ts";
-import { NotAllowedError, TvError, UnreachableError } from "./errors.ts";
+import { NoConnectionError, NotAllowedError, TvError } from "./errors.ts";
 
 /** How long each step with a TV may take. */
 export interface TvTimes {
@@ -81,7 +81,7 @@ async function dial(
     return socket;
   } catch (error) {
     socket.destroy();
-    throw new UnreachableError(error);
+    throw new NoConnectionError(error);
   }
 }
 
@@ -130,7 +130,7 @@ class Channel {
       return channel;
     } catch (error) {
       channel.close();
-      throw new UnreachableError(error);
+      throw new NoConnectionError(error);
     }
   }
 
@@ -160,6 +160,10 @@ class Channel {
     }
   }
 
+  get isClosed(): boolean {
+    return this.#closed;
+  }
+
   /** How many messages came so far, to look only at later ones. */
   get received(): number {
     return this.#messages.length;
@@ -179,20 +183,18 @@ class Channel {
   }
 }
 
-/** Waits until the TV lets the relay in, and gives the token if the TV sends one. */
-async function admitted(channel: Channel, ms: number): Promise<string | null> {
-  const answer = await channel.next(({ event, data }) => {
+type Entry = { token: string | null } | "denied" | "timed-out";
+
+/** Waits for the TV to let the relay in or not. The TV may send a token. Null if it says nothing. */
+async function entry(channel: Channel, ms: number): Promise<Entry | null> {
+  return channel.next<Entry>(({ event, data }) => {
     if (event === "ms.channel.connect") {
       const { token } = parseObject(data);
       return { token: token === undefined ? null : String(token) };
     }
-    return event === "ms.channel.unauthorized" || event === "ms.channel.timeOut"
-      ? "refused"
-      : undefined;
+    if (event === "ms.channel.unauthorized") return "denied";
+    return event === "ms.channel.timeOut" ? "timed-out" : undefined;
   }, ms);
-  if (answer === null) throw new UnreachableError();
-  if (answer === "refused") throw new NotAllowedError();
-  return answer.token;
 }
 
 export interface TvPlace {
@@ -205,34 +207,72 @@ export interface TvPlace {
 export async function askToAllow(place: TvPlace): Promise<TvAccess> {
   const channel = await Channel.open(place, ASKING_CHANNEL, null);
   try {
-    const token = await admitted(channel, place.times.allowMs);
-    return { token: token ?? "", certificate: channel.certificate };
-  } catch (cause) {
-    throw new TvError(
-      "not_authorized",
-      "Nobody chose Allow on the TV. Turn it on, try again, and choose Allow with its remote. If it doesn't ask, look for Image Frame Relay in the TV's list of devices that may connect.",
-      { cause },
-    );
+    const answer = await entry(channel, place.times.allowMs);
+    if (answer === "denied") {
+      throw new TvError(
+        "not_authorized",
+        "The TV refuses Image Frame Relay. Someone may have chosen Deny. Open the Device Connection Manager in the TV's settings, remove Image Frame Relay from its list of devices, and try again.",
+      );
+    }
+    if (answer === null && channel.isClosed) throw new NoConnectionError();
+    // A TV also says at once that the time is up if the relay is on another part of the network.
+    if (answer === null || answer === "timed-out") {
+      throw new TvError(
+        "not_authorized",
+        "Nobody chose Allow on the TV. Turn it on, try again, and choose Allow with its remote. If it doesn't ask, check that the relay is on the same network as the TV, not on a guest network, and look for Image Frame Relay in the Device Connection Manager in the TV's settings.",
+      );
+    }
+    return { token: answer.token ?? "", certificate: channel.certificate };
   } finally {
     channel.close();
   }
 }
 
+const BUSY =
+  "The TV's Art Mode is busy. If this goes on, finish what is open on the TV, or unplug it for a minute.";
+const FULL =
+  "The TV has no room for more pictures. Delete some under My Photos, and send the picture again.";
+const NOT_UNDERSTOOD =
+  "The TV didn't understand the request. If maker_fields were sent with the picture, leave them out or correct them. If not, the relay may need an update for this TV.";
+
+/** What each of the TV's own numbers means, and what its owner can do. See TVS.md. */
 const MESSAGES: Record<number, [BackendReason, string]> = {
-  [-2]: ["refused", "The TV wants its owner to accept the terms for Art Mode first."],
-  [-10]: ["offline", "The TV's Art Mode is busy."],
-  [-11]: ["frame_full", "The TV has no room for more pictures. Delete some under My Photos."],
-  [-12]: ["offline", "The TV's Art Mode is busy."],
-  [-14]: ["frame_full", "The TV has no room for more pictures. Delete some under My Photos."],
+  [-1]: [
+    "refused",
+    "The TV failed, and doesn't say why. Unplug it for a minute, and try again. If only this picture fails, save it as a baseline JPEG.",
+  ],
+  [-2]: [
+    "refused",
+    "The TV wants its owner to accept the terms for Art Mode first. Open Art Mode on the TV, accept them, and try again.",
+  ],
+  [-5]: [
+    "refused",
+    "The TV can't read its own list of pictures. Unplug it for a minute, and try again.",
+  ],
+  [-6]: ["refused", NOT_UNDERSTOOD],
+  [-7]: ["refused", NOT_UNDERSTOOD],
+  [-8]: [
+    "refused",
+    "The TV wants its owner to sign in to a Samsung account first. Do that in the TV's settings, and try again.",
+  ],
+  [-9]: [
+    "refused",
+    "The TV doesn't know what the relay asked for. The TV or the relay may need an update.",
+  ],
+  [-10]: ["offline", BUSY],
+  [-11]: ["frame_full", FULL],
+  [-12]: ["offline", BUSY],
+  [-14]: ["frame_full", FULL],
 };
 
 function refusedWith({ error_code }: Json): TvError {
   const code = Number(error_code);
+  const isNumber = Number.isInteger(code);
   const [reason, message] = MESSAGES[code] ?? [
     "refused",
-    `The TV refused, with its error ${code}.`,
+    "The TV refused, and the relay doesn't know why. Unplug the TV for a minute, and try again.",
   ];
-  return new TvError(reason, message, { code });
+  return new TvError(reason, isNumber ? `${message} (The TV's error ${code}.)` : message, { code });
 }
 
 /** The TV's art channel, which is undocumented. What is known comes from others' work on it. */
@@ -248,7 +288,9 @@ export class ArtChannel {
   static async open(place: TvPlace, access: TvAccess): Promise<ArtChannel> {
     const channel = await Channel.open(place, ART_CHANNEL, access);
     try {
-      await admitted(channel, place.times.answerMs);
+      const answer = await entry(channel, place.times.answerMs);
+      if (answer === null) throw new NoConnectionError();
+      if (answer === "denied" || answer === "timed-out") throw new NotAllowedError();
       // Without this, the TV's art app isn't there, and nothing would answer.
       const ready = await channel.next(
         ({ event }) => (event === "ms.channel.ready" ? true : undefined),
