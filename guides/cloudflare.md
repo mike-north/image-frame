@@ -98,3 +98,33 @@ app stays connected.
 
 Next: [what an app can do](../README.md#what-an-app-can-do), [REST for your own programs](../README.md#rest) and
 [keeping it safe](../README.md#keeping-it-safe).
+
+## Remove it
+
+Your frames keep their last picture, and still work with their maker's app. Deleting can't be undone, but you can
+always set up a new relay. These steps follow Cloudflare's and GitHub's own guides. We haven't tried them on a real
+Cloudflare account yet.
+
+1. **Delete the relay.** In the [Cloudflare dashboard](https://dash.cloudflare.com/?to=/:account/workers-and-pages),
+   open **Workers & Pages**, and then your relay. Open **Settings**. Under **Bindings**, note the name of the KV
+   namespace, because you need it in the next step. Then choose **Delete** at the bottom of **Settings**. From then
+   on nothing is sent. This also deletes the values that you connected your frames with, the waiting pictures, the
+   API keys and the passphrase. Cloudflare deletes the relay's logs by itself within a week.
+2. **Delete the list of signed-in apps.** Cloudflare keeps it when the relay is gone. Open
+   [**Workers KV**](https://dash.cloudflare.com/?to=/:account/workers/kv/namespaces), and delete the namespace that
+   you noted. Its name usually starts with the relay's, as in `image-frame-relay-OAUTH_KV` or
+   `image-frame-relay-oauth-kv`. If you set up a relay more than once, there may be one from each time. Leave all
+   others, because they belong to something else.
+3. **Delete your copy of the code on GitHub**, if you have one. In that repository, open **Settings**. **Delete this
+   repository** is at the bottom.
+4. **Take back Cloudflare's access to GitHub**, if nothing else of yours uses it. On GitHub, open
+   [your installed apps](https://github.com/settings/installations), choose **Configure** beside
+   **Cloudflare Workers and Pages**, and then **Uninstall**. In Cloudflare, look under **My Profile**, then
+   **API Tokens**, for a token that was made for building the relay, and delete it if nothing else uses it.
+5. **Remove it from your AI apps.** In Claude, open
+   [**Customize**, then **Connectors**](https://claude.ai/customize/connectors), and choose **Remove** in the menu
+   beside the one with this relay's address. Delete the API key from your own programs too.
+6. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
+
+If your Cloudflare account was new, it also got a name for its addresses, which ends in `.workers.dev`. It belongs to
+the account, and nothing answers there any more.
