@@ -134,3 +134,43 @@ Made-up frames are kept apart from real ones, so nothing is left over.
 
 Next: [where everything is kept, and other settings](../README.md#on-your-own-computer) and
 [what an app can do](../README.md#what-an-app-can-do).
+
+## Remove it
+
+Your frames keep their last picture, and still work with their maker's app. Deleting can't be undone, but you can
+always set up a new relay.
+
+1. **Take it out of every AI app that uses it.** In Claude Desktop, open the settings file again and delete the part
+   for `image-frame`, and the comma that is left over if there is one. In Claude Code, run
+   `claude mcp remove --scope user image-frame`.
+2. **Quit those apps completely.** From then on nothing is sent.
+3. **Delete what the relay kept.** That is the values that you connected your frames with and the waiting pictures,
+   also those of made-up frames. If you set `IMAGE_FRAME_FOLDER`, all of it is in that folder instead. Look into it
+   before you delete it, in case you keep other things there.
+
+   On a Mac, run this in a terminal. The second command deletes the key in your keychain:
+
+   ```sh
+   rm -r ~/Library/Application\ Support/image-frame
+   while security delete-generic-password -s image-frame; do :; done
+   ```
+
+   It ends by saying that the item could not be found, because none is left.
+
+   On Windows, run this in PowerShell:
+
+   ```powershell
+   Remove-Item -Recurse -Force "$env:LOCALAPPDATA\image-frame"
+   ```
+
+   On Linux:
+
+   ```sh
+   rm -r "${XDG_DATA_HOME:-$HOME/.local/share}/image-frame"
+   ```
+
+4. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
+
+npm keeps a copy of the program, and your AI app may keep old logs about it. Your frames' token and key are in neither.
+To delete npm's copy, delete the folder `_npx` in the folder that `npm config get cache` names. Other programs that you
+start with npx are then downloaded again when you next use them.

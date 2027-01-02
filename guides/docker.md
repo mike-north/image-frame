@@ -198,3 +198,30 @@ stay. Your own frames may have other ids, so list them again for your scripts.
 
 Next: [settings, backups and upgrades](../README.md#run-it-with-docker) and
 [keeping it safe](../README.md#keeping-it-safe).
+
+## Remove it
+
+Your frames keep their last picture, and still work with their maker's app. Deleting can't be undone, but you can
+always set up a new relay.
+
+1. **Delete the relay.** Run this in the folder with your `compose.yaml`:
+
+   ```sh
+   docker compose down --volumes --rmi all
+   ```
+
+   From then on nothing is sent. This deletes the program, and all that the relay kept: the values that you
+   connected your frames with, the waiting pictures, the signed-in apps and the API keys.
+2. **Delete the folder**, with `passphrase.txt` in it. Delete your backups of the relay's data too, because they can
+   open your account at the frames' maker.
+3. **Close the way in from the internet**, if you did step 5. For Tailscale, run `tailscale funnel reset`. That ends
+   everything that this computer shares with Funnel. With a proxy of your own, take the relay's address out of its
+   settings.
+4. **Remove it from your AI apps.** In Claude, open
+   [**Customize**, then **Connectors**](https://claude.ai/customize/connectors), and choose **Remove** in the menu
+   beside Image Frame. In Claude Code, run `claude mcp remove --scope user image-frame`. Delete the API key from your
+   own programs and scripts too.
+5. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
+
+Docker keeps what it downloaded to build the relay. Nothing of yours is in it, and it only takes up space.
+`docker builder prune` deletes it, and the same of everything else that you built with Docker.
