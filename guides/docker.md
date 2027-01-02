@@ -185,11 +185,12 @@ stay. Your own frames may have other ids, so list them again for your scripts.
 ## Back it up, and bring it back
 
 **Most people need no backup.** Keep your passphrase in a password manager. If this computer dies, follow this guide
-again on another one: connect your frames with the values from the maker's app, and add your apps again. You only
-lose the room and size of a frame, if you noted them, and the list of earlier pictures.
+again on another one: connect your frames again, add your apps again, and make new keys for your programs. You also
+lose the room and size of your frames, if you noted them, the list of earlier pictures, and one that waits. A frame
+that you have renamed can get another id.
 
-A backup is worth it if your relay has an https address that you will keep: your apps then stay signed in, and your
-keys go on working.
+A backup keeps all of that, and your keys go on working. An AI app that has used the relay since the backup has to
+sign in again.
 
 **Keep it as safe as a password.** Everything that the relay knows is in it, also the key that opens your frames'
 credentials. Whoever has the file can use your account at the frames' maker. So don't put it in a shared or synced
@@ -206,41 +207,49 @@ folder, unless you encrypt it first. Your passphrase isn't in it, and neither is
    <!-- test: make a backup -->
    ```sh
    docker compose stop
-   (umask 077; docker compose run --rm -T relay tar -c -C /data . > relay-backup.tar)
-   docker compose start
+   (umask 077; docker compose run --rm -T relay tar -c -C /data . </dev/null > relay-backup.new) &&
+     mv relay-backup.new relay-backup.tar && tar -tf relay-backup.tar
+   docker compose up --detach --wait
    ```
 
-3. Check it: `tar -tf relay-backup.tar` should list `./relay.db`. Then move the file to a safe place.
+   It should list `./relay.db`. If it doesn't, no backup was made, and an earlier `relay-backup.tar` is still as it was.
+3. Move `relay-backup.tar` to a safe place.
 
 ### Bring it back
 
-**Never run the old relay and the restored one at the same time.** They don't know of each other, so your frames
-wouldn't get their rest.
-
-1. On the new computer, put `compose.yaml`, `passphrase.txt` and `relay-backup.tar` into one folder, and open a
+1. **Turn the old relay off, if its computer still works.** Run `docker compose down` there, without `--volumes`, so
+   that you can still go back to it. Never run both at the same time. They don't know of each other, so your frames
+   wouldn't get their rest. If you are moving, make the backup right before this.
+2. On the new computer, put `compose.yaml`, `passphrase.txt` and `relay-backup.tar` into one folder, and open a
    terminal there. The version in `compose.yaml` must be the one that made the backup, or a newer one. The passphrase
-   may be a new one.
-2. Only if a relay has already run from this folder: remove it, with everything that it keeps. This can't be undone.
+   may be a new one. Check the backup: `tar -tf relay-backup.tar` should list `./relay.db`, without an error.
+3. Only if a relay has already run on this computer, from this folder or another one of the same name: remove it, with
+   everything that it keeps. This can't be undone.
 
    ```sh
    docker compose down --volumes
    ```
 
-3. Put the backup in place, and start the relay:
+4. Put the backup in place, and start the relay:
 
    <!-- test: bring it back -->
    ```sh
-   docker compose run --rm -T relay tar -x -C /data < relay-backup.tar
-   docker compose up --detach --wait
+   docker compose build
+   docker compose run --rm -T relay sh -c 'test ! -e /data/relay.db && tar -x -C /data' < relay-backup.tar &&
+     docker compose up --detach --wait
    ```
 
-4. Open http://localhost:8787/owner , type your passphrase and press **Check my relay**. It should name your frames.
-5. The relay is as it was on the day of the backup. If you have removed a key or signed your apps out since then, do
+   If it ends without starting the relay, one was already there, or the backup is damaged. Do step 3, and try again.
+5. Open http://localhost:8787/owner , type your passphrase and press **Check my relay**. It should name your frames. If
+   their maker refuses the credentials, because you replaced them since the backup, press **Connect my frames**.
+6. The relay is as it was on the day of the backup. If you have removed a key or signed your apps out since then, do
    that again now, on the same page.
-6. Let your https address lead to this computer, as in [step 5](#5-let-ai-apps-on-the-web-reach-it). If the address is
-   a new one, change `PUBLIC_URL`, and add the relay to each AI app again.
+7. Let your https address lead to this computer, as in [step 5](#5-let-ai-apps-on-the-web-reach-it). If the address is
+   a new one, change `PUBLIC_URL`, and add the relay to each AI app again. If an app says that it isn't signed in, sign
+   it in again.
 
-Then delete copies of the backup that you don't need any more.
+Then delete copies of the backup that you don't need any more, and the old relay's data too: run
+`docker compose down --volumes` on the old computer.
 
 ## If something doesn't work
 

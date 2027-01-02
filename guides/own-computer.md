@@ -121,8 +121,8 @@ Made-up frames are kept apart from real ones, so nothing is left over.
 ## Back it up, and bring it back
 
 **Most people need no backup.** If this computer dies, follow this guide again on another one, and connect your frames
-with the values from the maker's app. You only lose the room and size of a frame, if you noted them, and the list of
-earlier pictures. To keep rooms and sizes, ask your AI app for a list of your frames with both, and save that.
+again. You only lose the room and size of a frame, if you noted them, the list of earlier pictures, and one that waits.
+To keep rooms and sizes, ask your AI app for a list of your frames with both, and save that.
 
 **On a Mac, a copy of the relay's folder doesn't work on another computer.** The key that opens your frames'
 credentials isn't in the folder, but in this Mac's keychain. So set up again there, without the copy.
@@ -133,6 +133,8 @@ credentials isn't in the folder, but in this Mac's keychain. So set up again the
 | --- | --- |
 | Windows | `%LOCALAPPDATA%\image-frame` |
 | Linux | `~/.local/share/image-frame` |
+
+If it isn't there, run `npx -y image-frame@0.4.0 --check` in a terminal. It names the folder at the beginning.
 
 **Keep the copy as safe as a password.** That key is in it, so whoever has the copy can use your account at the frames'
 maker. Don't put it in a shared or synced folder, unless you encrypt it first.
@@ -154,7 +156,8 @@ To bring it back:
    Linux, run `chmod 700 ~/.local/share/image-frame`, so that only you can read it.
 4. Do [step 1](#1-add-it-to-your-ai-app) for your own frames, with the version that you had or a newer one.
 5. Ask your AI app: **"List my picture frames."** They are there without connecting them again. If not, run
-   `npx -y image-frame@0.4.0 --check` in a terminal, which says what is wrong.
+   `npx -y image-frame@0.4.0 --check` in a terminal, which says what is wrong. If the maker refuses the credentials,
+   because you replaced them since the copy, do [step 2](#2-connect-your-frames) again.
 
 Then delete copies that you don't need any more.
 

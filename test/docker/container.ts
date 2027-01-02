@@ -305,7 +305,8 @@ describe("the container", () => {
       return {
         cwd,
         run: (script: string) =>
-          execFileSync("sh", ["-e", "-c", script], { cwd, env, encoding: "utf8", stdio: "pipe" }),
+          // As if pasted into a terminal: a command that reads its input would swallow the next one.
+          execFileSync("sh", ["-e"], { cwd, env, encoding: "utf8", input: script }),
       };
     };
     spawnSync("docker", ["rm", "--force", name]);
@@ -316,10 +317,12 @@ describe("the container", () => {
       before.run(commands("make a backup"));
       const backup = join(before.cwd, "relay-backup.tar");
       assert.equal(statSync(backup).mode & 0o777, 0o600, "only its owner can read it");
+      assert.match(before.run("docker compose ps"), /\(healthy\)/, "the old relay runs again");
       before.run("docker compose down");
 
       renameSync(backup, join(after.cwd, "relay-backup.tar"));
       after.run(commands("bring it back"));
+      assert.throws(() => after.run(commands("bring it back")), "never over a relay that is there");
       origin = `http://${after.run("docker compose port relay 8787").trim()}`;
       const task = (await api(`/tasks/${taskId}`)) as { reference: string };
       assert.equal(task.reference, "before the restart");
