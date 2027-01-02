@@ -112,8 +112,9 @@ Cloudflare account yet.
    API keys and the passphrase. Cloudflare deletes the relay's logs by itself within a week.
 2. **Delete the list of signed-in apps.** Cloudflare keeps it when the relay is gone. Open
    [**Workers KV**](https://dash.cloudflare.com/?to=/:account/workers/kv/namespaces), and delete the namespace that
-   you noted. Leave the others, because they may belong to something else. If you set up a relay more than once,
-   there may be one for each, with `OAUTH_KV` in its name.
+   you noted. Its name usually starts with the relay's, as in `image-frame-relay-OAUTH_KV` or
+   `image-frame-relay-oauth-kv`. If you set up a relay more than once, there may be one from each time. Leave all
+   others, because they belong to something else.
 3. **Delete your copy of the code on GitHub**, if you have one. In that repository, open **Settings**. **Delete this
    repository** is at the bottom.
 4. **Take back Cloudflare's access to GitHub**, if nothing else of yours uses it. On GitHub, open
@@ -122,5 +123,8 @@ Cloudflare account yet.
    **API Tokens**, for a token that was made for building the relay, and delete it if nothing else uses it.
 5. **Remove it from your AI apps.** In Claude, open
    [**Customize**, then **Connectors**](https://claude.ai/customize/connectors), and choose **Remove** in the menu
-   beside Image Frame. Delete the API key from your own programs too.
+   beside the one with this relay's address. Delete the API key from your own programs too.
 6. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
+
+If your Cloudflare account was new, it also got a name for its addresses, which ends in `.workers.dev`. It belongs to
+the account, and nothing answers there any more.

@@ -217,9 +217,11 @@ describe("the install page", () => {
   });
 
   it("makes nothing in the account that the guide doesn't say how to delete", async () => {
+    delete answers["GET /accounts/acc/workers/subdomain"];
     await (await signIn()).text();
-    // The address is a setting of the Worker, and goes with it.
+    // The relay's own address is a setting of the Worker, and goes with it.
     expect(calls.filter((call) => /^(POST|PUT|PATCH) /.test(call))).toEqual([
+      "PUT /accounts/acc/workers/subdomain",
       "POST /accounts/acc/storage/kv/namespaces",
       "PUT /accounts/acc/workers/scripts/image-frame-relay",
       `POST ${SUBDOMAIN}`,
@@ -232,7 +234,8 @@ describe("the install page", () => {
     ]);
     const wayOut = guide.slice(guide.indexOf("\n## Remove it"));
     expect(wayOut).toContain("**Delete the relay.**");
-    expect(wayOut).toContain("OAUTH_KV");
+    expect(wayOut).toContain("image-frame-relay-OAUTH_KV");
+    expect(wayOut).toContain(".workers.dev");
   });
 
   it("starts only from its own buttons, not from a link on another site", async () => {

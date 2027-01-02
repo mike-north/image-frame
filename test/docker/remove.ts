@@ -11,12 +11,15 @@ import { after, it } from "node:test";
 
 const root = join(import.meta.dirname, "../..");
 const guide = readFileSync(join(root, "guides/docker.md"), "utf8");
-/** Compose names everything after the folder, so this test deletes nothing of another relay. */
+/** Compose names everything after the folder. A developer's own settings could lead it to another project. */
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !name.startsWith("COMPOSE_")),
+);
 const folder = mkdtempSync(join(tmpdir(), "image-frame-remove-"));
 const project = basename(folder).toLowerCase();
 
 const run = (command: string) =>
-  execFileSync("/bin/sh", ["-c", command], { cwd: folder, encoding: "utf8", stdio: "pipe" });
+  execFileSync("/bin/sh", ["-c", command], { cwd: folder, env, encoding: "utf8", stdio: "pipe" });
 const block = (text: string, kind: string) =>
   new RegExp(`\`\`\`${kind}\\n([\\s\\S]*?)\`\`\``).exec(text)?.[1] ?? "";
 const left = () =>
@@ -28,7 +31,7 @@ const left = () =>
   );
 
 after(() => {
-  spawnSync("docker", ["compose", "down", "--volumes", "--rmi", "all"], { cwd: folder });
+  spawnSync("docker", ["compose", "down", "--volumes", "--rmi", "all"], { cwd: folder, env });
   rmSync(folder, { recursive: true, force: true });
 });
 

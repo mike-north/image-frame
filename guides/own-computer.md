@@ -142,11 +142,11 @@ always set up a new relay.
 
 1. **Take it out of every AI app that uses it.** In Claude Desktop, open the settings file again and delete the part
    for `image-frame`, and the comma that is left over if there is one. In Claude Code, run
-   `claude mcp remove --scope user image-frame`.
+   `claude mcp remove --scope user image-frame`, unless you gave that name to a new relay by now.
 2. **Quit those apps completely.** From then on nothing is sent.
 3. **Delete what the relay kept.** That is the values that you connected your frames with and the waiting pictures,
-   also those of made-up frames. If you set `IMAGE_FRAME_FOLDER`, all of it is in that folder instead. Look into it
-   before you delete it, in case you keep other things there.
+   also those of made-up frames. If you set `IMAGE_FRAME_FOLDER`, delete that folder instead. Look into it first, in
+   case you keep other things there. On a Mac, run the second command below as well.
 
    On a Mac, run this in a terminal. The second command deletes the key in your keychain:
 
@@ -161,7 +161,10 @@ always set up a new relay.
 
    ```powershell
    Remove-Item -Recurse -Force "$env:LOCALAPPDATA\image-frame"
+   Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Packages\*\LocalCache\Local\image-frame"
    ```
+
+   Windows may keep the files of some apps in the second place. It is fine if one of the two isn't found.
 
    On Linux:
 
@@ -172,5 +175,5 @@ always set up a new relay.
 4. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
 
 npm keeps a copy of the program, and your AI app may keep old logs about it. Your frames' token and key are in neither.
-To delete npm's copy, delete the folder `_npx` in the folder that `npm config get cache` names. Other programs that you
-start with npx are then downloaded again when you next use them.
+To delete npm's copy, run `npm cache clean --force`, and delete the folder `_npx` in the folder that
+`npm config get cache` names. That empties npm's cache for everything, so npm downloads what it needs again.

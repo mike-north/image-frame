@@ -423,6 +423,8 @@ test("the guide's way to remove it leaves nothing", { skip: !isOnlyForTests }, a
     assert.equal(await ended(app.pid), true);
   }
   assert.ok(existsSync(join(folder, "relay.db")) && existsSync(join(folder, "demo", "relay.db")));
+  const packaged = join(user, "Packages/Some.App/LocalCache/Local/image-frame");
+  mkdirSync(packaged, { recursive: true });
   const keys = () => spawnSync("security", ["find-generic-password", "-s", "image-frame"]).status;
   if (process.platform === "darwin") assert.equal(keys(), 0);
 
@@ -435,5 +437,6 @@ test("the guide's way to remove it leaves nothing", { skip: !isOnlyForTests }, a
   });
   assert.equal(status, 0, stderr);
   assert.equal(existsSync(folder), false);
+  if (isWindows) assert.equal(existsSync(packaged), false);
   if (process.platform === "darwin") assert.notEqual(keys(), 0);
 });
