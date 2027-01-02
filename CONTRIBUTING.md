@@ -99,8 +99,10 @@ yes to it, even if all checks pass.
 1. Tell the maintainer which version it is, what it does wrong, whether credentials may have leaked, and
    whether the fault is in relays on Cloudflare, with npx, in Docker, or in several of them.
 2. Release a fixed version first if that can be done quickly. Otherwise stop the version now.
-3. In `installer/wrangler.jsonc`, add the version to the list of **each** way that has the fault. If the part for
-   npx or Docker is still empty, fill in its `version` and `oldest_good` first, as described above.
+3. In `installer/wrangler.jsonc`, add the version to the list of **each** way that has the fault. If the
+   part for npx or Docker is still empty, fill in its `version` and `oldest_good` first, as described above.
+   While a part is empty, those relays go by `STOPPED` and `LEAKED`, so fill it in too if the fault is
+   **not** there. Otherwise they stop as well.
 
    | Relays | Stopped | Credentials may have leaked too |
    | --- | --- | --- |
@@ -120,11 +122,11 @@ yes to it, even if all checks pass.
 
 Relays that are running stop within the hour, or a few minutes later because the answer is cached. One that
 wasn't running finds out after it starts. The owner page and the apps then say why, and what to do. While
-there is no fixed version, the install page installs nothing, and says so. Relays on Cloudflare from before
-0.4.0 send their owner there even then.
+the stopped version is still the one in `RELEASE_TAG`, the install page installs nothing, and says so.
+Relays on Cloudflare from before 0.4.0 send their owner there even then.
 
-To take back a stop that was a mistake, take the version out of the lists and deploy again. Relays go on
-within the hour.
+To take back a stop that was a mistake, take the version out of the lists and deploy again. Relays go on as
+soon as they hear of it, which takes as long as the stop.
 
 `pnpm test:upgrade`, `pnpm test:docker` and `pnpm test:npm` rehearse all this with pretended releases and
 made-up frames.

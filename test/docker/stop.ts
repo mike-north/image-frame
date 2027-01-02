@@ -30,6 +30,7 @@ const docker = (...args: string[]) =>
 
 let origin = "";
 let apiKey = "";
+let isReachable = false;
 
 before(() => {
   mkdirSync(shared);
@@ -47,7 +48,7 @@ before(() => {
     createServer({ key: read("key.pem"), cert: read("cert.pem") }, (request, response) => {
       console.log(request.url);
       response.end(read("latest.json"));
-    }).listen(443);
+    }).listen(443, () => console.log("ready"));
     process.on("SIGTERM", () => process.exit());`,
   );
   // Its user is another one than here.
@@ -73,7 +74,8 @@ after(() => {
 });
 
 /** What the install page answers from now on. Null while it can't be reached. */
-function say(answer: string | null): void {
+async function say(answer: string | null): Promise<void> {
+  isReachable = answer !== null;
   spawnSync("docker", ["rm", "--force", "--volumes", pageName]);
   if (answer === null) return;
   writeFileSync(join(shared, "latest.json"), answer);
@@ -81,6 +83,10 @@ function say(answer: string | null): void {
     ...["run", "--detach", "--name", pageName, "--network", name, "--network-alias", PAGE],
     ...["--volume", `${shared}:/pretend:ro`, imageOf(BAD), "node", "/pretend/page.mjs"],
   );
+  for (let tries = 0; docker("logs", pageName) !== "ready"; tries++) {
+    assert.ok(tries < 100, "The pretend install page doesn't start.");
+    await sleep(100);
+  }
 }
 
 /** Puts a container with this version in place of the one before. */
@@ -88,6 +94,8 @@ async function start(version: string): Promise<void> {
   docker(
     ...["run", "--detach", "--name", name, "--network", name, "--publish", "127.0.0.1::8787"],
     ...["--read-only", "--volume", `${name}:/data`, "--volume", `${shared}:/pretend:ro`],
+    // Otherwise Docker would lead to the real page while there is no pretend one.
+    ...(isReachable ? [] : ["--add-host", `${PAGE}:127.0.0.1`]),
     ...["--env", "NODE_EXTRA_CA_CERTS=/pretend/cert.pem", "--env", "DEMO_FRAMES=true"],
     ...["--env", `OWNER_PASSPHRASE=${PASSPHRASE}`, imageOf(version)],
   );
@@ -162,8 +170,10 @@ it("S18: a stopped version sends nothing and says why, and a fixed one goes on",
   const fault = { version: BAD, oldest_good: BAD, stopped: [BAD], leaked: [BAD] };
 
   // Neither a page that can't be reached nor a broken answer stops anything.
-  say(null);
+  await say(null);
   await start(BAD);
+  const { stderr } = spawnSync("docker", ["logs", name], { encoding: "utf8" });
+  assert.match(stderr, /could not be looked up/);
   const path = new URL((await askOwner("setup")).headers.get("Location") ?? "", origin).pathname;
   const key = /data-key="([\w-]+)"/.exec((await ask(path)).text)?.[1] ?? "";
   const values = JSON.stringify({ token: "fake-token", secret: "fake-secret" });
@@ -177,11 +187,11 @@ it("S18: a stopped version sends nothing and says why, and a fixed one goes on",
   ]) {
     stop();
     wait(61);
-    say(broken);
+    await say(broken);
     await start(BAD);
     const { status, text } = await api("/frames");
     assert.equal(status, 200, text);
-    assert.equal(docker("logs", pageName), "/latest.json", "It didn't look.");
+    assert.match(docker("logs", pageName), /latest\.json/, "It didn't look.");
   }
 
   // One picture is at the frame, and the other one waits.
@@ -198,7 +208,7 @@ it("S18: a stopped version sends nothing and says why, and a fixed one goes on",
   assert.equal(before.pictures, 1);
 
   // Its own part counts, and the one for npx doesn't.
-  say(await latestJson({ DOCKER: fault, NPX: { ...fault, stopped: [] } }));
+  await say(await latestJson({ DOCKER: fault, NPX: { ...fault, stopped: [] } }));
   wait(61);
   await start(BAD);
   for (const answered of [
@@ -218,7 +228,7 @@ it("S18: a stopped version sends nothing and says why, and a fixed one goes on",
   stop();
   assert.deepEqual(atMaker(), before);
 
-  say(await latestJson({ DOCKER: { ...fault, version: FIXED, oldest_good: FIXED } }));
+  await say(await latestJson({ DOCKER: { ...fault, version: FIXED, oldest_good: FIXED } }));
   wait(61);
   await start(BAD);
   assert.match((await api("/frames")).text, /compose\.yaml to v0\.999\.0/);

@@ -37,6 +37,8 @@ writeFileSync(
   `import { readFileSync, appendFileSync } from "node:fs";
   globalThis.fetch = async (input) => {
     appendFileSync(${JSON.stringify(asked)}, input + "\\n");
+    // Long enough for a relay that doesn't wait for the answer to send first.
+    await new Promise((resolve) => setTimeout(resolve, 500));
     try {
       return new Response(readFileSync(${JSON.stringify(answer)}));
     } catch {
@@ -111,6 +113,7 @@ const atMaker = () =>
     const calls = sql.prepare("SELECT count(*) AS count, max(at) AS last FROM calls").get();
     return { calls: { ...calls }, pictures: JSON.parse(state).uploadCount as number };
   });
+const lookUps = () => readFileSync(asked, "utf8").trim().split("\n");
 const wait = (minutes: number) => inDatabase((sql) => sql.exec(laterInDemo(minutes)));
 
 async function send(app: App, frame_id: string): Promise<string> {
@@ -146,6 +149,7 @@ test("S18: a stopped version sends nothing and says why, and a fixed one goes on
     sealed: await sealFor(key, "demo", values),
   });
   assert.match(await (await fetch(made.url, { method: "POST", body })).text(), /Found 2 frames/);
+  assert.equal(lookUps().length, 1);
   for (const broken of [
     "<h1>Sorry</h1>",
     `{"version": "${BAD}", "stopped": ["${BAD}"]`,
@@ -154,9 +158,11 @@ test("S18: a stopped version sends nothing and says why, and a fixed one goes on
     await app.close();
     writeFileSync(answer, broken);
     wait(61);
+    const before = lookUps().length;
     app = await openApp(BAD);
     const { isError, text } = await app.use("list_frames");
     assert.equal(isError, false, text);
+    assert.equal(lookUps().length, before + 1, "It didn't look.");
   }
 
   // One picture is at the frame, and the other one waits.
@@ -222,8 +228,7 @@ test("S18: a stopped version sends nothing and says why, and a fixed one goes on
   await app.close();
   assert.equal(atMaker().pictures, 2);
 
-  const addresses = new Set(readFileSync(asked, "utf8").trim().split("\n"));
-  assert.deepEqual([...addresses], ["https://onboarding.image-frame.com/latest.json"]);
+  assert.deepEqual([...new Set(lookUps())], ["https://onboarding.image-frame.com/latest.json"]);
 
   // Whoever starts the old one again is told at once.
   app = await openApp(BAD);
