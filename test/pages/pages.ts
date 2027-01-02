@@ -8,6 +8,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -279,6 +280,30 @@ describe("every page", () => {
   });
 });
 
+const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+/** `light-dark()` in the pages follows this, so both can be tried whatever the system is set to. */
+const CHECK = `
+document.documentElement.style.colorScheme = arguments[0];
+const done = arguments[arguments.length - 1];
+window.axe.run({ runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] }).then(
+  ({ violations, passes }) => done(passes.length === 0 ? ["nothing was checked"] : violations.map(({ id, nodes }) =>
+    id + ": " + nodes.map(({ target, any }) => target + " " + (any[0] ? any[0].message : "")).join(", "))),
+  (error) => done([String(error)]));`;
+
+describe("the automatic checks for screen readers", () => {
+  for (const scheme of ["light", "dark"])
+    it(`find nothing in any page, when it is ${scheme}`, async () => {
+      const found: string[] = [];
+      for (const name of ["", ...Object.keys(states)]) {
+        await browser.goTo(`${gallery}/${name}`);
+        await browser.run(`${AXE}; window.axe = axe;`);
+        const wrong = await browser.runUntilDone<string[]>(CHECK, scheme);
+        found.push(...wrong.map((each) => `${name || "home"}: ${each}`));
+      }
+      assert.deepEqual(found, []);
+    });
+});
+
 describe("the home page", () => {
   it("loads its letters and pictures, and shows the picture that is asked for", async () => {
     await browser.goTo(`${gallery}/`);
@@ -374,5 +399,154 @@ describe("the relay's pages, at http://localhost as with Docker", () => {
     await browser.click("button[value=approve]");
     await browser.reads(/The app has its answer/);
     assert.match(await browser.address(), /\/callback\?.*code=/);
+  });
+});
+
+const [TAB, ENTER, SPACE, DOWN] = ["\uE004", "\uE007", " ", "\uE015"];
+const FOCUSED = `
+const element = document.activeElement;
+if (!element || element === document.body) return null;
+const { outlineStyle, outlineWidth } = getComputedStyle(element);
+const { top, bottom } = element.getBoundingClientRect();
+const isHidden = element.type === "hidden";
+return {
+  is: arguments[0] !== "" && element.matches(arguments[0]),
+  name: element.tagName + " " + (element.innerText || element.name || "").slice(0, 30),
+  isMarked: element.matches("#problem, .done") || (outlineStyle !== "none" && parseFloat(outlineWidth) >= 2),
+  isHidden,
+  isInView: isHidden || (bottom > 0 && top < innerHeight),
+};`;
+interface Focused {
+  is: boolean;
+  name: string;
+  isMarked: boolean;
+  isHidden: boolean;
+  isInView: boolean;
+}
+
+/** Goes on with the Tab key, and sees on the way that it always shows where it is. */
+async function tabTo(selector: string): Promise<void> {
+  const passed: string[] = [];
+  for (let step = 0; step < 25; step++) {
+    await browser.press(TAB);
+    const at = await browser.run<Focused | null>(FOCUSED, selector);
+    if (!at) continue;
+    passed.push(at.name);
+    assert.ok(at.isMarked, `Nothing marks the focus at ${at.name}.`);
+    await settles(
+      async () => !!(await browser.run<Focused | null>(FOCUSED, selector))?.isInView,
+      `The focus is out of sight at ${at.name}.`,
+    );
+    if (at.is) return;
+  }
+  throw new Error(`The Tab key never reached ${selector}, only: ${passed.join(", ")}`);
+}
+
+// On a Mac and an iPhone, which elements Tab reaches is a setting of the person.
+describe("with the keyboard alone", { skip: kind !== "webkitgtk" }, () => {
+  const signIn = async (button: string) => {
+    await tabTo("input[type=password]");
+    await browser.press(PASSPHRASE);
+    await tabTo(`button[value=${button}]`);
+    await browser.press(ENTER);
+  };
+
+  it("an owner can connect frames, also after a mistake", async () => {
+    await browser.goTo(`${relay}/owner`);
+    await tabTo("input[type=password]");
+    await browser.press(`wrong${ENTER}`);
+    await browser.reads(/That isn't the passphrase/);
+    await signIn("setup");
+    await browser.reads(/The token is/);
+    await tabTo("[data-field=token]");
+    await browser.press("wrong-token");
+    await tabTo("[data-field=secret]");
+    await browser.press(`fake-secret${ENTER}`);
+    await browser.reads(/refused the token/);
+    await tabTo("[data-field=token]");
+    await browser.press("fake-token");
+    await tabTo("[data-field=secret]");
+    await browser.press("fake-secret");
+    await tabTo("form[data-key] button");
+    await browser.press(SPACE);
+    await browser.reads(/Your frames are connected/);
+  });
+
+  it("an owner can make a key, withdraw it, and check the relay", async () => {
+    await browser.goTo(`${relay}/owner`);
+    await signIn("keys");
+    await browser.reads(/Make a key/);
+    await tabTo("input[name=name]");
+    await browser.press("By keyboard");
+    await tabTo("input[name=rights]");
+    await browser.press(DOWN);
+    assert.equal(
+      await browser.run("return document.querySelector('[name=rights]:checked').value"),
+      "everything",
+    );
+    await signIn("key");
+    await browser.reads(/It isn't shown again/);
+    await tabTo("a[href='/owner']");
+    await browser.press(ENTER);
+    await browser.reads(/Connect my frames/);
+    await signIn("keys");
+    await browser.reads(/By keyboard/);
+    await tabTo("input[name=key]");
+    // The newest key is the last one.
+    const isChosen = `const chosen = document.querySelector("[name=key]:checked");
+      return !!chosen && chosen.closest("label").innerText.includes("By keyboard")`;
+    await browser.press(SPACE);
+    for (let step = 0; step < 9 && !(await browser.run<boolean>(isChosen)); step++) {
+      await browser.press(DOWN);
+    }
+    await signIn("withdraw");
+    await browser.reads(/"By keyboard" has lost its access/);
+    await browser.goTo(`${relay}/owner`);
+    await signIn("check");
+    await browser.reads(/What works/);
+    await tabTo("a[href='/owner']");
+  });
+
+  // Our style gives every input a display, and WebKit then lets Tab stop at the hidden ones.
+  it("Tab stops only at what can be seen", {
+    todo: "Hidden fields need display: none",
+  }, async () => {
+    for (const name of ["relay-sign-in", "relay-setup", "install-ready"]) {
+      await browser.goTo(`${gallery}/${name}`);
+      for (let step = 0; step < 6; step++) {
+        await browser.press(TAB);
+        const at = await browser.run<Focused | null>(FOCUSED, "");
+        assert.ok(!at?.isHidden, `${name} has an invisible stop: ${at?.name}`);
+      }
+    }
+  });
+
+  it("an owner can get to both answers for an app, and a visitor to all of the other pages", async () => {
+    await browser.goTo(`${relay}${await signInLink(`${gallery}/callback`)}`);
+    await tabTo("button[value=approve]");
+    await tabTo("button[value=deny]");
+    await browser.goTo(`${gallery}/install-welcome`);
+    await tabTo("a[href='/start']");
+    await browser.goTo(`${gallery}/install-ready`);
+    await tabTo("button[value=save]");
+    await browser.goTo(`${gallery}/relay-save`);
+    await tabTo("button[value=setup]");
+    await browser.goTo(`${gallery}/`);
+    await tabTo(".ask:nth-child(3)");
+    await browser.press(SPACE);
+    await browser.reads(/The Repast of the Lion/);
+    await tabTo("footer a");
+  });
+});
+
+describe("for people who asked for less motion", { skip: kind !== "webkitgtk" }, () => {
+  it("nothing moves in any page", async () => {
+    await browser.close();
+    await browser.open(kind, join(folder, "still"));
+    const moving = `return [matchMedia("(prefers-reduced-motion: reduce)").matches, document.getAnimations().length]`;
+    for (const name of ["", ...Object.keys(states)]) {
+      await browser.goTo(`${gallery}/${name}`);
+      assert.deepEqual(await browser.run(moving), [true, 0], name || "home");
+    }
   });
 });

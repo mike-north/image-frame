@@ -28,7 +28,8 @@ a{color:inherit}a:hover{color:inherit;text-decoration-thickness:2px}
 <body>
 <div style="background: #ffffff; color: #2c1530; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 17px; line-height: 1.55; overflow-x: clip">
 
-<header style="position: relative; background: radial-gradient(ellipse 46rem 34rem at 84% 78%, #f6d2b4 0%, rgba(246,210,180,0) 70%), #dfa994; overflow: hidden">
+<main>
+<div style="position: relative; background: radial-gradient(ellipse 46rem 34rem at 84% 78%, #f6d2b4 0%, rgba(246,210,180,0) 70%), #dfa994; overflow: hidden">
 <nav aria-label="Main" style="display: flex; align-items: center; gap: 32px; max-width: 1280px; margin: 0 auto; padding: 18px 24px; box-sizing: border-box">
 <a href="#top" style="font-family: 'Young Serif', Georgia, serif; font-size: 21px; text-decoration: none; margin-right: auto; padding: 10px 0">Image Frame</a>
 <a class="navlink" href="#setup" style="text-decoration: none; padding: 10px 0">Setting it up</a>
@@ -89,12 +90,12 @@ a{color:inherit}a:hover{color:inherit;text-decoration-thickness:2px}
 <path d="M372 131l16-74h6l-10 74z" fill="#1d1220"></path><path d="M340 131l16-76q1-5 6-5h28q5 0 4 5l-16 76z" fill="#2c1530"></path><path d="M346 126l15-68h26l-14 68z" fill="#fbf1ea"></path><path d="M363 66h16l-2 9h-16zM356 84h22l-3 14h-22z" fill="#55284f"></path>
 <g transform="translate(-88 0)"><path d="M650 142c0 24 20 34 52 34s52-10 52-34z" fill="#f4f1ec"></path><path d="M716 176c24-2 38-13 38-34h-16c0 20-8 30-22 34z" fill="#d8cdc4"></path><circle cx="680" cy="130" r="17" fill="#e98a2e"></circle><circle cx="724" cy="130" r="17" fill="#d9731f"></circle><circle cx="702" cy="122" r="18" fill="#f29c3d"></circle><path d="M702 105c4-9 13-11 20-8-4 8-11 11-20 8z" fill="#4c7247"></path><path d="M650 142h104v5H650z" fill="#ffffff"></path></g>
 </svg>
-</header>
+</div>
 
 <section id="setup" style="background: #ffffff">
 <div style="max-width: 1120px; margin: 0 auto; padding: clamp(56px, 7vw, 100px) 24px; box-sizing: border-box; display: grid; gap: 44px">
 <h2 style="margin: 0; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: clamp(30px, 3.2vw, 42px); line-height: 1.1">Set it up once</h2>
-<ol style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 36px 48px">
+<ol role="list" style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 36px 48px">
 <li><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">Make it yours</h3><p style="margin: 0">Sign in with Cloudflare, or make a free account there. One button puts your own copy of Image Frame in it.</p></li>
 <li><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">Introduce your frames</h3><p style="margin: 0">Copy the codes from your frame's own app. The page shows you where they are.</p></li>
 <li><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">Tell your AI app</h3><p style="margin: 0">Give it the address of your copy and sign in. Then ask for something to look at.</p></li>
@@ -117,7 +118,7 @@ a{color:inherit}a:hover{color:inherit;text-decoration-thickness:2px}
 <section id="frames" style="background: #ffffff">
 <div style="max-width: 1120px; margin: 0 auto; padding: clamp(56px, 7vw, 100px) 24px; box-sizing: border-box; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 32px 72px">
 <div><h2 style="margin: 0 0 14px; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: clamp(30px, 3.2vw, 42px); line-height: 1.1; text-wrap: balance">More frames are on the way</h2><p style="margin: 0; max-width: 44ch">Image Frame isn't tied to one brand. We add new frames and screens as their makers open them up.</p></div>
-<ul style="margin: 0; padding: 0; list-style: none; border-bottom: 1px solid #d9c7d3">
+<ul role="list" style="margin: 0; padding: 0; list-style: none; border-bottom: 1px solid #d9c7d3">
 <li style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 32px; padding: 20px 0; border-top: 1px solid #d9c7d3"><div style="flex: 1 1 300px; min-width: 0"><h3 style="margin: 0; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 25px; line-height: 1.2">SwitchBot AI Art Frame</h3><p style="margin: 4px 0 0">Electronic paper that looks printed, not lit.</p></div><span style="font-weight: 600; color: #2c1530">Works today</span></li>
 <li style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 32px; padding: 20px 0; border-top: 1px solid #d9c7d3"><div style="flex: 1 1 300px; min-width: 0"><h3 style="margin: 0; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 25px; line-height: 1.2">Samsung The Frame</h3><p style="margin: 4px 0 0">The TV that shows art when nobody is watching. It will have its own way to set up.</p></div><span style="font-weight: 600; color: #9a3f1e">Coming soon</span></li>
 </ul>
@@ -131,6 +132,8 @@ a{color:inherit}a:hover{color:inherit;text-decoration-thickness:2px}
 <span style="display: inline-flex; align-items: center; min-height: 50px; padding: 0 26px; box-sizing: border-box; border-radius: 8px; background: #55284f; color: #ffffff; font-weight: 600; text-decoration: none">Opening soon</span>
 </div>
 </section>
+
+</main>
 
 <footer style="background: #ffffff">
 <div style="max-width: 1120px; margin: 0 auto; padding: 30px 24px; box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 8px 32px; justify-content: space-between; font-size: 15px; color: #6a5870">

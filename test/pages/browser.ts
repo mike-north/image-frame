@@ -3,6 +3,8 @@
  * Safari on a Mac, Safari on a simulated iPhone, and WebKitGTK on Linux.
  */
 import { type ChildProcess, spawn } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const PORT = 4466;
@@ -40,7 +42,8 @@ export class Browser {
   #driver: ChildProcess | undefined;
   #session = "";
 
-  async open(kind: Kind): Promise<void> {
+  /** `still` names a folder for the settings of a system that asks for less motion, on Linux only. */
+  async open(kind: Kind, still?: string): Promise<void> {
     if (!(kind in KINDS))
       throw new Error(`BROWSER must be one of: ${Object.keys(KINDS).join(", ")}`);
     const { command, wants } = KINDS[kind];
@@ -48,6 +51,12 @@ export class Browser {
     const env = Object.fromEntries(
       Object.entries(process.env).filter(([name]) => !/_proxy$/i.test(name)),
     );
+    if (still) {
+      mkdirSync(join(still, "gtk-3.0"), { recursive: true });
+      const settings = "[Settings]\ngtk-enable-animations=false\n";
+      writeFileSync(join(still, "gtk-3.0/settings.ini"), settings);
+      env.XDG_CONFIG_HOME = still;
+    }
     this.#driver = spawn(command, [`--port=${PORT}`], { env, stdio: "inherit" });
     this.#driver.on("error", (error) => console.error(`${command} didn't start.`, error.message));
     for (const end = Date.now() + 20_000; ; await sleep(200)) {
@@ -85,6 +94,10 @@ export class Browser {
   run = <T>(script: string, ...args: unknown[]) =>
     this.#ask<T>("POST", `${this.#session}/execute/sync`, { script, args });
 
+  /** The same for one that calls its last argument when it is done. */
+  runUntilDone = <T>(script: string, ...args: unknown[]) =>
+    this.#ask<T>("POST", `${this.#session}/execute/async`, { script, args });
+
   async type(selector: string, text: string): Promise<void> {
     await this.#ask("POST", `${await this.#find(selector)}/value`, { text });
   }
@@ -92,6 +105,16 @@ export class Browser {
   /** A real click, so it fails if something covers the element. */
   async click(selector: string): Promise<void> {
     await this.#ask("POST", `${await this.#find(selector)}/click`, {});
+  }
+
+  /** Presses keys without choosing an element, so they go where the focus is. */
+  async press(text: string): Promise<void> {
+    const actions = [...text].flatMap((value) => [
+      { type: "keyDown", value },
+      { type: "keyUp", value },
+    ]);
+    const keyboard = { type: "key", id: "keyboard", actions };
+    await this.#ask("POST", `${this.#session}/actions`, { actions: [keyboard] });
   }
 
   /** Waits until the page says this, and answers all of its text. */

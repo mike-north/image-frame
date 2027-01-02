@@ -123,17 +123,18 @@ owner turned the look-up off. It says nothing about who is affected.
 ## The pages in Safari
 
 `pnpm test:pages` opens every page, in every state that looks different, in a browser with Safari's engine and
-with made-up frames. It measures whether all fits, from a small phone to a computer, and uses the relay's pages as
-an owner does. `SCREENSHOTS` names a folder for pictures of each page. `BROWSER` says which browser:
+with made-up frames. It measures whether all fits, from a small phone to a computer, runs the checks of
+[axe](https://github.com/dequelabs/axe-core) for screen readers, and uses the relay's pages as an owner does. On
+Linux it also does that with the keyboard alone, and looks that nothing moves for people who asked for that. `SCREENSHOTS` names a folder for pictures of each page. `BROWSER` says which browser:
 
 - `webkitgtk` on Linux. It needs the packages `webkit2gtk-driver` and `xvfb`:
   `xvfb-run -a -s "-screen 0 1400x1000x24" pnpm test:pages`. It is close to Safari, but not the same.
 - `safari` on a Mac, after `sudo safaridriver --enable`.
 - `iphone` for a simulated iPhone on a Mac, which needs Xcode and one iPhone that is started in its Simulator.
 
-The workflow "Pages in Safari" runs the last two, and also the whole install in Playwright's WebKit
+The workflow "Pages in Safari" runs all three, and also the whole install in Playwright's WebKit
 (`BROWSER=webkit pnpm test:upgrade`). None of them shows what only a real phone does: the
-keyboard over the page, a password manager, a finger, or an app that opens the page in a window of its own.
+keyboard over the page, VoiceOver, a password manager, a finger, or an app that opens the page in a window of its own.
 
 ## The home page
 

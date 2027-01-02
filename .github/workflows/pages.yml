@@ -54,6 +54,23 @@ jobs:
           name: ${{ matrix.browser }}
           path: screenshots
           retention-days: 7
+  # Also with the keyboard alone, and for people who asked for less motion.
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: sudo apt-get update && sudo apt-get install -y webkit2gtk-driver xvfb
+      - run: xvfb-run -a -s "-screen 0 1400x1000x24" pnpm test:pages
+        env:
+          BROWSER: webkitgtk
   # The whole install, from the install page to frames that are connected.
   install:
     # Copies made with the deploy button have no releases to start from.
