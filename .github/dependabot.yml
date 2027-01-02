@@ -8,7 +8,7 @@ updates:
     cooldown: { default-days: 7 }
     # A new major version comes alone, because it may need changes of ours.
     groups:
-      # What ends up in the relay, and what builds it.
+      # What ends up in the relay, what builds it, and what has to move along with that.
       relay:
         patterns:
           - "@cloudflare/*"
@@ -34,11 +34,3 @@ updates:
     groups:
       workflows:
         patterns: ["*"]
-  - package-ecosystem: docker
-    directory: /
-    schedule: { interval: weekly, day: monday, time: "06:00" }
-    cooldown: { default-days: 7 }
-    ignore:
-      # We move to another major version of Node by hand.
-      - dependency-name: node
-        update-types: ["version-update:semver-major"]
