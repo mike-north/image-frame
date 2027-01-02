@@ -182,6 +182,66 @@ Put the `# ` before `DEMO_FRAMES` again, and run `docker compose up --detach --w
 then, and the relay answers `not_set_up`. Do step 3 again with the values from the SwitchBot app. Your keys and apps
 stay. Your own frames may have other ids, so list them again for your scripts.
 
+## Back it up, and bring it back
+
+**Most people need no backup.** Keep your passphrase in a password manager. If this computer dies, follow this guide
+again on another one: connect your frames with the values from the maker's app, and add your apps again. You only
+lose the room and size of a frame, if you noted them, and the list of earlier pictures.
+
+A backup is worth it if your relay has an https address that you will keep: your apps then stay signed in, and your
+keys go on working.
+
+**Keep it as safe as a password.** Everything that the relay knows is in it, also the key that opens your frames'
+credentials. Whoever has the file can use your account at the frames' maker. So don't put it in a shared or synced
+folder, unless you encrypt it first. Your passphrase isn't in it, and neither is `compose.yaml`. Keep a copy of both.
+
+### Make a backup
+
+1. See to it that no picture is waiting, because one that waits in the backup would be sent when you bring it back,
+   however old it is then. With a key and the commands of step 4: no frame in the list has a `task` whose `state` is
+   `waiting`, `sending` or `sent`.
+2. In the folder with `compose.yaml`, run this. It stops the relay for some seconds, because a copy that is made while
+   it runs can be damaged.
+
+   <!-- test: make a backup -->
+   ```sh
+   docker compose stop
+   (umask 077; docker compose run --rm -T relay tar -c -C /data . > relay-backup.tar)
+   docker compose start
+   ```
+
+3. Check it: `tar -tf relay-backup.tar` should list `./relay.db`. Then move the file to a safe place.
+
+### Bring it back
+
+**Never run the old relay and the restored one at the same time.** They don't know of each other, so your frames
+wouldn't get their rest.
+
+1. On the new computer, put `compose.yaml`, `passphrase.txt` and `relay-backup.tar` into one folder, and open a
+   terminal there. The version in `compose.yaml` must be the one that made the backup, or a newer one. The passphrase
+   may be a new one.
+2. Only if a relay has already run from this folder: remove it, with everything that it keeps. This can't be undone.
+
+   ```sh
+   docker compose down --volumes
+   ```
+
+3. Put the backup in place, and start the relay:
+
+   <!-- test: bring it back -->
+   ```sh
+   docker compose run --rm -T relay tar -x -C /data < relay-backup.tar
+   docker compose up --detach --wait
+   ```
+
+4. Open http://localhost:8787/owner , type your passphrase and press **Check my relay**. It should name your frames.
+5. The relay is as it was on the day of the backup. If you have removed a key or signed your apps out since then, do
+   that again now, on the same page.
+6. Let your https address lead to this computer, as in [step 5](#5-let-ai-apps-on-the-web-reach-it). If the address is
+   a new one, change `PUBLIC_URL`, and add the relay to each AI app again.
+
+Then delete copies of the backup that you don't need any more.
+
 ## If something doesn't work
 
 | What you see | What to do |
@@ -196,5 +256,5 @@ stay. Your own frames may have other ids, so list them again for your scripts.
 | "Connected, but no frames found" | In the SwitchBot app, turn on Cloud Service for each frame |
 | Anything else | Open `http://localhost:8787/owner`, type your passphrase and press **Check my relay**. It says what is wrong, and what to do |
 
-Next: [settings, backups and upgrades](../README.md#run-it-with-docker) and
+Next: [settings and upgrades](../README.md#run-it-with-docker) and
 [keeping it safe](../README.md#keeping-it-safe).

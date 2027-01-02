@@ -11,6 +11,7 @@ import {
   spawnSync,
 } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -204,6 +205,21 @@ test("the setup page answers only its own computer's name and its own form", asy
     assert.equal(await statusOf(origin + path, "GET", {}), 404, path);
   }
   await app.close();
+});
+
+test("goes on with a copy of its folder, as after a backup", async () => {
+  const first = await openApp("saved");
+  await connect(first);
+  await first.close();
+  assert.equal(await ended(first.pid), true);
+  cpSync(join(home, "saved"), join(home, "restored"), { recursive: true });
+
+  const second = await openApp("restored");
+  assert.deepEqual(await frameIds(second), ["hall", "stairs"]);
+  // Asks the maker, so it needs the credentials. On a Mac, the key is in the keychain of the same Mac.
+  const { image_url } = await second.use("get_current_picture", { frame_id: "hall" });
+  assert.match(String(image_url), /^https:/);
+  await second.close();
 });
 
 test("several apps share one relay, and another goes on when its app closes", async () => {
