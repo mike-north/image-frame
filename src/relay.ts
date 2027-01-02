@@ -221,6 +221,12 @@ export class Relay {
   /** What the relay knows about itself, for its owner. It asks no maker anything. `own` is the version to judge, if not this one. */
   checkup(own?: string): Checkup {
     const latest = this.#latest();
+    const frames = this.queue.frames();
+    const { runsAs, system } = this.#host;
+    const placeOf = (id: string | null) => {
+      const place = frames.findIndex(({ frame_id }) => frame_id === id);
+      return place < 0 ? null : place;
+    };
     return {
       version: compare(latest, this.#host.upgrade, own),
       advice: advice(latest, this.#host.upgrade, own),
@@ -231,12 +237,17 @@ export class Relay {
         title: calls.maker,
         frames: this.queue.countFrames(id),
         when_refused: this.#backend(id).whenRefused ?? null,
-        troubles: this.#troubles(id),
+        troubles: this.#troubles(id).map(({ frame_id, ...trouble }) => ({
+          ...trouble,
+          place: placeOf(frame_id),
+        })),
         calls_per_day: calls.limit,
         calls_free_at: calls.freeAt("start"),
       })),
-      frames: this.queue.frames().map((frame) => ({
+      frames: frames.map((frame) => ({
         name: frame.name,
+        model: frame.model,
+        firmware: this.queue.firmware(frame.frame_id),
         maker: frame.maker,
         online: frame.online,
         offline_since: frame.offline_since,
@@ -258,6 +269,10 @@ export class Relay {
       })),
       mcp_used_at: this.#usedAt(MCP_USE),
       keys: this.apiKeys().map(({ id, name }) => ({ name, used_at: this.#usedAt(keyUse(id)) })),
+      runs_on: [runsAs ?? "Cloudflare", system].filter(Boolean).join(", "),
+      errors: this.queue
+        .lastErrors()
+        .map(({ frame_id, ...error }) => ({ frame: placeOf(frame_id), ...error })),
       // Last, so that no time above is still to come only because this took a moment.
       now: this.#clock.now(),
     };
@@ -662,10 +677,16 @@ export class Relay {
     }
   }
 
-  #troubles(backend: string): Checkup["makers"][number]["troubles"] {
+  #troubles(backend: string) {
     return this.#sql
-      .exec<{ reason: MakerTrouble; since: number; last_at: number; name: string | null }>(
-        `SELECT reason, since, last_at, name FROM troubles
+      .exec<{
+        reason: MakerTrouble;
+        since: number;
+        last_at: number;
+        name: string | null;
+        frame_id: string | null;
+      }>(
+        `SELECT reason, since, last_at, name, frame_id FROM troubles
          LEFT JOIN frames ON frames.backend = troubles.backend AND frames.device_id = troubles.device_id
          WHERE troubles.backend = ? AND (troubles.device_id = '' OR present = 1) ORDER BY name`,
         backend,

@@ -49,6 +49,8 @@ export interface Host {
   upgrade: Upgrade;
   /** For a relay at home. It doesn't run all the time, so it also asks for news before its first call. */
   runsAs?: "npx" | "docker";
+  /** The kind of computer and the version of Node, where the relay can know it. */
+  system?: string;
   /** Whether it may look up which versions are out, and which were stopped. Left out: it may. */
   lookUpVersions?: boolean;
   /** Without one, the private key is in the database. */

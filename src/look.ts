@@ -23,8 +23,9 @@ export const STYLE = `
   li::before { content: counter(step); position: absolute; left: .2rem; top: .45rem; color: var(--go);
     font: 600 1.6rem/1.3 ui-serif, Palatino, Georgia, serif; }
   label { display: block; margin: 1.25rem 0; font-weight: 600; }
-  input { display: block; width: 100%; min-height: 3rem; margin-top: .4rem; padding: .6rem .8rem; border: 1px solid var(--soft);
+  input, textarea { display: block; width: 100%; min-height: 3rem; margin-top: .4rem; padding: .6rem .8rem; border: 1px solid var(--soft);
     border-radius: 6px; background: var(--field); color: inherit; font: inherit; font-weight: 400; }
+  textarea { font: .85rem/1.5 ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
   fieldset { margin: 1.25rem 0; padding: 0; border: 0; }
   legend { padding: 0; font-weight: 600; }
   .choice { display: flex; gap: .7rem; min-height: 2.75rem; margin: 0; padding: .6rem 0; font-weight: 400; }

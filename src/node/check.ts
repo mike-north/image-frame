@@ -2,6 +2,7 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Checkup, type Finding, findings, type Place } from "../checkup.ts";
+import { HELP_URL, report } from "../report.ts";
 import { FolderInUseError } from "./database.ts";
 import type { OpenRelay } from "./open.ts";
 import { joinRelay } from "./share.ts";
@@ -9,6 +10,7 @@ import { joinRelay } from "./share.ts";
 /** How long to look for the relay that has the folder. One that starts or stops needs a moment. */
 const LOOK_MS = 8_000;
 const WIDTH = 78;
+const LINE = "-".repeat(WIDTH);
 const MARKS: Record<Finding["kind"], string> = {
   todo: "[TO DO]",
   note: "[NOTE]",
@@ -39,7 +41,9 @@ export async function check(folder: string, look: () => OpenRelay, place: Place)
       "\n",
     ),
   );
-  return `${[head, wrap(state, ""), ...found].join("\n\n")}\n`;
+  const help = `To ask for help, go to ${HELP_URL}\nCopy only what is between the two lines below. It holds no names, keys, ids or addresses, and the rest may.`;
+  const copy = `${LINE}\n${report(checkup, { sleeps: !runs })}\n${LINE}`;
+  return `${[head, wrap(state, ""), ...found, help, copy].join("\n\n")}\n`;
 }
 
 class NoAnswerError extends Error {}

@@ -320,6 +320,15 @@ test("--check says what works, with or without a running relay, and sends nothin
   const running = checkup("check");
   assert.match(running, /It is running now[\s\S]*\[NOTE\] A picture is waiting for Hall/);
   assert.match(running, /\[WORKS\] SwitchBot \(made up\) is connected/);
+  const [, report = ""] = running.split(/^-{78}$/m);
+  assert.match(
+    report,
+    /^Runs on: npx, \w+ \w+, Node [\d.]+\nIts clock[\s\S]*SwitchBot \(made up\): 2 frames/m,
+  );
+  assert.match(report, /newest picture: waiting/);
+  for (const hidden of ["Hall", "hall", home, "fake-", "://"]) {
+    assert.equal(report.includes(hidden), false, `The report holds ${hidden}.`);
+  }
   await app.close();
   assert.equal(await ended(app.pid), true);
 
@@ -334,6 +343,7 @@ test("--check says what works, with or without a running relay, and sends nothin
   const stopped = checkup("check");
   assert.match(stopped, /isn't running now[\s\S]*\[NOTE\] A picture is waiting for Hall/);
   assert.match(stopped, /Version 0\.0\.9/);
+  assert.match(stopped, /^Not running now/m);
   assert.doesNotMatch(stopped, /Keep an AI app/);
   const next = await openApp("check");
   const { state } = await next.use("wait_for_task", { task_id: task.task_id, max_seconds: 0 });

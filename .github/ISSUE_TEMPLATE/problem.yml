@@ -68,10 +68,18 @@ body:
       description: The AI app or program that talks to the relay. On your own computer, also say whether it is a Mac, Windows or Linux.
       placeholder: Claude Desktop on Windows 11
   - type: textarea
+    id: report
+    attributes:
+      label: Report from your relay
+      description: |
+        Newer versions have one at the end of "Check my relay" on the `/owner` page, and between the two lines in what `--check` shows. Copy only
+        the report, because the rest has names in it. Leave this empty if yours has none.
+      render: text
+  - type: textarea
     id: more
     attributes:
       label: Anything else?
-      description: What you tried already, or what "Check my relay" says. Take out the names of frames, rooms, apps and keys first, your relay's address, and the line with the folder, which often has your name in it.
+      description: What you tried already, for example. If your relay can't make a report, say what "Check my relay" shows. Take out the names of frames, rooms, apps and keys first, your relay's address, and the line with the folder, which often has your name in it.
   - type: checkboxes
     id: private
     attributes:

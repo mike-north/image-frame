@@ -41,8 +41,8 @@ relay's `/owner` page, and connect your apps again. In the other order, someone 
 **Then clean up an issue on GitHub.** Editing it isn't enough, because everyone can open the older versions:
 
 1. Edit the text so that the private part is gone.
-2. Open "edited" at the top of it, choose the version that had the private part, and delete that version from the
-   history.
+2. Open "edited" at the top of it, and choose the version that had the private part. Then choose "Options", and
+   "Delete revision from history".
 
 Someone may have seen it before that, so this never replaces the steps above. If it is in the title, or you can't
 remove it, ask for help in the same issue, without repeating it.

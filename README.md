@@ -356,9 +356,13 @@ upgrade it carries on. If the file can't be reached, your relay keeps working.
 your frame isn't supported, or you have a question. You need a free GitHub account. This is a small project, so an
 answer can take a while.
 
+**Add a report from your relay.** Newer versions have it at the end of "Check my relay", and of what `--check` shows.
+It says which version you have, where it runs, which frames, and what failed lately. It has no names, keys, ids or addresses
+in it.
+
 **Everyone can read an issue.** Never put in a passphrase, a key or token, a setup link, your relay's address, a
-link to a picture, a device id, or the names of people, rooms and frames. What "Check my relay" and `--check` show has
-names in it, and the folder there often has yours, so take them out first.
+link to a picture, a device id, or the names of people, rooms and frames. So copy only the report: the rest of "Check
+my relay" has names in it.
 [If something private got out](SECURITY.md#if-something-private-got-out), replace it.
 
 Found a security problem? Please [report it in private](SECURITY.md) instead.

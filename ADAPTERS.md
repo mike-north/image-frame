@@ -40,7 +40,7 @@ only for what isn't secret, such as an address, so that the owner can see a mist
   there is more than the first, because the next part would be another call (A3). The `device_id` is stored as
   it is, so it never holds a credential. A fingerprint of one is fine. A frame without a name gets that of its
   model. In a new adapter, the `model` names the maker, because frames of others can be in the same list. No
-  check looks at that.
+  check looks at that. Add your models to `src/report.ts` too, or the report that owners copy leaves them out.
 - **A6.** `status` says `online: true` if a picture that is sent now would be taken, and only then. A TV that
   someone is watching is not online. A frame that sleeps is, if its maker keeps the picture until it wakes.
   Null means that the maker doesn't say. The relay then sends, and `send` fails with the reason `offline` if the
