@@ -144,6 +144,30 @@ in the public domain, and the fonts (Young Serif and Instrument Sans) are under 
 Until anyone can finish the install, its buttons say "Opening soon". Deploy it with
 `pnpm exec wrangler deploy -c home/wrangler.jsonc`.
 
+## Updates of packages and workflows
+
+Every Monday, [Dependabot](https://docs.github.com/en/code-security/dependabot) opens pull requests with
+newer versions, as `.github/dependabot.yml` says: one for what is in the relay or builds it, one for the other
+tools, and one for the workflows. A new major version of a package gets its own. New
+versions wait a week first. Security fixes don't wait, and come alone. Nothing merges by itself.
+
+- **Who merges:** a maintainer, or an agent that a maintainer lets merge. All checks must be green, including the ones
+  that aren't required. Read the release notes, and have an update of the relay's own packages reviewed like
+  any other change to the relay. The build stops when a package in the relay has no license, but not when its license
+  changes, so look at that. No check runs
+  the workflows that release and publish, so read the release notes of their actions with care.
+- **When to wait:** while a release is being prepared, merge no updates. Otherwise the release holds something else than
+  what was rehearsed.
+- **When a release is needed:** soon, if the update fixes a security problem that relays have. Otherwise the
+  update goes out with the next release. If owners notice a difference, add a changeset in a pull request of your own.
+- If an update can't come in yet, say why in its pull request, and add it to `ignore` in the settings.
+
+Name actions in workflows by their full commit, with the version behind it: `actions/checkout@<commit> # v6.0.3`.
+Dependabot updates both.
+
+Some versions are updated by hand: pnpm in `package.json`, the apps in `test/clients`, the license texts in
+`scripts/licenses`, and Node, also in the `Dockerfile`.
+
 ## Releases
 
 [Changesets](https://github.com/changesets/changesets) keeps the version and the changelog.
@@ -164,7 +188,7 @@ picture is being sent and another waits. Frames, keys, sign-ins, the passphrase 
 must be sent exactly once. Cloudflare's API and the frames are pretended in `test/upgrade/stage.ts`, and any
 other address fails the test. It takes about half a minute and needs Chrome.
 
-The workflow "Rehearse a release" runs it for a pull request that changes `package.json`, so for every release,
+The workflow "Rehearse a release" runs it for a pull request that changes `package.json` or the lockfile, so for every release,
 and after each merge. Don't merge a new version before it has passed. It can't show how the real Cloudflare
 behaves, or a real frame.
 
