@@ -162,7 +162,7 @@ always set up a new relay.
 
    It ends by saying that the item could not be found, because none is left.
 
-   On Windows, run this in PowerShell:
+   On Windows, this one step needs PowerShell: press the Windows key, type `powershell` and press Enter. Then run:
 
    ```powershell
    Remove-Item -Recurse -Force "$env:LOCALAPPDATA\image-frame"
@@ -180,5 +180,5 @@ always set up a new relay.
 4. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
 
 npm keeps a copy of the program, and your AI app may keep old logs about it. Your frames' token and key are in neither.
-To delete npm's copy, run `npm cache clean --force`, and delete the folder `_npx` in the folder that
+To delete npm's copy, run `npm cache clean --force` in a terminal (on Windows, in Command Prompt), and delete the folder `_npx` in the folder that
 `npm config get cache` names. That empties npm's cache for everything, so npm downloads what it needs again.
