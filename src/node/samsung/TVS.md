@@ -1,14 +1,15 @@
 # How Frame TVs behave
 
 Samsung doesn't document the channel that the relay uses, and the relay hasn't met a real TV yet. This is what
-others found out, and what the relay makes of it. `test/node/fake-tv.ts` does each of these, and
-`test/node/tv-failures.test.ts` has a test for it.
+others found out, and what the relay makes of it. The made-up TV in `test/node/fake-tv.ts` behaves like this
+too, for `test/node/tv-failures.test.ts` and `test/node/samsung.test.ts`. Lines with "no test" are only
+described.
 
 Where it comes from:
 
 - **Recorded:** [samsungframetv](https://github.com/NickWaterton/samsung-tv-ws-api) keeps recordings of a 2021 TV
   (version 2.03) and a 2022 one (4.3.4.0), and describes the same 2022 TV after an update (6.0), with the error
-  numbers from the TVs' own software. Its author tests with both TVs.
+  numbers from the TVs' own software. Its author tests with both TVs. What it only explains counts too.
 - **Reported:** by owners, with a link. Nobody here has checked it.
 - **Assumed:** not seen anywhere. It follows from how networks fail.
 
@@ -22,7 +23,7 @@ Where it comes from:
 | Says that it is on standby while it shows art | [Reported](https://github.com/NickWaterton/samsung-tv-ws-api/issues/33) (2025) | Believes Art Mode, from 2025 on |
 | Is being watched | Recorded | Reports it offline, and never takes the screen |
 | Begins to be watched while it stores a picture | Assumed | Doesn't show the picture until Art Mode is back |
-| Doesn't say whether it is on standby | Recorded (before 2018) | Goes by Art Mode |
+| Doesn't say whether it is on standby | [Reported](https://github.com/NickWaterton/samsung-tv-ws-api/issues/35) (2018) | Would go by Art Mode, but refuses TVs of that age anyway |
 
 ## Permission
 
@@ -41,34 +42,35 @@ Where it comes from:
 | --- | --- | --- |
 | Has a new address | Assumed | Reports it offline |
 | Left its address to another device, or to another TV | Assumed | Knows a TV by its id, sends the other one nothing |
-| Answers at two addresses, by cable and by Wi-Fi | Assumed | Takes them for one TV, and uses the one that answers |
+| Answers at two addresses, by cable and by Wi-Fi | Assumed | Takes them for one TV, and sends to the one that answers. Setup and a new list of frames need both |
 
 ## The connection
 
 | The TV | From | The relay |
 | --- | --- | --- |
 | Lets the relay in, but its art app is gone, sometimes for hours | [Reported](https://github.com/bonzanni/ha-samsung-tv-frame/issues/10) (2022) | Says so, and that it helps to unplug the TV. The picture waits |
-| Doesn't answer a request it doesn't know | Recorded (2022) | Asks only what the TV's version knows |
+| Doesn't answer a request it doesn't know | Recorded (2022) | Asks only what every version knows, except when it asks for the version |
 | Hangs up, or doesn't answer, before it has the picture | Assumed | The picture waits and is sent again |
 | Hangs up in the middle of the picture, or doesn't confirm it | Assumed | Says that it doesn't know. The queue looks before it sends again |
 | Doesn't answer when it should show the picture | Assumed | Goes by what the TV reports as its current picture |
-| Shows a grey area in place of some JPEG files | [Reported](https://github.com/TheFab21/ha-samsungtv-smart) | Can't notice it. A baseline JPEG is said to help |
-| Confirms a picture without saying which | Recorded (4.3.4.0) | Takes the first confirmation after the file. A phone that stores a picture in the same seconds can mislead it |
+| Shows a grey area in place of some JPEG files | [Reported](https://github.com/TheFab21/ha-samsungtv-smart) | Can't notice it (no test). A baseline JPEG is said to help |
+| Confirms a picture without saying which | Recorded (4.3.4.0) | Takes the first confirmation after the file. A phone that stores a picture in the same seconds can mislead it (no test) |
 
 ## Errors with a number
 
-They are the same in 2.03, 4.3.4.0 and 6.0.
+The numbers mean the same in every version, but not every version sends each. During setup the relay doesn't
+look at them yet: a TV that answers with an error then counts as one whose Art Mode doesn't answer.
 
 | Number | Meaning | The relay |
 | --- | --- | --- |
 | -1 | It failed, for any reason | Says so, and doesn't try again |
-| -2 | The owner hasn't accepted the terms for Art Mode | Says so |
+| -2 | The owner hasn't accepted the terms for Art Mode (6.0) | Says so |
 | -5 | The TV can't read its own list of pictures | As -1 |
 | -6, -7 | The TV doesn't understand the request, or a value in it | As -1. If the picture to show is gone, it is stored again |
 | -8 | The TV wants a Samsung account | As -1 |
 | -9 | The TV doesn't know the request (2.03 and before) | Tells an older version from a newer one by it |
 | -10, -12 | Busy | The picture waits |
-| -11, -14 | No room | Says so. The relay never deletes |
+| -11, and -14 from 2022 on | No room | Says so. The relay never deletes |
 
 A TV sometimes repeats an error a minute later. The relay goes by the request's id, so that one counts for
 nothing.

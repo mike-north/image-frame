@@ -4,7 +4,7 @@ import { base64, connectTo, JPEG, PNG, times } from "./connect-to-tv.ts";
 import { type FakeStore, type FakeTv, startTv } from "./fake-tv.ts";
 
 /*
- * Every way in which a TV is known to fail. src/node/samsung/TVS.md lists them, and says who saw each.
+ * The ways in which a TV is known to fail. src/node/samsung/TVS.md lists them, and says who saw each.
  * `startTv` checks after every test that the TV was asked about nothing but art (S1).
  */
 
@@ -93,7 +93,9 @@ describe("the TV's permission", () => {
 });
 
 describe("another address", () => {
-  it("knows a TV with a cable and Wi-Fi by what it says about itself, at either address", async () => {
+  // A Mac has only 127.0.0.1, unless someone adds more.
+  const canHaveTwo = process.platform !== "darwin";
+  it.runIf(canHaveTwo)("sends to a TV with a cable and Wi-Fi at either address", async () => {
     const tv = await startTv({ listensOn: "0.0.0.0" });
     const relay = connectTo(tv, {
       address: "127.0.0.2, 127.0.0.3",
@@ -101,10 +103,13 @@ describe("another address", () => {
     });
     const listed = await relay.pair();
     expect(new Set(listed.map(({ device_id }) => device_id))).toEqual(new Set([tv.id]));
-    await tv.stop();
-    await Object.assign(tv, { listensOn: "127.0.0.3" }).start();
-    await relay.send(tv.id, base64(JPEG), {});
-    expect(tv.pictures.size).toBe(1);
+    // Both in turn, so that the one that worked last is gone at least once.
+    for (const [index, listensOn] of ["127.0.0.2", "127.0.0.3", "127.0.0.2"].entries()) {
+      await tv.stop();
+      await Object.assign(tv, { listensOn }).start();
+      await relay.send(tv.id, base64(index % 2 ? PNG : JPEG), {});
+      expect(tv.pictures.get(tv.selected)?.equals(index % 2 ? PNG : JPEG), listensOn).toBe(true);
+    }
   });
 
   it("says so when something else answers at the TV's address", async () => {
@@ -214,8 +219,11 @@ describe("the TV's own errors", () => {
       { event: "error", error_code: "-11", request_id: "of a minute ago" },
       { event: "art_mode_changed", status: "off" },
       { event: "go_to_standby" },
-      { event: "image_added", content_id: "MY_F9999", request_id: "of another app" },
+      { event: "image_added", content_id: "MY_F9998", request_id: "of another app" },
+      // A 2022 TV doesn't say whose it is. It came before the file, so it can't be the relay's.
+      { event: "image_added", content_id: "MY_F9999" },
     ];
+    tv.nextStores = ["others-first"];
     expect(await relay.status(tv.id)).toMatchObject({ online: true });
     await send();
     expect(tv.pictures.get(tv.selected)?.equals(JPEG)).toBe(true);

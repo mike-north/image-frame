@@ -14,6 +14,8 @@ export type FakeStore =
   | "normal"
   /** Stores the file and never says so. */
   | "silent"
+  /** Passes on news of other apps' uploads before it says that it has the file. */
+  | "others-first"
   | "full"
   /** Takes the file first, and then says that it is full. */
   | "full-after"
@@ -59,6 +61,13 @@ const ALLOWED_REQUESTS = [
   "select_image",
 ];
 
+/** Where the relay may turn to. Any other path could start an app or press a key. */
+const ALLOWED_VISITS = [
+  "GET /api/v2/",
+  "/api/v2/channels/samsung.remote.control",
+  "/api/v2/channels/com.samsung.art-app",
+];
+
 /**
  * A made-up Frame TV on this computer. It speaks the undocumented protocol the way others recorded it
  * from real TVs: version 2.03 as in 2021, 4.3.4.0 as in 2022 and 6.0 as in 2022 after an update. It
@@ -73,7 +82,7 @@ export class FakeTv {
   standby = false;
   question: FakeQuestion = "allowed";
   channel: FakeChannel = "normal";
-  /** TVs from before 2018 don't say whether they are on standby. */
+  /** Some TVs from 2018 or before don't say whether they are on standby. */
   saysPower = true;
   /** The number of the error that it answers a request with. */
   readonly failsWith = new Map<string, unknown>();
@@ -98,6 +107,8 @@ export class FakeTv {
   /** Every token that arrived. */
   readonly tokensSeen: string[] = [];
   readonly requests: Json[] = [];
+  /** Every path that was called, and every channel that was opened. */
+  readonly visits: string[] = [];
   /** Everything that arrived on the channel that also takes the keys of a remote control. */
   readonly remoteMessages: string[] = [];
   /** Fields that nobody knows yet, in what it says about the current picture. */
@@ -115,7 +126,10 @@ export class FakeTv {
   ports = { info: 0, channel: 0 };
 
   async start(): Promise<this> {
-    this.#info = createServer((_, response) => response.end(JSON.stringify(this.#describe())));
+    this.#info = createServer((request, response) => {
+      this.visits.push(`${request.method} ${request.url}`);
+      response.end(JSON.stringify(this.#describe()));
+    });
     this.#channel = createSecureServer(this.certificate);
     const sockets = new WebSocketServer({ noServer: true });
     this.#channel.on("upgrade", (request, socket, head) => {
@@ -173,6 +187,7 @@ export class FakeTv {
 
   #greet(socket: WebSocket, address: string): void {
     const url = new URL(address, "wss://tv.invalid");
+    this.visits.push(url.pathname);
     const given = url.searchParams.get("token");
     if (given !== null) this.tokensSeen.push(given);
     const say = (event: string, data: unknown = {}) => socket.send(JSON.stringify({ event, data }));
@@ -290,6 +305,10 @@ export class FakeTv {
           if (store === "watching") this.artMode = "off";
           // The 2022 TV doesn't say which upload it means.
           const about = isOld ? { id: request.id } : {};
+          if (store === "others-first") {
+            tell({ event: "error", error_code: "-11", request_id: "another app's" });
+            tell({ event: "image_added", content_id: "MY_F9999", request_id: "another app's" });
+          }
           if (store !== "silent") tell({ event: "image_added", content_id, ...about });
         });
         const info = {
@@ -361,7 +380,8 @@ export async function startTv(settings: Partial<FakeTv> = {}): Promise<FakeTv> {
     await tv.stop();
     // S1, whatever the test was about.
     const others = tv.requests.filter(({ request }) => !ALLOWED_REQUESTS.includes(String(request)));
-    expect([others, tv.remoteMessages]).toEqual([[], []]);
+    const elsewhere = tv.visits.filter((visit) => !ALLOWED_VISITS.includes(visit));
+    expect([others, elsewhere, tv.remoteMessages]).toEqual([[], [], []]);
   });
   return tv;
 }
