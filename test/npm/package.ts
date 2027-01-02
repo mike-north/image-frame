@@ -208,14 +208,27 @@ test("the setup page answers only its own computer's name and its own form", asy
   await app.close();
 });
 
-test("goes on with a copy of its folder, as after a backup", async () => {
-  const first = await openApp("saved");
+test("goes on with a copy of its folder on another computer, as the guide says", async () => {
+  // Each name is a computer, where the relay uses its usual folder. A Mac has only the real home's keychain.
+  const isMac = process.platform === "darwin";
+  const folderOn = (computer: string) =>
+    join(home, computer, isMac ? "" : isWindows ? ".image-frame" : ".local/share/image-frame");
+  const envOn = (computer: string) => ({
+    IMAGE_FRAME_FOLDER: isMac ? folderOn(computer) : "",
+    ...(!isMac && {
+      XDG_DATA_HOME: "",
+      [isWindows ? "USERPROFILE" : "HOME"]: join(home, computer),
+    }),
+  });
+  for (const computer of ["old", "new"]) mkdirSync(join(home, computer));
+  const first = await openApp("", envOn("old"));
   await connect(first);
   await first.close();
   assert.equal(await ended(first.pid), true);
-  cpSync(join(home, "saved"), join(home, "restored"), { recursive: true });
+  cpSync(folderOn("old"), join(home, "safe place"), { recursive: true });
+  cpSync(join(home, "safe place"), folderOn("new"), { recursive: true });
 
-  const second = await openApp("restored");
+  const second = await openApp("", envOn("new"));
   assert.deepEqual(await frameIds(second), ["hall", "stairs"]);
   // Asks the maker, so it needs the credentials. On a Mac, the key is in the keychain of the same Mac.
   const { image_url } = await second.use("get_current_picture", { frame_id: "hall" });

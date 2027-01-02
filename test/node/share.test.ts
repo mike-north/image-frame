@@ -250,6 +250,28 @@ it("keeps its data in the user's own profile", () => {
   expect(() => folder("linux", { IMAGE_FRAME_FOLDER: "own" })).toThrow("full path");
 });
 
+it("keeps its data where the README and the guide say", () => {
+  const home = "/home/me";
+  const read = (file: string) => readFileSync(join(import.meta.dirname, "../..", file), "utf8");
+  /** The folders in a table with one row for each kind of computer. */
+  const named = (file: string) =>
+    [...read(file).matchAll(/^\| (Mac|Windows|Linux) \| `([^`]+)` \|$/gm)].map(
+      ([, computer, folder = ""]) => [
+        computer,
+        folder.replace(/^(~|%USERPROFILE%)/, home).replaceAll("\\", "/"),
+      ],
+    );
+  const mac = ["Mac", dataFolder({}, "darwin", home)];
+  const others = [
+    ["Windows", dataFolder({}, "win32", home)],
+    ["Linux", dataFolder({}, "linux", home)],
+  ];
+  expect(named("README.md")).toEqual([mac, ...others]);
+  // On a Mac, a copy of the folder is no backup.
+  expect(named("guides/own-computer.md")).toEqual(others);
+  expect(read("README.md") + read("guides/own-computer.md")).not.toContain("LOCALAPPDATA");
+});
+
 it("starts the relay again when its data could not be stored", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   onTestFinished(() => void vi.useRealTimers());

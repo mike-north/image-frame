@@ -135,12 +135,10 @@ credentials isn't in the folder, but in this Mac's keychain. So set up again the
 
 | Computer | Folder |
 | --- | --- |
-| Windows | `%LOCALAPPDATA%\image-frame` |
+| Windows | `%USERPROFILE%\.image-frame` |
 | Linux | `~/.local/share/image-frame` |
 
-Windows keeps the files of some apps in another place. If the folder isn't there, look for `image-frame` in
-`%LOCALAPPDATA%\Packages\<the app>\LocalCache\Local`, and put it back into the same place of the new computer. We
-haven't tried that. If you have set `IMAGE_FRAME_FOLDER`, it is that folder.
+If you have set `IMAGE_FRAME_FOLDER`, it is that folder.
 
 **Keep the copy as safe as a password.** That key is in it, so whoever has the copy can use your account at the frames'
 maker. Don't put it in a shared or synced folder, unless you encrypt it first.
@@ -158,8 +156,8 @@ To bring it back:
    restored one at the same time. They don't know of each other, so your frames wouldn't get their rest.
 2. On the new computer, quit every AI app that uses Image Frame. If the folder is already there, give it another name.
    Don't copy into it.
-3. Copy the saved folder to its place, so that the file `relay.db` is directly in `image-frame`. On
-   Linux, run `chmod 700 ~/.local/share/image-frame`, so that only you can read it.
+3. Copy the saved folder to its place, so that the file `relay.db` is directly in `image-frame`, or in
+   `.image-frame` on Windows. On Linux, run `chmod 700 ~/.local/share/image-frame`, so that only you can read it.
 4. Do [step 1](#1-add-it-to-your-ai-app) for your own frames, with the version that you had or a newer one.
 5. Ask your AI app: **"List my picture frames."** They are there without connecting them again. If not, run
    `npx -y image-frame@0.4.0 --check` in a terminal, which says what is wrong. If the maker refuses the credentials,
