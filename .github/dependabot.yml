@@ -1,0 +1,44 @@
+# Proposes updates once a week, in few pull requests. CONTRIBUTING.md says who merges them, and when.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "06:00" }
+    # A new version waits a week before it is proposed. Security fixes don't wait.
+    cooldown: { default-days: 7 }
+    # A new major version comes alone, because it may need changes of ours.
+    groups:
+      # What ends up in the relay, and what builds it.
+      relay:
+        patterns:
+          - "@cloudflare/*"
+          - "@modelcontextprotocol/*"
+          - "@types/ws"
+          - esbuild
+          - wrangler
+          - ws
+          - zod
+        update-types: [minor, patch]
+      # Everything else. A package goes into the first group that fits.
+      tools:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      # Stays at the oldest version of Node that we support.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "06:00" }
+    cooldown: { default-days: 7 }
+    groups:
+      workflows:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "06:00" }
+    cooldown: { default-days: 7 }
+    ignore:
+      # We move to another major version of Node by hand.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]

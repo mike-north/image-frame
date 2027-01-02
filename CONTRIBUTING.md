@@ -144,6 +144,29 @@ in the public domain, and the fonts (Young Serif and Instrument Sans) are under 
 Until anyone can finish the install, its buttons say "Opening soon". Deploy it with
 `pnpm exec wrangler deploy -c home/wrangler.jsonc`.
 
+## Updates of packages and workflows
+
+Every Monday, [Dependabot](https://docs.github.com/en/code-security/dependabot) opens pull requests with
+newer versions, as `.github/dependabot.yml` says: one for what is in the relay or builds it, one for the other
+tools, and one for the workflows. A new major version of a package gets its own. New
+versions wait a week first. Nothing merges by itself.
+
+- **Who merges:** a maintainer, or an agent that a maintainer lets merge. All checks must be green, including the ones
+  that aren't required. Read the release notes, and have an update of the relay's own packages reviewed like
+  any other change to the relay. The build stops when a package in the relay has no license, but not when its license
+  changes, so look at that.
+- **When to wait:** while a release is being prepared, merge no updates. Otherwise the release holds something else than
+  what was rehearsed.
+- **When a release is needed:** soon, if the update fixes a security problem that relays have. Otherwise the
+  update goes out with the next release. If owners notice a difference, add a changeset in a pull request of your own.
+- If an update can't come in yet, say why in its pull request, and add it to `ignore` in the settings.
+
+Name actions in workflows by their full commit, with the version behind it: `actions/checkout@<commit> # v6.0.3`.
+Dependabot updates both.
+
+Some versions are updated by hand: pnpm in `package.json`, the apps in `test/clients`, the license texts in
+`scripts/licenses`, and the major version of Node.
+
 ## Releases
 
 [Changesets](https://github.com/changesets/changesets) keeps the version and the changelog.
