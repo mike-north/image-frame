@@ -41,6 +41,7 @@ let states: Record<string, string> = {};
 /** Words that only this state has, so that no state can quietly become another. */
 const WORDS: Record<string, RegExp> = {
   "": /Ask for a picture/,
+  "rest-api": /The REST API.*Every error.*invalid_input/s,
   "install-welcome": /Sign in with Cloudflare, or/,
   "install-not-open": /Not open yet/,
   "install-progress": /Waiting until its address works/,
@@ -90,6 +91,7 @@ before(async () => {
   relayByNumber = `http://127.0.0.1:${port}`;
   const { installPages } = await import(pathToFileURL(join(folder, "install.mjs")).href);
   states = { ...(await installPages()), ...(await relayPages()) };
+  states["rest-api"] = readFileSync(join(root, "home/drafts/api.html"), "utf8");
   gallery = await startGallery();
   await browser.open(kind);
   console.log(`In ${browser.about}.`);

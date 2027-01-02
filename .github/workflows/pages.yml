@@ -6,7 +6,7 @@ on:
       - src/**
       - package.json
       - pnpm-lock.yaml
-      - home/public/**
+      - home/**
       - installer/src/**
       - test/pages/**
       - test/upgrade/**
