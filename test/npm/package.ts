@@ -208,14 +208,27 @@ test("the setup page answers only its own computer's name and its own form", asy
   await app.close();
 });
 
-test("goes on with a copy of its folder, as after a backup", async () => {
-  const first = await openApp("saved");
+test("goes on with a copy of its folder on another computer, as the guide says", async () => {
+  // Each name is a computer, where the relay uses its usual folder. A Mac has only the real home's keychain.
+  const isMac = process.platform === "darwin";
+  const folderOn = (computer: string) =>
+    join(home, computer, isMac ? "" : isWindows ? ".image-frame" : ".local/share/image-frame");
+  const envOn = (computer: string) => ({
+    IMAGE_FRAME_FOLDER: isMac ? folderOn(computer) : "",
+    ...(!isMac && {
+      XDG_DATA_HOME: "",
+      [isWindows ? "USERPROFILE" : "HOME"]: join(home, computer),
+    }),
+  });
+  for (const computer of ["old", "new"]) mkdirSync(join(home, computer));
+  const first = await openApp("", envOn("old"));
   await connect(first);
   await first.close();
   assert.equal(await ended(first.pid), true);
-  cpSync(join(home, "saved"), join(home, "restored"), { recursive: true });
+  cpSync(folderOn("old"), join(home, "safe place"), { recursive: true });
+  cpSync(join(home, "safe place"), folderOn("new"), { recursive: true });
 
-  const second = await openApp("restored");
+  const second = await openApp("", envOn("new"));
   assert.deepEqual(await frameIds(second), ["hall", "stairs"]);
   // Asks the maker, so it needs the credentials. On a Mac, the key is in the keychain of the same Mac.
   const { image_url } = await second.use("get_current_picture", { frame_id: "hall" });
@@ -410,7 +423,7 @@ test("the guide's way to remove it leaves nothing", { skip: !isOnlyForTests }, a
   }));
   assert.deepEqual(
     blocks.map(({ kind }) => kind),
-    ["sh", "powershell", "sh"],
+    ["sh", "bat", "sh"],
     "the commands for Mac, Windows and Linux",
   );
   const order = ["darwin", "win32", "linux"];
@@ -422,13 +435,13 @@ test("the guide's way to remove it leaves nothing", { skip: !isOnlyForTests }, a
   const env: Record<string, string> = {
     IMAGE_FRAME_FOLDER: "",
     XDG_DATA_HOME: "",
-    ...(isWindows && { LOCALAPPDATA: user }),
+    ...(isWindows && { USERPROFILE: user }),
     ...(process.platform === "linux" && { HOME: user }),
   };
   const folder =
     {
       darwin: join(process.env.HOME ?? "", "Library/Application Support/image-frame"),
-      win32: join(user, "image-frame"),
+      win32: join(user, ".image-frame"),
     }[process.platform as "darwin" | "win32"] ?? join(user, ".local/share/image-frame");
   assert.equal(existsSync(folder), false);
   for (const DEMO_FRAMES of ["true", "false"]) {
@@ -439,20 +452,15 @@ test("the guide's way to remove it leaves nothing", { skip: !isOnlyForTests }, a
     assert.equal(await ended(app.pid), true);
   }
   assert.ok(existsSync(join(folder, "relay.db")) && existsSync(join(folder, "demo", "relay.db")));
-  const packaged = join(user, "Packages/Some.App/LocalCache/Local/image-frame");
-  mkdirSync(packaged, { recursive: true });
   const keys = () => spawnSync("security", ["find-generic-password", "-s", "image-frame"]).status;
   if (process.platform === "darwin") assert.equal(keys(), 0);
 
-  const [shell, ...options] = isWindows
-    ? ["powershell", "-NoProfile", "-Command"]
-    : ["/bin/sh", "-c"];
-  const { status, stderr } = spawnSync(shell as string, [...options, command], {
+  const { status, stderr } = spawnSync(command.trim(), {
+    shell: true,
     env: { ...process.env, ...env },
     encoding: "utf8",
   });
   assert.equal(status, 0, stderr);
   assert.equal(existsSync(folder), false);
-  if (isWindows) assert.equal(existsSync(packaged), false);
   if (process.platform === "darwin") assert.notEqual(keys(), 0);
 });

@@ -70,13 +70,14 @@ relay, with the same frames and limits. When the app that runs it closes, anothe
 | Computer | Folder |
 | --- | --- |
 | Mac | `~/Library/Application Support/image-frame` |
-| Windows | `%LOCALAPPDATA%\image-frame` |
+| Windows | `%USERPROFILE%\.image-frame` |
 | Linux | `~/.local/share/image-frame` |
 
 Your frames' credentials are in it, sealed. On a Mac, the key that opens them is in your keychain. On
 Windows and Linux it is in the same folder, which only your user account can read. So don't share or sync that
 folder, and treat a backup of it like a password. On any of them, a program that you run yourself could get at
-the credentials.
+the credentials. If your employer copies your Windows profile to a server, use `IMAGE_FRAME_FOLDER` for
+a folder outside your profile that only you can read.
 
 The guide says [what a backup is good for, and how to bring it back](guides/own-computer.md#back-it-up-and-bring-it-back).
 
