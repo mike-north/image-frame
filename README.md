@@ -39,7 +39,8 @@ new one works. In your AI apps, remove only the entry with the old address or co
 
 **Something doesn't work?** Open `https://<your relay>/owner` and choose "Check my relay". On your own computer,
 run `npx -y image-frame@0.4.0 --check` in a terminal (on Windows, in Command Prompt). It says what is wrong and what to
-do about it. It asks your frames nothing, and shows no keys.
+do about it. It asks your frames nothing, and shows no keys. Versions before 0.4.0 don't have it.
+If that doesn't help, [ask or report it](#getting-help).
 
 <details>
 <summary>Deploying to Cloudflare from the command line instead</summary>
@@ -349,6 +350,19 @@ That file can also stop a version. If a version turns out to be dangerous, it ma
 frames' maker, and the health check, your apps and the owner page say so. Nothing is deleted, and after the
 upgrade it carries on. If the file can't be reached, your relay keeps working.
 
+## Getting help
+
+[Open an issue](https://github.com/mike-north/image-frame/issues/new/choose), and choose whether something doesn't work,
+your frame isn't supported, or you have a question. You need a free GitHub account. This is a small project, so an
+answer can take a while.
+
+**Everyone can read an issue.** Never put in a passphrase, a key or token, a setup link, your relay's address, a
+link to a picture, a device id, or the names of people, rooms and frames. What "Check my relay" and `--check` show has
+names in it, and the folder there often has yours, so take them out first.
+[If something private got out](SECURITY.md#if-something-private-got-out), replace it.
+
+Found a security problem? Please [report it in private](SECURITY.md) instead.
+
 ## Removing it
 
 Each guide ends with the steps to remove the relay:
@@ -378,8 +392,8 @@ one uses it.
 
 - Anyone with your passphrase can use your frames. Ten wrong tries in 15 minutes lock out the address
   they came from. For a passphrase you made up yourself, there are limits for the whole day too.
-- If something leaks, "Sign everything out" on the owner page cancels every app's access and every
-  API key. Then change `OWNER_PASSPHRASE` too.
+- If something leaks, change `OWNER_PASSPHRASE` first if it may be known. Then "Sign everything out" on the owner
+  page cancels every app's access and every API key.
 - Your browser seals your maker's credentials before it sends them, with a public key that only your
   relay has the private half of. They are stored sealed, and opened only to sign a request to the
   maker. No tool, page or log shows them.

@@ -228,6 +228,8 @@ stay. Your own frames may have other ids, so list them again for your scripts.
 | "Connected, but no frames found" | In the SwitchBot app, turn on Cloud Service for each frame |
 | Anything else | Open `http://localhost:8787/owner`, type your passphrase and press **Check my relay**. It says what is wrong, and what to do |
 
+Still stuck? [Ask for help](../README.md#getting-help).
+
 Next: [settings, backups and upgrades](../README.md#run-it-with-docker) and
 [keeping it safe](../README.md#keeping-it-safe).
 

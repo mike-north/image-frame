@@ -137,6 +137,8 @@ Made-up frames are kept apart from real ones, so nothing is left over.
 | "Connected, but no frames found" | In the SwitchBot app, turn on Cloud Service for each frame |
 | Anything else | Run `npx -y image-frame@0.4.0 --check` in a terminal. It says what is wrong, and what to do. With made-up frames on a Mac or Linux, put `DEMO_FRAMES=true ` in front. On Windows, run `set DEMO_FRAMES=true` first, in the same Command Prompt, and close that window afterwards |
 
+Still stuck? [Ask for help](../README.md#getting-help).
+
 Next: [where everything is kept, and other settings](../README.md#on-your-own-computer) and
 [what an app can do](../README.md#what-an-app-can-do).
 
