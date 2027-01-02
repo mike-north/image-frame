@@ -210,8 +210,6 @@ For the commands here and below, sign in to the server again and run `cd image-f
   your frames' credentials too. Don't run it next to the original, because that would be a second relay.
 - **From made-up frames to your own:** put the `# ` before `DEMO_FRAMES` again, and run
   `sudo docker compose up --detach --wait`. Then do step 6 again. Your keys and apps stay.
-- **To end it:** run `sudo docker compose down --volumes`, which deletes everything that the relay keeps. Then delete the
-  server at the company, because a stopped one usually still costs money.
 
 ## With Fly.io instead
 
@@ -304,7 +302,6 @@ Run these in the folder with `fly.toml`:
   describes the way for a plain server instead.
 - **From made-up frames to your own:** put the `# ` before `DEMO_FRAMES` again, and run `fly deploy --ha=false`. Then do
   step 6 again.
-- **To end it:** `fly apps destroy <your app>` deletes the relay and everything that it keeps.
 
 **Other services** work if they run a `Dockerfile` and offer a volume that lasts, one copy that never sleeps, and
 https. The volume belongs at `/data`, and user 1000 must be able to write there.
@@ -331,5 +328,26 @@ the steps for a plain server.
 | "Connected, but no frames found" | In the SwitchBot app, turn on Cloud Service for each frame |
 | Anything else | Open your relay's `/owner` page, type your passphrase and press **Check my relay**. It says what is wrong, and what to do |
 
+Still stuck? [Ask for help](../README.md#getting-help).
+
 Next: [settings](../README.md#run-it-with-docker), [REST](../README.md#rest) and
 [keeping it safe](../README.md#keeping-it-safe).
+
+## Remove it
+
+Your frames keep their last picture, and still work with their maker's app. Deleting can't be undone, but you can
+always set up a new relay.
+
+1. **Delete the relay** and all that it kept. On a plain server, run this in the folder `image-frame`:
+
+   ```sh
+   sudo docker compose down --volumes --rmi all
+   ```
+
+   At Fly.io, run `fly apps destroy <your app>`.
+2. **Delete the server** at the company, if nothing else runs on it, and the static IP too. Both can still cost money
+   while they are stopped or unused. Delete its backups as well, because they can open your account at the frames' maker.
+3. **Delete the A record** for the relay's name. Otherwise it leads to whoever gets the server's address next.
+4. **Remove it from your AI apps**, and delete the API key from your own programs.
+   [The Docker guide](docker.md#remove-it) says where that is in Claude.
+5. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
