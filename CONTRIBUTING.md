@@ -222,7 +222,7 @@ the events changes what every seed means, so old seeds are not worth keeping.
 `test/year.cases.ts` runs a relay through many days on the same made-up maker, with the same checks. Every frame
 gets a few pictures a day. There are restarts, days offline, a wrong clock, a stopped version and days with more
 pictures than the calls allow. It fails when a table holds more than it should, or when the database keeps
-growing after the second month. `pnpm check` does it with 3 frames for 40 days, which is long enough for
+growing after the first month. `pnpm check` does it with 3 frames for 40 days, which is long enough for
 old tasks to be deleted. After a change to what the relay stores, or to how often it does something, run a whole year:
 
 ```sh

@@ -42,7 +42,9 @@ const ALARM_AGAIN_MS = 2000;
 export function object(storage: DurableObjectStorage["sql"]): CountingMachine {
   let read = 0;
   let written = 0;
+  let counts = true;
   const sql = counted(storage, (cursor) => {
+    if (!counts) return;
     read += cursor.rowsRead;
     written += cursor.rowsWritten;
   });
@@ -53,6 +55,14 @@ export function object(storage: DurableObjectStorage["sql"]): CountingMachine {
     atHome: false,
     sql: () => sql,
     size: () => storage.databaseSize,
+    uncounted: (look) => {
+      counts = false;
+      try {
+        return look();
+      } finally {
+        counts = true;
+      }
+    },
     rows: () => ({ read, written }),
     start: ({ backend, alarm, failed, looksUpVersions }) => {
       let ringing = false;

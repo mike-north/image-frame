@@ -13,9 +13,9 @@ if (!Number.isInteger(random.first) || !(Number.isInteger(random.runs) && random
 /** `pnpm check` runs a relay for a few made-up weeks. `pnpm test:year` does it for longer, and says how it went. */
 const { DAYS, FRAMES } = process.env;
 const year = { days: Number(DAYS || 40), frames: Number(FRAMES || 3), report: Boolean(DAYS) };
-if (![year.days, year.frames].every((each) => Number.isInteger(each) && each > 1)) {
-  throw new Error("DAYS and FRAMES must be whole numbers, and at least 2.");
-}
+if (!(Number.isInteger(year.days) && year.days > 31)) throw new Error("DAYS must be at least 32.");
+if (!(Number.isInteger(year.frames) && year.frames > 1))
+  throw new Error("FRAMES must be at least 2.");
 
 // The scripts have their own tests, which don't need vitest.
 export default defineConfig({

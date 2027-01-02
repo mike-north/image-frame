@@ -143,6 +143,8 @@ export function yearCases(
     `keeps its promises for ${span.days} days on ${name}, and its storage stays level (S6, S7, S9)`,
     async () => {
       const months: Stock[] = [];
+      /** The bytes of the database at the end of each day. */
+      const sizes: number[] = [];
       const traits = SWITCHBOT_TRAITS;
       const { broken, log } = await inWorld(
         withMachine,
@@ -170,7 +172,8 @@ export function yearCases(
             const today = world.takeStock();
             month = sumOf(month, today);
             given.push(today.given);
-            const rows = rowsOf(machine);
+            const rows = machine.uncounted?.(() => rowsOf(machine)) ?? rowsOf(machine);
+            sizes.push(machine.size());
             checkRows(rows, given, span, machine.atHome);
             if ((day + 1) % 30 === 0 || day === span.days - 1) {
               const more = measure(machine);
@@ -184,13 +187,12 @@ export function yearCases(
         },
       );
       if (broken) expect.fail([broken, ...log.slice(-60)].join("\n"));
-      // Finished tasks are kept for a month, so from the second month on it must not grow.
-      const [, second, ...later] = months;
-      for (const { day, bytes, more } of later) {
-        expect(bytes, `Bytes after ${day} days`).toBeLessThan((second?.bytes ?? 0) * 1.5);
-        const grown = (more.memory ?? 0) - (second?.more.memory ?? 0);
-        expect(grown, `Memory after ${day} days`).toBeLessThan(20_000_000);
-      }
+      // Finished tasks are kept for a month, so after that it must not grow.
+      const full = sizes.slice(MONTH / DAY);
+      expect(full.length, "Days after the first month").toBeGreaterThan(1);
+      expect(Math.max(...full)).toBeLessThan((full[0] as number) * 1.5);
+      const memory = months.map(({ more }) => more.memory ?? 0);
+      expect(Math.max(...memory) - (memory[0] as number)).toBeLessThan(20_000_000);
     },
     6 * HOUR,
   );

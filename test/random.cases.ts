@@ -56,6 +56,8 @@ export interface Machine {
   sql(): Sql;
   /** How much its database takes, in bytes. */
   size(): number;
+  /** Lets the test look at something, where what is read is counted and this must not be. */
+  uncounted?<Seen>(look: () => Seen): Seen;
   start(wiring: Wiring): Running;
 }
 
@@ -678,11 +680,17 @@ export class World {
 
   /** Whether it is in the last list of frames that the relay got. */
   #knows({ id }: Frame): boolean {
-    return (this.#running as Running).relay.queue.frames().some(({ frame_id }) => frame_id === id);
+    const { queue } = (this.#running as Running).relay;
+    return this.#look(() => queue.frames().some(({ frame_id }) => frame_id === id));
   }
 
   #task({ id }: Given): Task {
-    return (this.#running as Running).relay.queue.task(id);
+    const { queue } = (this.#running as Running).relay;
+    return this.#look(() => queue.task(id));
+  }
+
+  #look<Seen>(look: () => Seen): Seen {
+    return this.#machine.uncounted ? this.#machine.uncounted(look) : look();
   }
 
   /** Nothing may hold up a picture, such as a call about another frame that gets no answer. */
@@ -736,10 +744,8 @@ export class World {
       if (!sent && (state === "probably_showing" || state === "unconfirmed")) {
         this.#broken(`${value} is ${state}, but it was never sent`);
       }
-      const kept = this.#machine
-        .sql()
-        .exec("SELECT coalesce(image, extra) AS kept FROM tasks WHERE task_id = ?", given.id)
-        .one().kept;
+      const query = "SELECT coalesce(image, extra) AS kept FROM tasks WHERE task_id = ?";
+      const { kept } = this.#look(() => this.#machine.sql().exec(query, given.id).one());
       if (kept !== null) this.#broken(`S9: it keeps ${value}`);
     }
   }
