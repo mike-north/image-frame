@@ -67,6 +67,10 @@ export class Stage {
   readonly unexpected: string[] = [];
   /** How often the install page gave its access back. */
   revoked = 0;
+  /** How often a relay looked up which versions were stopped. */
+  lookUps = 0;
+  /** What it gets then, in place of the install page's answer. */
+  brokenAnswer: (() => Response) | null = null;
   /** What is set up in the pretend account. */
   bindings: Binding[] = [];
 
@@ -255,6 +259,10 @@ export class Stage {
     const call = `${request.method} ${url.pathname}`;
     switch (url.hostname) {
       case PAGE:
+        if (url.pathname === "/latest.json") {
+          this.lookUps++;
+          if (this.brokenAnswer) return this.brokenAnswer();
+        }
         if (this.#page) return this.#page.dispatchFetch(url.href, { method: request.method });
         break;
       case RELAY:

@@ -20,10 +20,10 @@
     "test:random": "vitest run test/random.test.ts test/node/random.test.ts",
     "build": "wrangler deploy --dry-run --minify --metafile --outdir dist && node scripts/package-relay.mjs && pnpm build:npm",
     "build:npm": "node scripts/build-npm.mjs",
-    "test:npm": "pnpm build:npm && node --test --test-reporter=spec test/npm/package.ts",
+    "test:npm": "pnpm build:npm && node --test --test-reporter=spec test/npm/package.ts && node --test --test-reporter=spec test/npm/stop.ts",
     "build:docker": "node scripts/build-docker.mjs",
     "test:upgrade": "node --test --test-reporter=spec test/upgrade/rehearsal.ts",
-    "test:docker": "node --test --test-reporter=spec test/docker/container.ts && node --test --test-reporter=spec test/docker/remove.ts",
+    "test:docker": "node --test --test-reporter=spec test/docker/container.ts && node --test --test-reporter=spec test/docker/remove.ts test/docker/stop.ts",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy"
   },

@@ -373,6 +373,8 @@ describe("the install page", () => {
       leaked: ["1.1.0"],
     });
     expect((await get("/start")).status).toBe(404);
+    // Relays before 0.4.0 send their owner here also while there is no fixed version.
+    expect(await (await get("/")).text()).toContain("A fixed version isn't out yet");
   });
 
   it("S18: tells relays at home something else, once there is a version for them", async () => {

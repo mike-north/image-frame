@@ -19,14 +19,17 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { after, before, describe, it } from "node:test";
+import { after, before, describe, it, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Browser, chromium, type Page } from "playwright-core";
+import { later, pageSettings } from "../pretend.ts";
 import { PAGE, RELAY, Stage } from "./stage.ts";
 
 const root = join(import.meta.dirname, "../..");
 /** Higher than any release, so that it is always an upgrade. */
 const NEW = "v0.999.0";
+/** What takes the place of a version that was stopped, this one too. */
+const FIXED = "v0.999.1";
 /** How many of the last releases people may still have. */
 const HOW_MANY = 3;
 const CALLBACK = "https://app.example/callback";
@@ -40,7 +43,7 @@ assert.equal(OLD.filter(Boolean).length, HOW_MANY, "The tags are missing: git fe
 const folder = mkdtempSync(join(tmpdir(), "image-frame-upgrade-"));
 const releases = new Map<string, string>();
 let installPage = "";
-let settings: object = {};
+const settings = pageSettings();
 
 before(() => {
   for (const tag of OLD) {
@@ -51,12 +54,10 @@ before(() => {
       execFileSync("curl", [...options, url], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }),
     );
   }
-  releases.set(NEW, buildRelay());
+  for (const tag of [NEW, FIXED]) releases.set(tag, buildRelay(tag));
   const out = join(folder, "page");
   wrangler(root, "-c", "installer/wrangler.jsonc", "--outdir", out);
   installPage = readFileSync(join(out, "index.js"), "utf8");
-  const config = readFileSync(join(root, "installer/wrangler.jsonc"), "utf8");
-  settings = JSON.parse(config.replace(/^\s*\/\/.*$/gm, "")).vars;
 });
 
 const cleanUp = () => rmSync(folder, { recursive: true, force: true });
@@ -81,58 +82,54 @@ function wrangler(cwd: string, ...args: string[]): void {
 }
 
 /** Builds the relay as it is here, in a copy, because its version is taken from package.json. */
-function buildRelay(): string {
-  const copy = join(folder, "relay");
+function buildRelay(tag: string): string {
+  const copy = join(folder, `relay-${tag}`);
   mkdirSync(copy);
   for (const name of ["src", "wrangler.jsonc", "tsconfig.json"]) {
     cpSync(join(root, name), join(copy, name), { recursive: true });
   }
   symlinkSync(join(root, "node_modules"), join(copy, "node_modules"));
   const about = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  writeFileSync(join(copy, "package.json"), JSON.stringify({ ...about, version: NEW.slice(1) }));
+  writeFileSync(join(copy, "package.json"), JSON.stringify({ ...about, version: tag.slice(1) }));
   wrangler(copy, "--minify", "--outdir", "out");
   return readFileSync(join(copy, "out/index.js"), "utf8");
 }
 
-/** As if this much time had passed while the relay was off. */
-const later = (minutes: number) => (database: DatabaseSync) => {
-  const back = (column: string) => `${column} = ${column} - ${minutes * 60_000}`;
-  const frames = ["rested_from", "polled_at", "changed_at", "seen_at"].map(back);
-  const tasks = ["created_at", "sent_at", "ended_at"].map(back);
-  database.exec(`UPDATE frames SET ${frames}`);
-  database.exec(`UPDATE tasks SET ${tasks}, not_before = max(0, not_before - ${minutes * 60_000})`);
-};
+/** A pretend internet of its own, and an owner with a browser that leads only there. */
+async function open(t: TestContext, name: string): Promise<{ stage: Stage; owner: Owner }> {
+  const stage = new Stage(join(folder, name), releases);
+  let browser: Browser | undefined;
+  t.after(async () => {
+    await browser?.close();
+    await stage.close();
+  });
+  const proxy = await stage.open();
+  const path = process.env.CHROMIUM;
+  browser = await chromium.launch({
+    proxy: { server: proxy },
+    args: ["--ignore-certificate-errors"],
+    // Chrome would go past the pretend internet.
+    env: Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !/proxy/i.test(key)),
+    ) as Record<string, string>,
+    ...(path ? { executablePath: path } : { channel: "chrome" }),
+  });
+  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  context.setDefaultTimeout(SPARE_MS);
+  context.on("request", (request) => {
+    const { protocol, hostname } = new URL(request.url());
+    const isPretended = [PAGE, RELAY, "dash.cloudflare.com"].includes(hostname);
+    if (/^https?:$/.test(protocol) && !isPretended) stage.unexpected.push(request.url());
+  });
+  const page = await context.newPage();
+  const owner = new Owner(stage, page);
+  return { stage, owner };
+}
 
 describe("a new version", { concurrency: true }, () => {
   for (const old of OLD)
     it(`${old} can be upgraded, and back, and forward`, { timeout: 5 * SPARE_MS }, async (t) => {
-      const stage = new Stage(join(folder, old), releases);
-      let browser: Browser | undefined;
-      t.after(async () => {
-        await browser?.close();
-        await stage.close();
-      });
-      const proxy = await stage.open();
-      const path = process.env.CHROMIUM;
-      browser = await chromium.launch({
-        proxy: { server: proxy },
-        args: ["--ignore-certificate-errors"],
-        // Chrome would go past the pretend internet.
-        env: Object.fromEntries(
-          Object.entries(process.env).filter(([key]) => !/proxy/i.test(key)),
-        ) as Record<string, string>,
-        ...(path ? { executablePath: path } : { channel: "chrome" }),
-      });
-      const context = await browser.newContext({ ignoreHTTPSErrors: true });
-      context.setDefaultTimeout(SPARE_MS);
-      context.on("request", (request) => {
-        const { protocol, hostname } = new URL(request.url());
-        const isPretended = [PAGE, RELAY, "dash.cloudflare.com"].includes(hostname);
-        if (/^https?:$/.test(protocol) && !isPretended) stage.unexpected.push(request.url());
-      });
-      const page = await context.newPage();
-      const owner = new Owner(stage, page);
-
+      const { stage, owner } = await open(t, old);
       await stage.offer(old, installPage, settings);
       owner.passphrase = await owner.install(/Your relay is ready/);
       await owner.connectFrames();
@@ -182,6 +179,70 @@ describe("a new version", { concurrency: true }, () => {
         ["first", "second", "third", "fourth", "fifth", "sixth"].map(pictureUrl),
       );
       assert.deepEqual(stage.maker.commands, []);
+      assert.deepEqual(stage.unexpected, []);
+    });
+});
+
+describe("a version that was stopped", { concurrency: true }, () => {
+  // The one that people have now, and the one that comes next.
+  for (const bad of [OLD[0] as string, NEW])
+    it(`S18: ${bad} sends nothing and says why, and a fixed one goes on`, {
+      timeout: 5 * SPARE_MS,
+    }, async (t) => {
+      const { stage, owner } = await open(t, `stopped-${bad}`);
+      const nextHour = (database: DatabaseSync) => database.exec(later(61));
+      const own = bad.slice(1);
+      const noFix = /No fixed version is out yet/;
+      // Releases before 0.4.0 send their owner to the install page also then.
+      const wait = bad === NEW ? noFix : new RegExp(`${noFix.source}|upgrade it at`);
+
+      await stage.offer(bad, installPage, settings);
+      owner.passphrase = await owner.install(/Your relay is ready/);
+      await owner.connectFrames();
+      await owner.makeKey();
+      await owner.signAppIn();
+      const before = await owner.frames();
+
+      // Neither a page that can't be reached nor a broken answer stops anything.
+      const fault = { version: own, oldest_good: own, stopped: [own], leaked: [] };
+      for (const broken of [
+        () => new Response("Sorry", { status: 503 }),
+        () => new Response(JSON.stringify(fault).slice(0, -1)),
+        () => Response.json({ ...fault, version: "latest" }),
+      ]) {
+        stage.brokenAnswer = broken;
+        const { lookUps } = stage;
+        await stage.swap(bad, nextHour);
+        await stage.relay("/health");
+        await until(async () => stage.lookUps > lookUps);
+        assert.equal(await owner.frames(), before);
+      }
+      const [first, second] = await owner.sendTwo(bad, "first", "second");
+      stage.brokenAnswer = null;
+
+      await stage.offer(bad, installPage, { ...settings, STOPPED: own, LEAKED: own });
+      let calls = 0;
+      await stage.swap(bad, (database) => {
+        nextHour(database);
+        calls = stage.maker.requestCount;
+      });
+      await owner.isStopped(wait);
+      // Both pictures are due by now, so this is when it would send or ask.
+      await sleep(3_000);
+      await owner.isStopped(wait);
+      assert.equal(stage.maker.requestCount, calls, "It asked the maker something.");
+
+      await stage.offer(FIXED, installPage, { ...settings, STOPPED: own, LEAKED: own });
+      await owner.install(/Your relay is up to date/);
+      await owner.hasEverything(FIXED, before);
+      await owner.isShown("first", first);
+      await owner.isShown("second", second);
+      const sent = stage.maker.uploads.map(({ image }) => image);
+      assert.deepEqual(sent, ["first", "second"].map(pictureUrl));
+
+      // Whoever goes back to the old one is told.
+      await stage.swap(bad, nextHour);
+      await owner.isStopped(/onboarding\.image-frame\.com/);
       assert.deepEqual(stage.unexpected, []);
     });
 });
@@ -283,7 +344,7 @@ class Owner {
   /** Leaves the first one under way at the frame, and the second one waiting. */
   async sendTwo(tag: string, first: string, second: string): Promise<[string, string]> {
     await this.#stage.swap(tag, (database) => {
-      later(10)(database);
+      database.exec(later(10));
       const mustRest = "UPDATE frames SET rested_from = ? WHERE frame_id = 'stairs'";
       database.prepare(mustRest).run(Date.now());
     });
@@ -327,7 +388,7 @@ class Owner {
     await until(async () => (await this.task(id)).state !== "sending");
     // Until it is drawn. Otherwise the relay is right to send it again.
     await sleep(this.#stage.maker.drawMs * 2);
-    await this.#stage.swap(await this.#version(), later(10));
+    await this.#stage.swap(await this.#version(), (database) => database.exec(later(10)));
     await this.lookAtFrames();
     await until(async () => (await this.task(id)).state === "probably_showing");
     assert.equal(this.#uploads(name), 1);
@@ -390,8 +451,8 @@ class Owner {
     assert.ok(this.#app.refresh_token);
   }
 
-  async #appWorks(): Promise<void> {
-    const response = await this.#stage.relay("/mcp", {
+  #askAsApp(): Promise<Response> {
+    return this.#stage.relay("/mcp", {
       method: "POST",
       headers: {
         ...JSON_TYPE,
@@ -405,6 +466,10 @@ class Owner {
         params: { name: "list_frames", arguments: {} },
       }),
     });
+  }
+
+  async #appWorks(): Promise<void> {
+    const response = await this.#askAsApp();
     assert.equal(response.status, 200);
     assert.match(await response.text(), /Hall/);
   }
@@ -417,6 +482,29 @@ class Owner {
     await this.#getToken({ grant_type: "refresh_token", refresh_token: this.#app.refresh_token });
     await this.#appWorks();
     assert.equal((await this.#ask({ action: "setup" })).status, 303, "The passphrase has changed.");
+  }
+
+  /** The owner and the apps hear why. */
+  async isStopped(next: RegExp): Promise<void> {
+    const health = async () => (await this.#stage.relay("/health")).json() as Promise<object>;
+    await until(async () => "stopped" in (await health()));
+    // What it heard before may be told once more, while it looks up what is new.
+    await until(async () => next.test(JSON.stringify(await this.api("GET", "/frames"))));
+    assert.partialDeepStrictEqual(await health(), { status: "stopped" });
+    const why = /was stopped.*may have leaked/;
+    const image_url = pictureUrl("never");
+    for (const { status, body } of [
+      await this.api("GET", "/frames"),
+      await this.api("POST", "/frames/hall/pictures", { image_url }),
+    ]) {
+      assert.equal(status, 503);
+      assert.match(JSON.stringify(body), why);
+      assert.match(JSON.stringify(body), next);
+    }
+    const told = await (await this.#askAsApp()).text();
+    assert.match(told, why);
+    assert.match(told, next);
+    assert.match(await (await this.#stage.relay("/owner")).text(), why);
   }
 
   async seesCheckup(): Promise<void> {

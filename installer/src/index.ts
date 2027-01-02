@@ -250,7 +250,9 @@ ${
   ready
     ? `<p><a class="button" href="/start">Sign in with Cloudflare</a></p>
 <p class="small"><strong>Already have a relay?</strong> The same button upgrades it. Your frames, apps and passphrase stay as they are.</p>`
-    : '<p class="problem"><strong>Not open yet.</strong> Come back soon.</p>'
+    : latest(env).stopped.includes(latest(env).version)
+      ? "<p class=\"problem\"><strong>A fixed version isn't out yet.</strong> The newest one has a serious problem, so this page doesn't install it. Come back soon.</p>"
+      : '<p class="problem"><strong>Not open yet.</strong> Come back soon.</p>'
 }
 <ol role="list">
   <li>Sign in with Cloudflare, or make a <a href="https://dash.cloudflare.com/sign-up">free account</a> first.</li>
