@@ -159,7 +159,6 @@ interface Given {
 
 interface Look {
   asked: number;
-  askedWall: number;
   key: string | null;
 }
 
@@ -211,6 +210,7 @@ class World {
   #running: Running | null = null;
   /** Raised by each start, so that no answer reaches a relay that was stopped. */
   #life = 0;
+  #setBackTo = Number.POSITIVE_INFINITY;
   #limitedUntil = 0;
   #asleepUntil = 0;
   /** Whether the maker has answered since the clock was last set back. */
@@ -385,7 +385,7 @@ class World {
             .map(({ id, device }) => ({ device_id: device, name: id, model: "M", extra: {} })),
         ),
       status: async (device) => {
-        const [asked, askedWall] = [this.#now, this.wall()];
+        const asked = this.#now;
         const status = await call(
           device,
           (frame): DeviceStatus => ({
@@ -397,7 +397,7 @@ class World {
             extra: {},
           }),
         );
-        this.#frame(device).looks.push({ asked, askedWall, key: status.image_key });
+        this.#frame(device).looks.push({ asked, key: status.image_key });
         return status;
       },
       send: async (device, { value }) => {
@@ -424,17 +424,20 @@ class World {
         if (frame.sending) this.#broken("It sends a command while a picture is on its way");
         const command = { at: this.#now, wall: this.wall(), refused: false };
         frame.commands.push(command);
+        let done = {};
         return call(
           device,
           () => {
             this.#mustTake(frame);
             this.#change(frame, `command ${this.#order}`);
+            done = { at: this.#now, wall: this.wall() };
             return {};
           },
           () => {
             command.refused = true;
           },
-        );
+          // After a restart no answer arrives, and the relay knows only when it sent the command.
+        ).finally(() => Object.assign(command, done));
       },
     };
     return {
@@ -540,7 +543,11 @@ class World {
 
   /** Too soon both by the time that passed and by the relay's clock, which is all that it can know. */
   #tooSoon(since: { at: number; wall: number }, ms: number): boolean {
-    return this.#now - since.at < ms && this.wall() - since.wall < ms;
+    const wall = this.wall();
+    // A time that lies ahead is read as when the clock was last set back. If that was only for a
+    // moment and by even more, this is too early, and the relay can't tell.
+    const from = since.wall > wall ? Math.min(since.wall, this.#setBackTo) : since.wall;
+    return this.#now - since.at < ms && wall - from < ms;
   }
 
   #checkLimit(): void {
@@ -567,11 +574,7 @@ class World {
     const look = frame.looks.at(-1);
     if (!look || look.key === null) return;
     const seen = frame.changes.filter(({ at }) => at <= look.asked).at(-1);
-    // The relay counts from when it asked, and the change may have come just before the answer (#90).
-    const first = frame.looks.find(({ key }) => key === seen?.key);
-    const early = first && seen && first.asked < seen.at;
-    const since = early ? { at: first.asked, wall: first.askedWall } : seen;
-    if (since && this.#tooSoon(since, restMs)) {
+    if (seen && this.#tooSoon(seen, restMs)) {
       this.#broken("S6: no rest since the last change, which the relay had seen");
     }
   }
@@ -719,8 +722,11 @@ class World {
     this.#note(`the clock changes by ${change / SECOND} s`);
     this.#clock += change;
     // What the relay learned by a clock that was behind looks old now, and it can't know better.
-    if (change < 0) this.#learned = false;
-    else if (this.#learned) this.#forgivenUntil = this.#now;
+    if (change < 0) {
+      this.#learned = false;
+      this.#setBackTo = this.wall();
+    }
+    if (change > 0 && this.#learned) this.#forgivenUntil = this.#now;
     this.#setBack += Math.max(0, -change);
     for (const frame of this.#frames) frame.dueSince = null;
     this.#setAlarm();
@@ -829,8 +835,8 @@ class World {
       Object.assign(frame, { present: true, online: true, silent: false });
     // Long enough for every try to end, and for a new day if the day's calls may be used up.
     await this.#pass(this.#traits.callsPerDay < 1000 ? 26 * HOUR + this.#setBack : 3 * HOUR);
-    // Twice, because a list can be an hour old before it is read again.
-    for (let times = 0; times < 2; times++) {
+    // A list can be an hour old before it is read again, or two after the clock was set back.
+    for (let times = 0; times < 3; times++) {
       this.#ask((relay) => relay.listFrames());
       await this.#pass(61 * MINUTE);
     }

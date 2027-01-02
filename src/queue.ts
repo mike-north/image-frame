@@ -479,18 +479,24 @@ export class FrameQueue {
       const sentAt = this.#clock.now();
       this.#setFrame(frameId, { rested_from: sentAt });
       this.#lastLook.delete(frameId);
+      let answer: MakerFields;
       try {
-        return await this.#connection(row).command(row.device_id, command, parameter);
+        answer = await this.#connection(row).command(row.device_id, command, parameter);
       } catch (error) {
         const nothingDone = !(error instanceof BackendError) || error.failure !== "unknown";
         // A look in the meantime may have shown a change, and then the frame rests from that.
-        if (nothingDone && restedFrom() === sentAt) {
+        if (!nothingDone) {
+          this.#setFrame(frameId, { rested_from: this.#clock.now() });
+        } else if (restedFrom() === sentAt) {
           this.#setFrame(frameId, { rested_from });
           // A picture given in the meantime doesn't have to wait for that rest.
           this.#options.wake();
         }
         throw error;
       }
+      // The answer may have taken a while, and the frame may have done it just before.
+      this.#setFrame(frameId, { rested_from: this.#clock.now() });
+      return answer;
     } catch (error) {
       if (error instanceof RelayError) throw error;
       const unsure = error instanceof BackendError && error.failure === "unknown";
@@ -723,14 +729,16 @@ export class FrameQueue {
   }
 
   async #readStatus(frame: FrameRow, purpose: "look" | "start"): Promise<DeviceStatus> {
-    const now = this.#clock.now();
+    const asked = this.#clock.now();
     const connection = this.#connection(frame);
     // Reading the frame's current link during a change must not count as one of its checks.
-    if (!this.#active(frame.frame_id)) this.#setFrame(frame.frame_id, { polled_at: now });
+    if (!this.#active(frame.frame_id)) this.#setFrame(frame.frame_id, { polled_at: asked });
     const status = await this.#status(frame, connection, purpose);
     // A picture was sent while this look was under way. The change may be ours, so #follow judges it.
     if (this.#active(frame.frame_id)) return status;
-    this.#lastLook.set(frame.frame_id, { at: now, status });
+    this.#lastLook.set(frame.frame_id, { at: asked, status });
+    // The answer may have taken a while, and the frame may have changed just before it.
+    const now = this.#clock.now();
     const row = this.#known(frame.frame_id);
     if (row.rested_from === null) {
       // It can't be known when this picture was drawn, so the rest counts from now.
@@ -748,7 +756,7 @@ export class FrameQueue {
     if (status.image_key === row.image_key) return status;
 
     const late = this.#lastSent(frame.frame_id);
-    const recent = now - (late?.sent_at ?? 0) < LATE_CHANGE_MS;
+    const recent = asked - (late?.sent_at ?? 0) < LATE_CHANGE_MS;
     if (recent && late?.state === "unconfirmed" && late.baseline_key === row.image_key) {
       this.#noteShowing(
         frame,
@@ -924,7 +932,7 @@ export class FrameQueue {
         this.#setFrame(frame.frame_id, {
           image_key: status.image_key,
           silent: 0,
-          changed_at: now,
+          changed_at: this.#clock.now(),
           changed_by: null,
         });
       } else if (silent) this.#setFrame(frame.frame_id, { silent: 1 });
