@@ -99,8 +99,10 @@ yes to it, even if all checks pass.
 1. Tell the maintainer which version it is, what it does wrong, whether credentials may have leaked, and
    whether the fault is in relays on Cloudflare, with npx, in Docker, or in several of them.
 2. Release a fixed version first if that can be done quickly. Otherwise stop the version now.
-3. In `installer/wrangler.jsonc`, add the version to the list of **each** way that has the fault. If the part for
-   npx or Docker is still empty, fill in its `version` and `oldest_good` first, as described above.
+3. In `installer/wrangler.jsonc`, add the version to the list of **each** way that has the fault. If the
+   part for npx or Docker is still empty, fill in its `version` and `oldest_good` first, as described above.
+   While a part is empty, those relays go by `STOPPED` and `LEAKED`, so fill it in too if the fault is
+   **not** there. Otherwise they stop as well.
 
    | Relays | Stopped | Credentials may have leaked too |
    | --- | --- | --- |
@@ -109,16 +111,29 @@ yes to it, even if all checks pass.
    | In Docker | `stopped` in `DOCKER` | `leaked` in `DOCKER` |
 
    `STOPPED` and `LEAKED` are texts with spaces between the versions. The others are lists. `pnpm check`
-   finds a version that is written wrong, because relays would ignore it.
-4. After the maintainer's yes, merge, deploy the install page, and check that `/latest.json` names the
-   version in every part that you changed.
-5. Once a fixed version is out, put it in the settings and deploy again. Leave the stopped version in its
-   list, because someone may still start it.
+   finds a version that is written wrong, because relays would ignore it. It can't know whether the number is
+   the right one, so compare it with the list of releases.
+4. After the maintainer's yes, merge, deploy the install page with
+   `pnpm exec wrangler deploy -c installer/wrangler.jsonc`, and check that
+   `https://onboarding.image-frame.com/latest.json` names the version in every part that you changed.
+5. Once a fixed version is out, put it in the settings and deploy again: in `RELEASE_TAG` and `RELEASE_SHA256`
+   for Cloudflare, and in the `version` of `NPX` or `DOCKER`. Leave the stopped version in its list, because
+   someone may still start it.
 
-Relays that are running stop within the hour. One that wasn't running finds out after it starts.
+Relays that are running stop within the hour, or a few minutes later because the answer is cached. One that
+wasn't running finds out after it starts. The owner page and the apps then say why, and what to do. While
+the stopped version is still the one in `RELEASE_TAG`, the install page installs nothing, and says so.
+Relays on Cloudflare from before 0.4.0 send their owner there even then.
 
-It can't stop a relay whose code someone has changed, one that can't reach the install page, or one whose
-owner turned the look-up off. It says nothing about who is affected.
+To take back a stop that was a mistake, take the version out of the lists and deploy again. Relays go on as
+soon as they hear of it, which takes as long as the stop.
+
+`pnpm test:upgrade`, `pnpm test:docker` and `pnpm test:npm` rehearse all this with pretended releases and
+made-up frames.
+
+It can't stop version 0.2.1 or an older one, because they look nothing up. Nor can it stop a relay whose
+code someone has changed, one that can't reach the install page, or one whose owner turned the look-up off.
+It says nothing about who is affected.
 
 ## The home page
 
@@ -145,7 +160,8 @@ Until anyone can finish the install, its buttons say "Opening soon". Deploy it w
 install page and in a real browser. Then it goes back to that release, and forward again. Each time, one
 picture is being sent and another waits. Frames, keys, sign-ins, the passphrase and waiting pictures must survive, and each picture
 must be sent exactly once. Cloudflare's API and the frames are pretended in `test/upgrade/stage.ts`, and any
-other address fails the test. It takes about half a minute and needs Chrome.
+other address fails the test. It also [stops a version](#stopping-a-version). It takes about a minute and needs
+Chrome.
 
 The workflow "Rehearse a release" runs it for a pull request that changes `package.json`, so for every release,
 and after each merge. Don't merge a new version before it has passed. It can't show how the real Cloudflare

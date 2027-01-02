@@ -355,6 +355,61 @@ describe("news about versions", () => {
     await third.close();
   });
 
+  it.each(["npx", "docker"] as const)(
+    "S18: stops within the hour while it runs (%s), and only for an answer that it understands",
+    async (runsAs) => {
+      const { fake, news, open } = setting();
+      const opened = open({ runsAs });
+      news.answer = good;
+      await connect(opened, fake);
+      await pass(10 * MINUTE);
+      const fault = { ...good, stopped: [version] };
+      const other = runsAs === "npx" ? "docker" : "npx";
+      for (const harmless of [
+        null,
+        { ...fault, version: "latest" },
+        { stopped: [version] },
+        { ...good, [runsAs]: { stopped: [version] } },
+        { ...good, [other]: fault },
+      ]) {
+        news.answer = harmless;
+        const { asked } = news;
+        await pass(61 * MINUTE);
+        expect(news.asked).toBeGreaterThan(asked);
+        expect((await list(opened)).frames).toHaveLength(1);
+      }
+
+      news.answer = good;
+      const { asked } = news;
+      await pass(61 * MINUTE, () => news.asked > asked);
+      news.answer = { ...good, [runsAs]: fault };
+      // Right before it hears of the stop, one picture goes to the frame, and another has to wait.
+      await pass(58 * MINUTE);
+      await opened.relay.send(picture);
+      await pass(MINUTE, () => fake.uploads.length === 1);
+      const { task_id } = await opened.relay.send(picture);
+      // Nobody asks the relay anything meanwhile.
+      await pass(3 * MINUTE);
+      expect(opened.relay.version()).toMatchObject({ stopped: expect.stringContaining(version) });
+      const before = fake.requestCount;
+      await pass(70 * MINUTE);
+      expect(fake.requestCount).toBe(before);
+      expect(fake.uploads.length).toBe(1);
+      expect(opened.relay.queue.task(task_id)).toMatchObject({ state: "waiting" });
+      // What it knows stays true when the page can't be reached.
+      news.answer = null;
+      await pass(61 * MINUTE);
+      await expect(list(opened)).rejects.toMatchObject({ code: "stopped" });
+      expect(fake.requestCount).toBe(before);
+      // A stop that was a mistake can be taken back.
+      news.answer = good;
+      await pass(61 * MINUTE, () => fake.uploads.length === 2);
+      expect(fake.uploads.length).toBe(2);
+      await opened.close();
+    },
+    20_000,
+  );
+
   it("S18: hears of a stop before the first call when the network comes back late", async () => {
     const { fake, news, open } = setting();
     let online = true;
