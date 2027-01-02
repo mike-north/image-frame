@@ -47,6 +47,12 @@ if (!onTop || !element.contains(onTop)) return false;
 setTimeout(() => onTop.click());
 return true;`;
 
+const FILL = `
+const field = document.querySelector(arguments[0]);
+field.focus();
+field.value = arguments[1];
+field.dispatchEvent(new Event("input", { bubbles: true }));`;
+
 export class Browser {
   /** What the browser says it is. */
   about = "";
@@ -112,12 +118,16 @@ export class Browser {
     this.#ask<T>("POST", `${this.#session}/execute/async`, { script, args });
 
   async type(selector: string, text: string): Promise<void> {
-    await this.#ask("POST", `${await this.#find(selector)}/value`, { text });
+    // The same goes for the driver's keys as for its taps, see below.
+    if (this.#kind === "iphone") await this.run(FILL, selector, text);
+    else await this.#ask("POST", `${await this.#find(selector)}/value`, { text });
+    const typed = await this.run("return document.querySelector(arguments[0]).value", selector);
+    if (typed !== text) throw new Error(`Typing into ${selector} didn't work.`);
   }
 
   /** Fails if something covers the element. */
   async click(selector: string): Promise<void> {
-    // The driver's own taps on a simulated iPhone say that they worked, but reach no page at all.
+    // The driver's own taps on a simulated iPhone say that they worked, but reach no page.
     if (this.#kind === "iphone") {
       const isReached = await this.run<boolean>(TAP, selector);
       if (!isReached) throw new Error(`Something covers ${selector}, or it isn't there.`);
