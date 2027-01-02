@@ -110,7 +110,7 @@ export function buildPage(api) {
     known(
       schema,
       place,
-      "type anyOf oneOf items format enum minimum maximum minLength maxLength default description example properties required additionalProperties",
+      "type anyOf items format enum minimum maximum minLength maxLength default description example properties required additionalProperties",
     );
     if (schema.additionalProperties !== undefined) {
       mustBe(schema.additionalProperties, true, `${place} can hold anything`);
@@ -373,6 +373,7 @@ export function buildPage(api) {
     [{ [Object.keys(api.components.securitySchemes)[0]]: [] }],
     "each request needs a key",
   );
+  mustBe(schemes[0].type, "http", "the key is sent in a header");
   known(schemes[0], "securitySchemes", "type scheme description");
   const variables = Object.entries(server.variables).map(([name, { description }]) =>
     item(`{${name}}`, "", description),
