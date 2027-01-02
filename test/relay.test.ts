@@ -6,6 +6,7 @@ import { FakeSwitchBot } from "../src/backends/switchbot/fake.ts";
 import { RelayObject } from "../src/cloudflare.ts";
 import type { Env } from "../src/env.ts";
 import worker from "../src/index.ts";
+import { checkupPage } from "../src/pages.ts";
 import { sha256Hex } from "../src/picture.ts";
 import { TASK_STATES } from "../src/queue.ts";
 import { createKeyPair } from "../src/seal.ts";
@@ -720,6 +721,48 @@ describe("the setup link", () => {
     const closed = await form("/owner", { passphrase: "wrong", action: "check" });
     expect(closed.status).toBe(403);
     expect(await closed.text()).not.toContain("SwitchBot is connected");
+  });
+
+  it("S4, S5: makes a report that is safe to post in public", async () => {
+    await connect();
+    const key = await apiKey("Photo app");
+    await signIn();
+    await signIn();
+    await SELF.fetch(`${ORIGIN}/api/v1/frames/hall`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ room: "Nursery" }),
+    });
+    await runInDurableObject(relay(), (_, { storage }) => {
+      storage.sql.exec(
+        `INSERT INTO tasks (task_id, frame_id, etag, reference, kind, state, message, created_at, ended_at, attempts, error_code)
+         VALUES ('t', 'hall', 'e', 'Birthday of Kim', 'url', 'failed', 'Hall: ${LINK}', ?, ?, 1, 'bad_picture')`,
+        Date.now(),
+        Date.now(),
+      );
+    });
+    const page = await (await form("/owner", { passphrase: PASSPHRASE, action: "check" })).text();
+    expect(page).toContain("Photo app");
+    const report = /<textarea readonly[^>]*>([^<]*)<\/textarea>/.exec(page)?.[1] ?? "";
+    for (const shown of [
+      `Image Frame Relay ${version}`,
+      "Runs on: Cloudflare",
+      "SwitchBot: 1 frame",
+      "Frame 1: failed, bad_picture, tries that may have arrived: 1",
+      "Signed-in apps: 2",
+      "API keys: 1",
+    ]) {
+      expect(report).toContain(shown);
+    }
+    const names = ["Hall", "hall", "Nursery", "Photo app", "Test", "Birthday", "relay.example"];
+    const secrets = ["SECRET-DEVICE", key, PASSPHRASE, fake.token, fake.secret, "://", "203.0.113"];
+    for (const hidden of [...names, ...secrets]) expect(report).not.toContain(hidden);
+  });
+
+  it("keeps whatever a report says inside its field", async () => {
+    const html = await checkupPage([], false, "</textarea><b>bold</b>").text();
+    expect(html).not.toContain("<b>");
+    expect(html.match(/<\/textarea>/g)).toHaveLength(1);
   });
 
   it("says a mistake first, and moves the focus to it", async () => {

@@ -126,9 +126,26 @@ it("stops calling a key refused for every frame once it works for one", async ()
     await expect(opened.relay.queue.currentPicture(id)).rejects.toThrow("refused");
   }
   expect(troubles()).toEqual(["Den", "Hall"]);
+  const [maker] = opened.relay.checkup().makers;
+  expect(maker?.troubles.map(({ place }) => place)).toEqual([0, 1]);
   Object.assign(fake, { secret });
   await opened.relay.queue.currentPicture("hall");
   expect(troubles()).toEqual([]);
+  await opened.close();
+});
+
+it("says in a check-up why a waiting picture was refused so far", async () => {
+  const { fake, open } = setting();
+  const opened = open();
+  await connect(opened, fake);
+  await pass(10_000);
+  const { task_id } = await opened.relay.send(picture);
+  fake.setOnline("SECRET-DEVICE", false);
+  await pass(9 * MINUTE);
+  expect(opened.relay.queue.task(task_id)).toMatchObject({ state: "waiting", error_code: null });
+  expect(opened.relay.checkup().errors).toMatchObject([
+    { frame: 0, state: "waiting", code: "offline" },
+  ]);
   await opened.close();
 });
 

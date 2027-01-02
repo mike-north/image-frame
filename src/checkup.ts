@@ -1,5 +1,5 @@
 import type { BackendReason } from "./backends/backend.ts";
-import type { FrameView } from "./queue.ts";
+import type { FrameView, TaskError, TaskState } from "./queue.ts";
 import type { VersionInfo } from "./version.ts";
 
 const MINUTE = 60_000;
@@ -34,6 +34,9 @@ export type CheckedFrame = Pick<
   | "next_send_at"
   | "last_changed_at"
 > & {
+  /** Left out by versions that made no report yet. */
+  model?: string;
+  firmware?: string | null;
   task: Pick<
     NonNullable<FrameView["task"]>,
     "state" | "message" | "error_code" | "sends_at" | "sent_at" | "finished_at"
@@ -46,6 +49,20 @@ export interface Trouble {
   since: number;
   last_at: number;
   frame: string | null;
+  /** The place of that frame in the list of frames. Older versions leave it out. */
+  place?: number | null;
+}
+
+/** A picture that failed, that the maker never reported as showing, or that was refused so far. */
+export interface PastError {
+  /** Its place in the list of frames. Null if the frame is gone. */
+  frame: number | null;
+  state: TaskState;
+  code: TaskError | null;
+  /** Tries that may have reached the frame. */
+  attempts: number;
+  /** When it ended, or since when it is refused. */
+  at: number;
 }
 
 /** What the relay knows about itself, without asking anyone. It holds no keys and no device ids. */
@@ -74,6 +91,11 @@ export interface Checkup {
   /** When an AI app last asked for something. Null if the relay hasn't noted that yet. */
   mcp_used_at: number | null;
   keys: { name: string; used_at: number | null }[];
+  // Only for the report. A relay of an older version, asked by a newer one, leaves these out.
+  /** Where the relay runs, and on what. */
+  runs_on?: string;
+  /** The newest first. */
+  errors?: PastError[];
 }
 
 export interface Finding {
@@ -100,7 +122,7 @@ const count = (number: number, unit: string) =>
   number === 1 ? `${unit === "hour" ? "an" : "a"} ${unit}` : `${number} ${unit}s`;
 
 /** Pages don't know the owner's time zone, so they say how long it is. */
-function duration(ms: number): string {
+export function duration(ms: number): string {
   if (ms < 50 * MINUTE) return count(Math.max(1, Math.round(ms / MINUTE)), "minute");
   return ms < 2 * DAY
     ? count(Math.max(1, Math.round(ms / HOUR)), "hour")

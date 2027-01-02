@@ -21,6 +21,7 @@ import {
 } from "./pages.ts";
 import { sha256Hex } from "./picture.ts";
 import type { Relay } from "./relay.ts";
+import { report } from "./report.ts";
 import { sealScript, setUp, setupSecret } from "./setup.ts";
 
 const MINUTE = 60_000;
@@ -364,6 +365,7 @@ async function owner(request: Request, front: FrontWithOAuth): Promise<Response>
           apps: names ? [...new Set(names)] : null,
         }),
         checkup.version.stopped !== undefined,
+        report(checkup, { signedIn: names?.length ?? null }),
       );
     }
     case "keys":

@@ -211,6 +211,8 @@ type TaskRow = {
   extra_etag: string | null;
   send_before: number | null;
   error_code: TaskError | null;
+  /** Why the last try was refused, for the owner's report. REST knows only why a picture failed. */
+  refused_code?: TaskError | null;
 };
 /** Everything but the picture, which is read only to send it. */
 const TASK_COLUMNS =
@@ -373,6 +375,22 @@ export class FrameQueue {
     this.#frame(frameId);
     // Found above, so it is in the list.
     return this.frames().find((frame) => frame.frame_id === frameId) as FrameView;
+  }
+
+  /** What the maker calls the version of the frame's software. */
+  firmware(frameId: string): string | null {
+    return this.#known(frameId).firmware;
+  }
+
+  /** The last few pictures that weren't shown, may not have been, or were refused so far, for a report. The newest first. */
+  lastErrors() {
+    return this.#rows<
+      Pick<TaskRow, "frame_id" | "state" | "attempts"> & { code: TaskError | null; at: number }
+    >(
+      `SELECT frame_id, state, COALESCE(error_code, refused_code) AS code, attempts, COALESCE(ended_at, failing_since) AS at FROM tasks
+       WHERE (state IN ('failed', 'unconfirmed') AND ended_at IS NOT NULL)
+       OR (state = 'waiting' AND failing_since IS NOT NULL) ORDER BY seq DESC LIMIT 5`,
+    );
   }
 
   /** Whether a device is one that displays art. One that has left the account still counts. */
@@ -1079,6 +1097,7 @@ export class FrameQueue {
         since + GIVE_UP_MS,
       ),
       message: `${reason} ${AGAIN}`,
+      refused_code: code,
     });
   }
 

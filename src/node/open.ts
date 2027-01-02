@@ -170,6 +170,7 @@ export function openRelay({
       openLink: openLinks(links),
       upgrade,
       runsAs,
+      system: `${process.platform} ${process.arch}, Node ${process.versions.node}`,
       lookUpVersions: lookUpVersions && !still,
       ...(vault && { vault }),
       ...(whileWaiting && { whileWaiting }),

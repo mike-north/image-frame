@@ -2,6 +2,7 @@ import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
 import type { Finding } from "./checkup.ts";
 import { PICTURE, STYLE } from "./look.ts";
 import type { ApiKey, KeyRights, SetupForm } from "./relay.ts";
+import { HELP_URL } from "./report.ts";
 import { NO_FIX, type VersionInfo } from "./version.ts";
 
 /** Names come from apps and makers, so everything is escaped before it goes into a page. */
@@ -167,7 +168,7 @@ const PARTS = [
 ] as const;
 
 /** What works, what doesn't and what to do about it. The title alone says whether all is well. */
-export function checkupPage(found: Finding[], isStopped: boolean): Response {
+export function checkupPage(found: Finding[], isStopped: boolean, report: string): Response {
   const todo = found.filter(({ kind }) => kind === "todo").length;
   return page(
     todo === 0
@@ -191,6 +192,12 @@ ${link ? `<p class="links"><a href="${escapeHtml(link.url)}">${escapeHtml(link.t
   .join("\n")}`;
     }).join("\n")}
 <p class="small">This is what the relay knew when you opened this page. It didn't ask your frames anything for it.${isStopped ? "" : " To have it look again, ask your AI app to list your frames, and then check once more."}</p>
+<h2>Ask for help</h2>
+<p id="about-report">Copy this report into your question. Everyone can read it there, so it holds no names, keys, ids or addresses. What is above it can have names in it.</p>
+<label>A report to copy
+<textarea readonly rows="12" spellcheck="false" aria-describedby="about-report">
+${escapeHtml(report)}</textarea></label>
+<p class="links"><a href="${HELP_URL}">Ask for help on GitHub</a></p>
 <p class="links"><a href="/owner">Back to your relay</a></p>`,
   );
 }
