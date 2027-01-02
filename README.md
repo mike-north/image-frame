@@ -39,6 +39,7 @@ the new one and connect your frames again. Delete the old one once the new one w
 **Something doesn't work?** Open `https://<your relay>/owner` and choose "Check my relay". On your own computer,
 run `npx -y image-frame@0.4.0 --check` in a terminal. It says what is wrong and what to
 do about it. It asks your frames nothing, and shows no keys.
+If that doesn't help, [ask or report it](#getting-help).
 
 <details>
 <summary>Deploying to Cloudflare from the command line instead</summary>
@@ -344,6 +345,18 @@ install page doesn't store it.
 That file can also stop a version. If a version turns out to be dangerous, it makes no more calls to your
 frames' maker, and the health check, your apps and the owner page say so. Nothing is deleted, and after the
 upgrade it carries on. If the file can't be reached, your relay keeps working.
+
+## Getting help
+
+[Open an issue](https://github.com/mike-north/image-frame/issues/new/choose), and choose whether something doesn't work,
+your frame isn't supported, or you have a question. You need a free GitHub account. This is a small project, so an
+answer can take a while.
+
+**Everyone can read an issue.** Never put in a passphrase, a key or token, a setup link, your relay's address, a
+device id, or the names of your rooms and frames. What "Check my relay" shows has such names in it, so take
+them out first.
+
+Found a security problem? Please [report it in private](SECURITY.md) instead.
 
 ## Keeping it safe
 

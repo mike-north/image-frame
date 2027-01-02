@@ -96,5 +96,7 @@ app stays connected.
 | You forgot the passphrase | Set a new one in **Variables and Secrets**. Your frames and apps stay |
 | Anything else | Open `https://<your relay>/owner`, type your passphrase and press **Check my relay**. It says what is wrong, and what to do |
 
+Still stuck? [Ask for help](../README.md#getting-help).
+
 Next: [what an app can do](../README.md#what-an-app-can-do), [REST for your own programs](../README.md#rest) and
 [keeping it safe](../README.md#keeping-it-safe).
