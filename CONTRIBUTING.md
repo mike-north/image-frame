@@ -55,7 +55,7 @@ What they share:
   sets an alarm for the earliest plan and sleeps until then.
 - `src/seal.ts` seals the credentials: the script for the browser, and the code that opens them. A
   connection gets a function that opens them for one call, never the credentials themselves. After a
-  change to the script, try the setup page in a real browser, because the tests don't run it.
+  change to the script, run `pnpm test:pages`, because `pnpm check` doesn't run the script.
 - `src/calls.ts` counts every call to a maker. Nothing else may hold a connection.
 - `src/front.ts` is all that the relay answers over the web: pages, sign-in, MCP and REST.
 - `src/setup.ts` is the page behind a setup link.
@@ -120,6 +120,23 @@ Relays that are running stop within the hour. One that wasn't running finds out 
 It can't stop a relay whose code someone has changed, one that can't reach the install page, or one whose
 owner turned the look-up off. It says nothing about who is affected.
 
+## The pages in Safari
+
+`pnpm test:pages` opens every page, in every state that looks different, in a browser with Safari's engine and
+with made-up frames. It measures whether all fits, from a small phone to a computer, runs the checks of
+[axe](https://github.com/dequelabs/axe-core) for screen readers, and uses the relay's pages as an owner does. On
+Linux it also does that with the keyboard alone, and checks that nothing moves for people who asked for that.
+`SCREENSHOTS` names a folder for pictures of each page. `BROWSER` says which browser:
+
+- `webkitgtk` on Linux. It needs the packages `webkit2gtk-driver` and `xvfb`:
+  `xvfb-run -a -s "-screen 0 1400x1000x24" pnpm test:pages`. It is close to Safari, but not the same.
+- `safari` on a Mac, after `sudo safaridriver --enable`.
+- `iphone` for a simulated iPhone on a Mac, which needs Xcode and one iPhone that is started in its Simulator.
+
+The workflow "Pages in Safari" runs all three, and also the whole install in Playwright's WebKit
+(`BROWSER=webkit pnpm test:upgrade`, after `pnpm exec playwright-core install webkit`). None of them shows what
+only a real phone does: the keyboard over the page, VoiceOver, a password manager, a finger, or an app that opens the page in a window of its own.
+
 ## The home page
 
 `home/` is the page at image-frame.com: plain files and no code of ours on the server. The paintings are
@@ -137,6 +154,30 @@ their words and times against a real answer yourself. Change `openapi.json` or t
 It is a draft: `home/drafts` isn't deployed. Once anyone can finish the install, move the page to `home/public`, change
 the address in the script, and link to it from the home page. To look at it with its fonts before that, copy it into
 `home/public`, run `pnpm exec wrangler dev -c home/wrangler.jsonc`, and delete the copy afterwards.
+
+## Updates of packages and workflows
+
+Every Monday, [Dependabot](https://docs.github.com/en/code-security/dependabot) opens pull requests with
+newer versions, as `.github/dependabot.yml` says: one for what is in the relay or builds it, one for the other
+tools, and one for the workflows. A new major version of a package gets its own. New
+versions wait a week first. Security fixes don't wait, and come alone. Nothing merges by itself.
+
+- **Who merges:** a maintainer, or an agent that a maintainer lets merge. All checks must be green, including the ones
+  that aren't required. Read the release notes, and have an update of the relay's own packages reviewed like
+  any other change to the relay. The build stops when a package in the relay has no license, but not when its license
+  changes, so look at that. No check runs
+  the workflows that release and publish, so read the release notes of their actions with care.
+- **When to wait:** while a release is being prepared, merge no updates. Otherwise the release holds something else than
+  what was rehearsed.
+- **When a release is needed:** soon, if the update fixes a security problem that relays have. Otherwise the
+  update goes out with the next release. If owners notice a difference, add a changeset in a pull request of your own.
+- If an update can't come in yet, say why in its pull request, and add it to `ignore` in the settings.
+
+Name actions in workflows by their full commit, with the version behind it: `actions/checkout@<commit> # v6.0.3`.
+Dependabot updates both.
+
+Some versions are updated by hand: pnpm in `package.json`, the apps in `test/clients`, the license texts in
+`scripts/licenses`, and Node, also in the `Dockerfile`.
 
 ## Releases
 
@@ -158,7 +199,7 @@ picture is being sent and another waits. Frames, keys, sign-ins, the passphrase 
 must be sent exactly once. Cloudflare's API and the frames are pretended in `test/upgrade/stage.ts`, and any
 other address fails the test. It takes about half a minute and needs Chrome.
 
-The workflow "Rehearse a release" runs it for a pull request that changes `package.json`, so for every release,
+The workflow "Rehearse a release" runs it for a pull request that changes `package.json` or the lockfile, so for every release,
 and after each merge. Don't merge a new version before it has passed. It can't show how the real Cloudflare
 behaves, or a real frame.
 
