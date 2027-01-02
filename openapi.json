@@ -48,6 +48,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FrameList"
+                },
+                "example": {
+                  "notice": null,
+                  "frames": [
+                    {
+                      "frame_id": "hall",
+                      "maker": "switchbot",
+                      "name": "Hall",
+                      "room": null,
+                      "model": "AI Art Frame 2",
+                      "width": null,
+                      "height": null,
+                      "orientation": null,
+                      "online": true,
+                      "battery": 82,
+                      "needs_update": null,
+                      "checked_at": "2027-01-01T08:58:00.000Z",
+                      "last_changed_at": null,
+                      "last_changed_by": null,
+                      "picture_key": "b2bfd8dd3585338acbfd126808c3230b96d9ca4b2fcac830d477f6db0e943e3b",
+                      "offline_since": null,
+                      "checks_failing_since": null,
+                      "offline_is_normal": false,
+                      "next_send_at": "2027-01-01T09:04:00.000Z",
+                      "last_sent": null,
+                      "maker_fields": {
+                        "enableCloudService": true,
+                        "displayMode": 0
+                      },
+                      "max_file_bytes": 750000,
+                      "task": null
+                    }
+                  ],
+                  "limits": [
+                    {
+                      "backend": "switchbot",
+                      "calls_per_day": 1000,
+                      "calls_left": 998,
+                      "rest_minutes": 6
+                    }
+                  ]
                 }
               }
             }
@@ -92,6 +133,54 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Frame"
+                },
+                "example": {
+                  "frame_id": "hall",
+                  "maker": "switchbot",
+                  "name": "Hall",
+                  "room": "Dining room",
+                  "model": "AI Art Frame 2",
+                  "width": 1200,
+                  "height": 1600,
+                  "orientation": "portrait",
+                  "online": true,
+                  "battery": 82,
+                  "needs_update": null,
+                  "checked_at": "2027-01-01T09:05:20.000Z",
+                  "last_changed_at": "2027-01-01T09:05:20.000Z",
+                  "last_changed_by": "relay",
+                  "picture_key": "41b0c9d27e5a4f6683d1b7ce90fa2458be3c6d7f01928a4b5c6d7e8f90a1b2c3",
+                  "offline_since": null,
+                  "checks_failing_since": null,
+                  "offline_is_normal": false,
+                  "next_send_at": "2027-01-01T09:11:20.000Z",
+                  "last_sent": {
+                    "task_id": "task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f",
+                    "reference": "my-picture",
+                    "etag": "7f989765e6475016aaf9811a0f6d5cc0517b605b8c0abe99fe52ec288853efdb",
+                    "sent_at": "2027-01-01T09:04:00.000Z"
+                  },
+                  "maker_fields": {
+                    "enableCloudService": true,
+                    "displayMode": 0
+                  },
+                  "max_file_bytes": 750000,
+                  "task": {
+                    "task_id": "task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f",
+                    "frame_id": "hall",
+                    "state": "probably_showing",
+                    "finished": true,
+                    "message": "The frame reports that it is showing. Only a look at the wall proves it.",
+                    "etag": "7f989765e6475016aaf9811a0f6d5cc0517b605b8c0abe99fe52ec288853efdb",
+                    "reference": "my-picture",
+                    "created_at": "2027-01-01T09:00:00.000Z",
+                    "sends_at": null,
+                    "sent_at": "2027-01-01T09:04:00.000Z",
+                    "finished_at": "2027-01-01T09:05:20.000Z",
+                    "send_before": null,
+                    "error_code": null,
+                    "attempts": 1
+                  }
                 }
               }
             }
@@ -144,6 +233,34 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Frame"
+                },
+                "example": {
+                  "frame_id": "hall",
+                  "maker": "switchbot",
+                  "name": "Hall",
+                  "room": "Dining room",
+                  "model": "AI Art Frame 2",
+                  "width": 1200,
+                  "height": 1600,
+                  "orientation": "portrait",
+                  "online": true,
+                  "battery": 82,
+                  "needs_update": null,
+                  "checked_at": "2027-01-01T08:58:00.000Z",
+                  "last_changed_at": null,
+                  "last_changed_by": null,
+                  "picture_key": "b2bfd8dd3585338acbfd126808c3230b96d9ca4b2fcac830d477f6db0e943e3b",
+                  "offline_since": null,
+                  "checks_failing_since": null,
+                  "offline_is_normal": false,
+                  "next_send_at": "2027-01-01T09:04:00.000Z",
+                  "last_sent": null,
+                  "maker_fields": {
+                    "enableCloudService": true,
+                    "displayMode": 0
+                  },
+                  "max_file_bytes": 750000,
+                  "task": null
                 }
               }
             }
@@ -201,6 +318,14 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentPicture"
+                },
+                "example": {
+                  "frame_id": "hall",
+                  "image_url": "https://images.example/finished.jpg?expires=1798795220",
+                  "image_url_expires_at": "2027-01-01T09:20:20.000Z",
+                  "last_changed_at": "2027-01-01T09:05:20.000Z",
+                  "last_changed_by": "relay",
+                  "picture_key": "41b0c9d27e5a4f6683d1b7ce90fa2458be3c6d7f01928a4b5c6d7e8f90a1b2c3"
                 }
               }
             }
@@ -268,7 +393,7 @@
               "example": {
                 "image_url": "https://example.com/finished.png",
                 "reference": "my-picture",
-                "request_id": "2027-01-01-hall"
+                "request_id": "c0a8f3de-5b1d-4f6e-8a27-7d3e9b64f105"
               }
             }
           }
@@ -280,6 +405,22 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Task"
+                },
+                "example": {
+                  "task_id": "task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f",
+                  "frame_id": "hall",
+                  "state": "waiting",
+                  "finished": false,
+                  "message": "Waiting for the frame to rest. It will be sent in about 4 minutes.",
+                  "etag": "7f989765e6475016aaf9811a0f6d5cc0517b605b8c0abe99fe52ec288853efdb",
+                  "reference": "my-picture",
+                  "created_at": "2027-01-01T09:00:00.000Z",
+                  "sends_at": "2027-01-01T09:04:00.000Z",
+                  "sent_at": null,
+                  "finished_at": null,
+                  "send_before": null,
+                  "error_code": null,
+                  "attempts": 0
                 }
               }
             },
@@ -377,6 +518,11 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CommandAnswer"
+                },
+                "example": {
+                  "frame_id": "hall",
+                  "command": "next",
+                  "maker_answer": {}
                 }
               }
             }
@@ -466,7 +612,8 @@
               "minimum": 0,
               "maximum": 50,
               "default": 0
-            }
+            },
+            "example": 50
           }
         ],
         "responses": {
@@ -476,6 +623,22 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Task"
+                },
+                "example": {
+                  "task_id": "task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f",
+                  "frame_id": "hall",
+                  "state": "probably_showing",
+                  "finished": true,
+                  "message": "The frame reports that it is showing. Only a look at the wall proves it.",
+                  "etag": "7f989765e6475016aaf9811a0f6d5cc0517b605b8c0abe99fe52ec288853efdb",
+                  "reference": "my-picture",
+                  "created_at": "2027-01-01T09:00:00.000Z",
+                  "sends_at": null,
+                  "sent_at": "2027-01-01T09:04:00.000Z",
+                  "finished_at": "2027-01-01T09:05:20.000Z",
+                  "send_before": null,
+                  "error_code": null,
+                  "attempts": 1
                 }
               }
             }
@@ -513,6 +676,22 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Task"
+                },
+                "example": {
+                  "task_id": "task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f",
+                  "frame_id": "hall",
+                  "state": "cancelled",
+                  "finished": true,
+                  "message": "Cancelled before it was sent. The frame was not changed.",
+                  "etag": "7f989765e6475016aaf9811a0f6d5cc0517b605b8c0abe99fe52ec288853efdb",
+                  "reference": "my-picture",
+                  "created_at": "2027-01-01T09:00:00.000Z",
+                  "sends_at": null,
+                  "sent_at": null,
+                  "finished_at": "2027-01-01T09:01:00.000Z",
+                  "send_before": null,
+                  "error_code": null,
+                  "attempts": 0
                 }
               }
             }
@@ -562,6 +741,10 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SetupLink"
+                },
+                "example": {
+                  "url": "https://relay.example/setup/made-up-so-it-opens-nothing",
+                  "expires_at": "2027-01-01T09:15:00.000Z"
                 }
               }
             }
@@ -608,7 +791,8 @@
         "description": "The `task_id` of a task.",
         "schema": {
           "type": "string"
-        }
+        },
+        "example": "task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f"
       }
     },
     "responses": {
@@ -1181,6 +1365,13 @@
                 "description": "What to do about it, for people."
               }
             }
+          }
+        },
+        "example": {
+          "error": {
+            "code": "resting",
+            "message": "The frame is still resting after its last change.",
+            "next_step": "Try again at 2027-01-01T09:11:20.000Z."
           }
         }
       }

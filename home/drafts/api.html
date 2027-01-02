@@ -1,0 +1,1167 @@
+<!doctype html>
+<!-- Made from openapi.json by scripts/build-api-page.mjs. Change those, not this. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image Frame Relay: the REST API</title>
+<meta name="description" content="Every request, answer and error of the REST API, with examples.">
+<meta name="theme-color" content="#dfa994">
+<style>
+@font-face{font-family:'Young Serif';src:url(/young-serif.woff2) format('woff2');font-display:swap}
+@font-face{font-family:'Instrument Sans';src:url(/instrument-sans-400.woff2) format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'Instrument Sans';src:url(/instrument-sans-600.woff2) format('woff2');font-weight:600;font-display:swap}
+*{box-sizing:border-box}
+html{scroll-padding-top:1.5rem}
+body{margin:0;background:#fff;color:#2c1530;font:400 1.0625rem/1.55 'Instrument Sans',system-ui,sans-serif;overflow-wrap:break-word}
+a{color:inherit}a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #2c1530;outline-offset:3px}
+main:focus{outline:none}
+h1,h2{font-family:'Young Serif',Georgia,serif;font-weight:400;line-height:1.1}
+h1{margin:0 0 .75rem;font-size:clamp(2.1rem,4.5vw,3.4rem)}
+h2{margin:4.5rem 0 1.25rem;font-size:clamp(1.8rem,3.2vw,2.5rem)}
+h3{margin:3rem 0 .5rem;font-size:1.3rem;line-height:1.25}
+h4{margin:2rem 0 .5rem;font-size:1rem}
+strong,b,h3,h4{font-weight:600}
+p,ul,dl{margin:0 0 1rem}
+ul{padding-left:1.25rem}
+code{padding:.1em .3em;border-radius:4px;background:#f8efe9;font:.9em/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.skip{position:absolute;left:-99rem;padding:.75rem 1rem;background:#fff}
+.skip:focus{left:1rem;top:1rem;z-index:1}
+header{padding:1.5rem max(1.5rem,calc((100% - 70rem)/2)) 2.5rem;background:#dfa994}
+header p{max-width:38rem;margin:0}
+header p:first-child{margin-bottom:2.5rem;font:400 1.3rem 'Young Serif',Georgia,serif}
+header p:first-child a{display:inline-block;padding:.5rem 0;text-decoration:none}
+.page{max-width:73rem;margin:0 auto;padding:2rem 1.5rem 4rem}
+nav ul{margin:0;padding:0;list-style:none}
+nav ul ul{padding-left:1rem;border-left:1px solid #d9c7d3}
+nav a{display:block;padding:.35rem 0;text-decoration:none}
+nav>ul>li>a{font-weight:600}
+nav a:hover{text-decoration:underline}
+main{min-width:0;max-width:44rem}
+main>section:first-child>h2{margin-top:2.5rem}
+.address code{font-size:1rem}
+figure{margin:1.25rem 0}
+figcaption{margin-bottom:.35rem;font-size:.95rem;color:#6a5870}
+pre{margin:0;padding:1rem;border-radius:8px;background:#f8efe9;white-space:pre-wrap}
+pre code{padding:0;background:none;font-size:.85rem}
+dl>div{padding:.75rem 0;border-top:1px solid #d9c7d3}
+dt code{font-weight:600}
+dt span code{font-weight:400}
+dt span,.from{color:#6a5870;font-size:.95rem}
+dd{margin:.25rem 0 0}
+dd p,dd ul{margin:0 0 .5rem}
+dd dl{margin:.5rem 0 0 .25rem;padding-left:1rem;border-left:3px solid #eec5b2}
+.short>div{padding:.5rem 0}
+footer{padding:1.5rem max(1.5rem,calc((100% - 70rem)/2));border-top:1px solid #d9c7d3}
+footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
+@media (min-width:62rem){.page{display:grid;grid-template-columns:16rem minmax(0,1fr);gap:4rem}nav{position:sticky;top:0;align-self:start;max-height:100vh;padding:1.5rem 0;overflow-y:auto;font-size:.95rem}}
+@media print{nav,.skip{display:none}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header>
+<p><a href="/">Image Frame</a></p>
+<h1>The REST API</h1>
+<p>Gets finished pictures onto digital picture frames, gently. This page has every request, answer and error. For tools, there is <a href="https://github.com/mike-north/image-frame/blob/main/openapi.json">openapi.json</a>, from which it is made.</p>
+</header>
+<div class="page">
+<nav aria-label="On this page">
+<ul>
+<li><a href="#about">How it works</a>
+<ul>
+<li><a href="#about-sending">Sending</a></li>
+<li><a href="#about-errors">Errors</a></li>
+<li><a href="#about-trying-again">Trying again</a></li>
+<li><a href="#about-how-long-tasks-are-kept">How long tasks are kept</a></li>
+<li><a href="#about-what-stays-the-same">What stays the same</a></li>
+</ul>
+</li>
+<li><a href="#address">Address and key</a></li>
+<li><a href="#frames">Frames</a>
+<ul>
+<li><a href="#listFrames">List the frames</a></li>
+<li><a href="#getFrame">Get one frame</a></li>
+<li><a href="#describeFrame">Note a frame's room and size</a></li>
+<li><a href="#getCurrentPicture">Get a link to the current picture</a></li>
+<li><a href="#sendPicture">Send a picture</a></li>
+<li><a href="#sendCommand">Send another command</a></li>
+</ul>
+</li>
+<li><a href="#tasks">Tasks</a>
+<ul>
+<li><a href="#getTask">Get a task, or wait for it</a></li>
+<li><a href="#cancelTask">Cancel a task</a></li>
+</ul>
+</li>
+<li><a href="#setting-up">Setting up</a>
+<ul>
+<li><a href="#createSetupLink">Make a setup link</a></li>
+</ul>
+</li>
+<li><a href="#answers">Fields of the answers</a></li>
+<li><a href="#errors">Every error</a></li>
+</ul>
+</nav>
+<main id="main" tabindex="-1">
+<section aria-labelledby="about">
+<h2 id="about">How it works</h2>
+<p>The REST API of a relay that its owner runs. It passes finished pictures on to the maker of the frames, and never resizes, crops or recolours one.</p>
+<h3 id="about-sending">Sending</h3>
+<p><code>POST /frames/{frame_id}/pictures</code> answers at once with a task. The relay sends the picture when the frame has rested, and nothing can skip that rest. Only the newest waiting picture for a frame is kept. Follow the task with <code>GET /tasks/{task_id}?wait=50</code>.</p>
+<h3 id="about-errors">Errors</h3>
+<p>Every error is JSON with a <code>code</code> for programs, and a <code>message</code> and a <code>next_step</code> for people. An address or method that isn't described here answers 404 with the code <code>not_found</code>, or 403 with <code>not_allowed</code> if the key may not do everything. Where the relay runs has limits of its own, such as on the size of a request, and so has a proxy in front of it. Their errors may not be JSON.</p>
+<h3 id="about-trying-again">Trying again</h3>
+<p>These are worth trying again, unchanged:</p>
+<ul>
+<li><code>resting</code>: at the frame's <code>next_send_at</code>.</li>
+<li><code>limit_reached</code>: when <code>next_step</code> gives a time, then. Otherwise an hour later, which can still be too early, because each call to the maker counts for 24 hours.</li>
+<li><code>backend_failed</code>: some minutes later, if the <code>message</code> names something that passes, such as a frame that is offline. Otherwise it fails again.</li>
+<li><code>internal</code>: some minutes later.</li>
+<li><code>stopped</code> and <code>not_ready</code>: once the owner has done what <code>next_step</code> says.</li>
+</ul>
+<p>All others give the same answer again until something changes: the request, the key, or what the relay knows. When you got no answer, send the picture again with the same <code>request_id</code>: you get the same task if the relay already had it. A command may have been done even when the answer was an error or never came, so look at the frame first.</p>
+<p>A task that ended as <code>failed</code> is over. Its picture can be sent again with a new <code>request_id</code>, because the old one only gives the failed task. That is worth it when its <code>error_code</code> is <code>offline</code>, <code>rate_limited</code>, <code>link_unreachable</code>, <code>no_answer</code> or <code>limit_reached</code>, and not with the others unless something changes.</p>
+<h3 id="about-how-long-tasks-are-kept">How long tasks are kept</h3>
+<p>For 30 days after they finish. The last task of each frame, and the last one that was sent to it, are kept for longer.</p>
+<h3 id="about-what-stays-the-same">What stays the same</h3>
+<p>Under <code>/api/v1</code>, nothing that is described here goes away or changes its meaning, and no request ever needs more than it does now. Fields, requests and error codes may be added, so ignore those you don't know. Other lists of values, such as a task's <code>state</code>, get no new ones. The relay ignores fields it doesn't know in a request.</p>
+<p><strong>Times</strong> are ISO 8601 in UTC.</p>
+</section>
+<section aria-labelledby="address">
+<h2 id="address">Address and key</h2>
+<p>Your own relay: <code>https://{relay}/api/v1</code></p>
+<p>Relays on Cloudflare and in Docker have this API. One that runs with npx has none.</p>
+<dl>
+<div>
+<dt><code>{relay}</code></dt>
+<dd><p>The address of the relay, without https://.</p></dd>
+</div>
+</dl>
+<p>Send the key with each request, as <code>Authorization: Bearer</code> and then the key.</p>
+<p>An API key, which the owner makes at <code>/owner</code> on the relay, one for each app. It may do everything, or only look at frames, send pictures, and follow and cancel tasks. The owner can withdraw it at any time.</p>
+<p>Keys don't separate apps from each other. Every key sees all frames, and the tasks and references of all apps. It can cancel any task, and a newer picture replaces a waiting one whichever app sent it. They share their <code>request_id</code>s too, so use long random ones, such as a UUID.</p>
+</section>
+<section aria-labelledby="frames">
+<h2 id="frames">Frames</h2>
+<section aria-labelledby="listFrames">
+<h3 id="listFrames">List the frames</h3>
+<p class="address"><code><b>GET</b> /frames</code></p>
+<p>Lists the frames by name. The relay first asks the maker about each one that it hasn't asked about in the last 5 minutes, and waits at most 5 seconds for that. Once an hour at most, it also reads the maker's list of frames again, which finds new frames and can take up to 30 seconds more when the maker is slow. If the maker doesn't answer, this gives what was last known: see <code>checked_at</code>.</p>
+<figure>
+<figcaption>Example request</figcaption>
+<pre><code>curl &quot;https://relay.example/api/v1/frames&quot; \
+  -H &quot;Authorization: Bearer $RELAY_KEY&quot;</code></pre>
+</figure>
+<h4>Answer</h4>
+<p><strong>200</strong> The frames, and how many calls to the maker are left. Its fields: <a href="#framelist-fields">FrameList</a>.</p>
+<figure>
+<figcaption>Example answer</figcaption>
+<pre><code>{
+  &quot;notice&quot;: null,
+  &quot;frames&quot;: [
+    {
+      &quot;frame_id&quot;: &quot;hall&quot;,
+      &quot;maker&quot;: &quot;switchbot&quot;,
+      &quot;name&quot;: &quot;Hall&quot;,
+      &quot;room&quot;: null,
+      &quot;model&quot;: &quot;AI Art Frame 2&quot;,
+      &quot;width&quot;: null,
+      &quot;height&quot;: null,
+      &quot;orientation&quot;: null,
+      &quot;online&quot;: true,
+      &quot;battery&quot;: 82,
+      &quot;needs_update&quot;: null,
+      &quot;checked_at&quot;: &quot;2027-01-01T08:58:00.000Z&quot;,
+      &quot;last_changed_at&quot;: null,
+      &quot;last_changed_by&quot;: null,
+      &quot;picture_key&quot;: &quot;b2bfd8dd3585338acbfd126808c3230b96d9ca4b2fcac830d477f6db0e943e3b&quot;,
+      &quot;offline_since&quot;: null,
+      &quot;checks_failing_since&quot;: null,
+      &quot;offline_is_normal&quot;: false,
+      &quot;next_send_at&quot;: &quot;2027-01-01T09:04:00.000Z&quot;,
+      &quot;last_sent&quot;: null,
+      &quot;maker_fields&quot;: {
+        &quot;enableCloudService&quot;: true,
+        &quot;displayMode&quot;: 0
+      },
+      &quot;max_file_bytes&quot;: 750000,
+      &quot;task&quot;: null
+    }
+  ],
+  &quot;limits&quot;: [
+    {
+      &quot;backend&quot;: &quot;switchbot&quot;,
+      &quot;calls_per_day&quot;: 1000,
+      &quot;calls_left&quot;: 998,
+      &quot;rest_minutes&quot;: 6
+    }
+  ]
+}</code></pre>
+</figure>
+<h4>Errors</h4>
+<dl class="short">
+<div>
+<dt><a href="#error-not_set_up"><code>not_set_up</code></a> <span>409</span></dt>
+<dd><p>No maker is connected yet. Make a setup link for the owner.</p></dd>
+</div>
+</dl>
+<p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
+</section>
+<section aria-labelledby="getFrame">
+<h3 id="getFrame">Get one frame</h3>
+<p class="address"><code><b>GET</b> /frames/{frame_id}</code></p>
+<p>Asks the maker first, unless it did so in the last 5 minutes, and waits at most 5 seconds for that. It doesn't look for new frames: only the list does.</p>
+<figure>
+<figcaption>Example request</figcaption>
+<pre><code>curl &quot;https://relay.example/api/v1/frames/hall&quot; \
+  -H &quot;Authorization: Bearer $RELAY_KEY&quot;</code></pre>
+</figure>
+<h4>In the address</h4>
+<dl>
+<div>
+<dt><code>frame_id</code> <span>string, needed</span></dt>
+<dd><p>The <code>frame_id</code> from the list of frames.</p></dd>
+</div>
+</dl>
+<h4>Answer</h4>
+<p><strong>200</strong> The frame. Its fields: <a href="#frame-fields">Frame</a>.</p>
+<figure>
+<figcaption>Example answer</figcaption>
+<pre><code>{
+  &quot;frame_id&quot;: &quot;hall&quot;,
+  &quot;maker&quot;: &quot;switchbot&quot;,
+  &quot;name&quot;: &quot;Hall&quot;,
+  &quot;room&quot;: &quot;Dining room&quot;,
+  &quot;model&quot;: &quot;AI Art Frame 2&quot;,
+  &quot;width&quot;: 1200,
+  &quot;height&quot;: 1600,
+  &quot;orientation&quot;: &quot;portrait&quot;,
+  &quot;online&quot;: true,
+  &quot;battery&quot;: 82,
+  &quot;needs_update&quot;: null,
+  &quot;checked_at&quot;: &quot;2027-01-01T09:05:20.000Z&quot;,
+  &quot;last_changed_at&quot;: &quot;2027-01-01T09:05:20.000Z&quot;,
+  &quot;last_changed_by&quot;: &quot;relay&quot;,
+  &quot;picture_key&quot;: &quot;41b0c9d27e5a4f6683d1b7ce90fa2458be3c6d7f01928a4b5c6d7e8f90a1b2c3&quot;,
+  &quot;offline_since&quot;: null,
+  &quot;checks_failing_since&quot;: null,
+  &quot;offline_is_normal&quot;: false,
+  &quot;next_send_at&quot;: &quot;2027-01-01T09:11:20.000Z&quot;,
+  &quot;last_sent&quot;: {
+    &quot;task_id&quot;: &quot;task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f&quot;,
+    &quot;reference&quot;: &quot;my-picture&quot;,
+    &quot;etag&quot;: &quot;7f989765e6475016aaf9811a0f6d5cc0517b605b8c0abe99fe52ec288853efdb&quot;,
+    &quot;sent_at&quot;: &quot;2027-01-01T09:04:00.000Z&quot;
+  },
+  &quot;maker_fields&quot;: {
+    &quot;enableCloudService&quot;: true,
+    &quot;displayMode&quot;: 0
+  },
+  &quot;max_file_bytes&quot;: 750000,
+  &quot;task&quot;: {
+    &quot;task_id&quot;: &quot;task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f&quot;,
+    &quot;frame_id&quot;: &quot;hall&quot;,
+    &quot;state&quot;: &quot;probably_showing&quot;,
+    &quot;finished&quot;: true,
+    &quot;message&quot;: &quot;The frame reports that it is showing. Only a look at the wall proves it.&quot;,
+    &quot;etag&quot;: &quot;7f989765e6475016aaf9811a0f6d5cc0517b605b8c0abe99fe52ec288853efdb&quot;,
+    &quot;reference&quot;: &quot;my-picture&quot;,
+    &quot;created_at&quot;: &quot;2027-01-01T09:00:00.000Z&quot;,
+    &quot;sends_at&quot;: null,
+    &quot;sent_at&quot;: &quot;2027-01-01T09:04:00.000Z&quot;,
+    &quot;finished_at&quot;: &quot;2027-01-01T09:05:20.000Z&quot;,
+    &quot;send_before&quot;: null,
+    &quot;error_code&quot;: null,
+    &quot;attempts&quot;: 1
+  }
+}</code></pre>
+</figure>
+<h4>Errors</h4>
+<dl class="short">
+<div>
+<dt><a href="#error-frame_not_found"><code>frame_not_found</code></a> <span>404</span></dt>
+<dd><p>There is no such frame. <code>next_step</code> lists the frames there are. This is also the answer while no maker is connected.</p></dd>
+</div>
+</dl>
+<p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
+</section>
+<section aria-labelledby="describeFrame">
+<h3 id="describeFrame">Note a frame's room and size</h3>
+<p class="address"><code><b>PATCH</b> /frames/{frame_id}</code></p>
+<p>Notes what the maker's API doesn't say, so that senders can prepare the right picture. The relay doesn't check pictures against it. What is left out stays as it is, and null forgets a value. A frame has both a width and a height or neither, so a change that leaves it with only one is refused. If the maker reports a room, that one replaces yours when the list is next read. It needs a key that may do everything.</p>
+<figure>
+<figcaption>Example request</figcaption>
+<pre><code>curl -X PATCH &quot;https://relay.example/api/v1/frames/hall&quot; \
+  -H &quot;Authorization: Bearer $RELAY_KEY&quot; \
+  -d '{
+  &quot;room&quot;: &quot;Dining room&quot;,
+  &quot;width&quot;: 1200,
+  &quot;height&quot;: 1600
+}'</code></pre>
+</figure>
+<h4>In the address</h4>
+<dl>
+<div>
+<dt><code>frame_id</code> <span>string, needed</span></dt>
+<dd><p>The <code>frame_id</code> from the list of frames.</p></dd>
+</div>
+</dl>
+<h4>Send as JSON</h4>
+
+<dl>
+<div>
+<dt><code>room</code> <span>string or null, 1 to 100 characters, optional</span></dt>
+<dd><p>The room it hangs in. Spaces around it are removed first.</p></dd>
+</div>
+<div>
+<dt><code>width</code> <span>whole number or null, 1 to 20,000, optional</span></dt>
+<dd><p>Width in pixels of the pictures it takes.</p></dd>
+</div>
+<div>
+<dt><code>height</code> <span>whole number or null, 1 to 20,000, optional</span></dt>
+<dd><p>Height in pixels of the pictures it takes.</p></dd>
+</div>
+</dl>
+<h4>Answer</h4>
+<p><strong>200</strong> The frame as it is now. Its fields: <a href="#frame-fields">Frame</a>.</p>
+<figure>
+<figcaption>Example answer</figcaption>
+<pre><code>{
+  &quot;frame_id&quot;: &quot;hall&quot;,
+  &quot;maker&quot;: &quot;switchbot&quot;,
+  &quot;name&quot;: &quot;Hall&quot;,
+  &quot;room&quot;: &quot;Dining room&quot;,
+  &quot;model&quot;: &quot;AI Art Frame 2&quot;,
+  &quot;width&quot;: 1200,
+  &quot;height&quot;: 1600,
+  &quot;orientation&quot;: &quot;portrait&quot;,
+  &quot;online&quot;: true,
+  &quot;battery&quot;: 82,
+  &quot;needs_update&quot;: null,
+  &quot;checked_at&quot;: &quot;2027-01-01T08:58:00.000Z&quot;,
+  &quot;last_changed_at&quot;: null,
+  &quot;last_changed_by&quot;: null,
+  &quot;picture_key&quot;: &quot;b2bfd8dd3585338acbfd126808c3230b96d9ca4b2fcac830d477f6db0e943e3b&quot;,
+  &quot;offline_since&quot;: null,
+  &quot;checks_failing_since&quot;: null,
+  &quot;offline_is_normal&quot;: false,
+  &quot;next_send_at&quot;: &quot;2027-01-01T09:04:00.000Z&quot;,
+  &quot;last_sent&quot;: null,
+  &quot;maker_fields&quot;: {
+    &quot;enableCloudService&quot;: true,
+    &quot;displayMode&quot;: 0
+  },
+  &quot;max_file_bytes&quot;: 750000,
+  &quot;task&quot;: null
+}</code></pre>
+</figure>
+<h4>Errors</h4>
+<dl class="short">
+<div>
+<dt><a href="#error-invalid_input"><code>invalid_input</code></a> <span>400</span></dt>
+<dd><p>The body is not JSON, or something in it is wrong. <code>message</code> says what.</p></dd>
+</div>
+<div>
+<dt><a href="#error-not_allowed"><code>not_allowed</code></a> <span>403</span></dt>
+<dd><p>This key may only look at frames and send pictures.</p></dd>
+</div>
+<div>
+<dt><a href="#error-frame_not_found"><code>frame_not_found</code></a> <span>404</span></dt>
+<dd><p>There is no such frame. <code>next_step</code> lists the frames there are. This is also the answer while no maker is connected.</p></dd>
+</div>
+</dl>
+<p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
+</section>
+<section aria-labelledby="getCurrentPicture">
+<h3 id="getCurrentPicture">Get a link to the current picture</h3>
+<p class="address"><code><b>GET</b> /frames/{frame_id}/current-picture</code></p>
+<p>Asks the maker for a temporary link to the picture that it believes is showing. Anyone with the link can open it until it expires.</p>
+<figure>
+<figcaption>Example request</figcaption>
+<pre><code>curl &quot;https://relay.example/api/v1/frames/hall/current-picture&quot; \
+  -H &quot;Authorization: Bearer $RELAY_KEY&quot;</code></pre>
+</figure>
+<h4>In the address</h4>
+<dl>
+<div>
+<dt><code>frame_id</code> <span>string, needed</span></dt>
+<dd><p>The <code>frame_id</code> from the list of frames.</p></dd>
+</div>
+</dl>
+<h4>Answer</h4>
+<p><strong>200</strong> The link, or null if the maker gives none. Its fields: <a href="#currentpicture-fields">CurrentPicture</a>.</p>
+<figure>
+<figcaption>Example answer</figcaption>
+<pre><code>{
+  &quot;frame_id&quot;: &quot;hall&quot;,
+  &quot;image_url&quot;: &quot;https://images.example/finished.jpg?expires=1798795220&quot;,
+  &quot;image_url_expires_at&quot;: &quot;2027-01-01T09:20:20.000Z&quot;,
+  &quot;last_changed_at&quot;: &quot;2027-01-01T09:05:20.000Z&quot;,
+  &quot;last_changed_by&quot;: &quot;relay&quot;,
+  &quot;picture_key&quot;: &quot;41b0c9d27e5a4f6683d1b7ce90fa2458be3c6d7f01928a4b5c6d7e8f90a1b2c3&quot;
+}</code></pre>
+</figure>
+<h4>Errors</h4>
+<dl class="short">
+<div>
+<dt><a href="#error-frame_not_found"><code>frame_not_found</code></a> <span>404</span></dt>
+<dd><p>There is no such frame. <code>next_step</code> lists the frames there are. This is also the answer while no maker is connected.</p></dd>
+</div>
+<div>
+<dt><a href="#error-limit_reached"><code>limit_reached</code></a> <span>429</span></dt>
+<dd><p>The day's calls to the maker are used up, apart from those kept for sending.</p></dd>
+</div>
+<div>
+<dt><a href="#error-backend_failed"><code>backend_failed</code></a> <span>502</span></dt>
+<dd><p>The maker didn't answer, or refused.</p></dd>
+</div>
+</dl>
+<p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
+</section>
+<section aria-labelledby="sendPicture">
+<h3 id="sendPicture">Send a picture</h3>
+<p class="address"><code><b>POST</b> /frames/{frame_id}/pictures</code></p>
+<p>Queues a finished picture for the frame. It is passed on unchanged when the frame has rested. A picture that is still waiting for that frame is replaced, and its task ends as <code>replaced</code>.</p>
+<p>A call with a <code>request_id</code> that was used before, for the same frame, picture and <code>maker_fields</code>, sends nothing. It answers 202 with the task of the first call as it is now, which may be finished. The relay forgets a <code>request_id</code> together with its task. Another <code>send_before</code> in the repeated call changes nothing.</p>
+<figure>
+<figcaption>Example request</figcaption>
+<pre><code>curl &quot;https://relay.example/api/v1/frames/hall/pictures&quot; \
+  -H &quot;Authorization: Bearer $RELAY_KEY&quot; \
+  -d '{
+  &quot;image_url&quot;: &quot;https://example.com/finished.png&quot;,
+  &quot;reference&quot;: &quot;my-picture&quot;,
+  &quot;request_id&quot;: &quot;c0a8f3de-5b1d-4f6e-8a27-7d3e9b64f105&quot;
+}'</code></pre>
+</figure>
+<h4>In the address</h4>
+<dl>
+<div>
+<dt><code>frame_id</code> <span>string, needed</span></dt>
+<dd><p>The <code>frame_id</code> from the list of frames.</p></dd>
+</div>
+</dl>
+<h4>Send as JSON</h4>
+<p>A finished picture. Give either <code>image_url</code> or <code>image_base64</code>.</p>
+<dl>
+<div>
+<dt><code>image_url</code> <span>link, needed, or <code>image_base64</code> instead</span></dt>
+<dd><p>A direct https link to a finished JPEG or PNG, of at most 4,000 characters. The frames' maker opens it when the picture is sent, so it must still work at the task's <code>sends_at</code>.</p></dd>
+</div>
+<div>
+<dt><code>image_base64</code> <span>string, needed, or <code>image_url</code> instead</span></dt>
+<dd><p>Or the JPEG or PNG file itself as base64, with or without <code>data:image/png;base64,</code> or <code>data:image/jpeg;base64,</code> in front. It is passed on exactly as given. The frame's <code>max_file_bytes</code> is the most the file may have.</p></dd>
+</div>
+<div>
+<dt><code>maker_fields</code> <span>object, optional</span></dt>
+<dd><p>Rarely needed. More fields for the maker's own request, by the maker's names. They are passed on untouched, and the relay doesn't check that the maker knows them. At most 100,000 characters as JSON. They can't hold the picture itself.</p></dd>
+</div>
+<div>
+<dt><code>reference</code> <span>string, 1 to 200 characters, optional</span></dt>
+<dd><p>What you call this picture. It comes back with the task and the frame.</p></dd>
+</div>
+<div>
+<dt><code>request_id</code> <span>string, 1 to 200 characters, optional</span></dt>
+<dd><p>Any text of your own. Repeating a call with the same one never sends twice.</p></dd>
+</div>
+<div>
+<dt><code>send_before</code> <span>time, optional</span></dt>
+<dd><p>From this time on, the relay doesn't start to send the picture, and doesn't send it a second time. If it still waits then, its task ends as <code>failed</code> with the <code>error_code</code> <code>expired</code>. It must be in the future. Left out: it waits for as long as it takes.</p></dd>
+</div>
+</dl>
+<h4>Answer</h4>
+<p><strong>202</strong> The task. Its fields: <a href="#task-fields">Task</a>.</p>
+<dl>
+<div>
+<dt><code>Location</code> <span>header, string</span></dt>
+<dd><p>The task's address, as a path from the relay's root.</p></dd>
+</div>
+</dl>
+<figure>
+<figcaption>Example answer</figcaption>
+<pre><code>{
+  &quot;task_id&quot;: &quot;task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f&quot;,
+  &quot;frame_id&quot;: &quot;hall&quot;,
+  &quot;state&quot;: &quot;waiting&quot;,
+  &quot;finished&quot;: false,
+  &quot;message&quot;: &quot;Waiting for the frame to rest. It will be sent in about 4 minutes.&quot;,
+  &quot;etag&quot;: &quot;7f989765e6475016aaf9811a0f6d5cc0517b605b8c0abe99fe52ec288853efdb&quot;,
+  &quot;reference&quot;: &quot;my-picture&quot;,
+  &quot;created_at&quot;: &quot;2027-01-01T09:00:00.000Z&quot;,
+  &quot;sends_at&quot;: &quot;2027-01-01T09:04:00.000Z&quot;,
+  &quot;sent_at&quot;: null,
+  &quot;finished_at&quot;: null,
+  &quot;send_before&quot;: null,
+  &quot;error_code&quot;: null,
+  &quot;attempts&quot;: 0
+}</code></pre>
+</figure>
+<h4>Errors</h4>
+<dl class="short">
+<div>
+<dt><a href="#error-invalid_input"><code>invalid_input</code></a> <span>400</span></dt>
+<dd><p>The body is not JSON, or something in it is wrong. <code>message</code> says what. Also when the <code>request_id</code> was used for another frame or picture, or with other <code>maker_fields</code>. Those must be the same JSON, with the fields in the same order.</p></dd>
+</div>
+<div>
+<dt><a href="#error-frame_not_found"><code>frame_not_found</code></a> <span>404</span></dt>
+<dd><p>There is no such frame. <code>next_step</code> lists the frames there are.</p></dd>
+</div>
+<div>
+<dt><a href="#error-not_set_up"><code>not_set_up</code></a> <span>409</span></dt>
+<dd><p>No maker is connected yet. Make a setup link for the owner.</p></dd>
+</div>
+<div>
+<dt><a href="#error-file_too_large"><code>file_too_large</code></a> <span>413</span></dt>
+<dd><p>The file in <code>image_base64</code> is larger than the frame's <code>max_file_bytes</code>.</p></dd>
+</div>
+</dl>
+<p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
+</section>
+<section aria-labelledby="sendCommand">
+<h3 id="sendCommand">Send another command</h3>
+<p class="address"><code><b>POST</b> /frames/{frame_id}/commands</code></p>
+<p>Rarely needed. Sends the frame a command of its maker's own API, other than a picture. It is passed on as given, also when the relay doesn't know it. It is never queued: it goes out at once or not at all. The frame rests after it. It needs a key that may do everything.</p>
+<figure>
+<figcaption>Example request</figcaption>
+<pre><code>curl &quot;https://relay.example/api/v1/frames/hall/commands&quot; \
+  -H &quot;Authorization: Bearer $RELAY_KEY&quot; \
+  -d '{
+  &quot;command&quot;: &quot;next&quot;
+}'</code></pre>
+</figure>
+<h4>In the address</h4>
+<dl>
+<div>
+<dt><code>frame_id</code> <span>string, needed</span></dt>
+<dd><p>The <code>frame_id</code> from the list of frames.</p></dd>
+</div>
+</dl>
+<h4>Send as JSON</h4>
+
+<dl>
+<div>
+<dt><code>command</code> <span>string, 1 to 100 characters, needed</span></dt>
+<dd><p>The maker's own name for it.</p></dd>
+</div>
+<div>
+<dt><code>parameter</code> <span>anything, optional</span></dt>
+<dd><p>What the maker wants with it, of any type, passed on untouched. At most 100,000 characters as JSON. Left out or null: the text <code>default</code>.</p></dd>
+</div>
+</dl>
+<h4>Answer</h4>
+<p><strong>200</strong> The maker accepted the command. Its fields: <a href="#commandanswer-fields">CommandAnswer</a>.</p>
+<figure>
+<figcaption>Example answer</figcaption>
+<pre><code>{
+  &quot;frame_id&quot;: &quot;hall&quot;,
+  &quot;command&quot;: &quot;next&quot;,
+  &quot;maker_answer&quot;: {}
+}</code></pre>
+</figure>
+<h4>Errors</h4>
+<dl class="short">
+<div>
+<dt><a href="#error-invalid_input"><code>invalid_input</code></a> <span>400</span></dt>
+<dd><p>The body is not JSON, or something in it is wrong. <code>message</code> says what. Also when the command deletes or resets, or would send a picture.</p></dd>
+</div>
+<div>
+<dt><a href="#error-not_allowed"><code>not_allowed</code></a> <span>403</span></dt>
+<dd><p>This key may only look at frames and send pictures.</p></dd>
+</div>
+<div>
+<dt><a href="#error-frame_not_found"><code>frame_not_found</code></a> <span>404</span></dt>
+<dd><p>There is no such frame. <code>next_step</code> lists the frames there are.</p></dd>
+</div>
+<div>
+<dt><a href="#error-not_set_up"><code>not_set_up</code></a> <span>409</span></dt>
+<dd><p>No maker is connected yet.</p></dd>
+</div>
+<div>
+<dt><a href="#error-resting"><code>resting</code></a> <span>409</span></dt>
+<dd><p>The frame rests until its <code>next_send_at</code>.</p></dd>
+</div>
+<div>
+<dt><a href="#error-limit_reached"><code>limit_reached</code></a> <span>429</span></dt>
+<dd><p>The day's calls to the maker are used up, apart from some that are kept for pictures already sent. <code>next_step</code> says when to try again at the earliest.</p></dd>
+</div>
+<div>
+<dt><a href="#error-backend_failed"><code>backend_failed</code></a> <span>502</span></dt>
+<dd><p>The frame is offline, or the maker refused the command or didn't answer. <code>next_step</code> says whether it may have been done all the same.</p></dd>
+</div>
+</dl>
+<p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
+</section>
+</section>
+<section aria-labelledby="tasks">
+<h2 id="tasks">Tasks</h2>
+<section aria-labelledby="getTask">
+<h3 id="getTask">Get a task, or wait for it</h3>
+<p class="address"><code><b>GET</b> /tasks/{task_id}</code></p>
+<figure>
+<figcaption>Example request</figcaption>
+<pre><code>curl &quot;https://relay.example/api/v1/tasks/task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f?wait=50&quot; \
+  -H &quot;Authorization: Bearer $RELAY_KEY&quot;</code></pre>
+</figure>
+<h4>In the address</h4>
+<dl>
+<div>
+<dt><code>task_id</code> <span>string, needed</span></dt>
+<dd><p>The <code>task_id</code> of a task.</p></dd>
+</div>
+<div>
+<dt><code>wait</code> <span>after the question mark, number, 0 to 50, 0 if left out, optional</span></dt>
+<dd><p>How many seconds to wait for the task to finish. It answers as soon as the task is finished, or after this time with where it stands. More than 50 counts as 50. Less than 0, or text that isn't a number, counts as 0.</p></dd>
+</div>
+</dl>
+<h4>Answer</h4>
+<p><strong>200</strong> The task as it is now, finished or not. Its fields: <a href="#task-fields">Task</a>.</p>
+<figure>
+<figcaption>Example answer</figcaption>
+<pre><code>{
+  &quot;task_id&quot;: &quot;task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f&quot;,
+  &quot;frame_id&quot;: &quot;hall&quot;,
+  &quot;state&quot;: &quot;probably_showing&quot;,
+  &quot;finished&quot;: true,
+  &quot;message&quot;: &quot;The frame reports that it is showing. Only a look at the wall proves it.&quot;,
+  &quot;etag&quot;: &quot;7f989765e6475016aaf9811a0f6d5cc0517b605b8c0abe99fe52ec288853efdb&quot;,
+  &quot;reference&quot;: &quot;my-picture&quot;,
+  &quot;created_at&quot;: &quot;2027-01-01T09:00:00.000Z&quot;,
+  &quot;sends_at&quot;: null,
+  &quot;sent_at&quot;: &quot;2027-01-01T09:04:00.000Z&quot;,
+  &quot;finished_at&quot;: &quot;2027-01-01T09:05:20.000Z&quot;,
+  &quot;send_before&quot;: null,
+  &quot;error_code&quot;: null,
+  &quot;attempts&quot;: 1
+}</code></pre>
+</figure>
+<h4>Errors</h4>
+<dl class="short">
+<div>
+<dt><a href="#error-task_not_found"><code>task_not_found</code></a> <span>404</span></dt>
+<dd><p>There is no such task, or it finished more than 30 days ago and was forgotten.</p></dd>
+</div>
+</dl>
+<p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
+</section>
+<section aria-labelledby="cancelTask">
+<h3 id="cancelTask">Cancel a task</h3>
+<p class="address"><code><b>DELETE</b> /tasks/{task_id}</code></p>
+<p>Cancels a picture that waits. Cancelling it again gives the same answer.</p>
+<figure>
+<figcaption>Example request</figcaption>
+<pre><code>curl -X DELETE &quot;https://relay.example/api/v1/tasks/task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f&quot; \
+  -H &quot;Authorization: Bearer $RELAY_KEY&quot;</code></pre>
+</figure>
+<h4>In the address</h4>
+<dl>
+<div>
+<dt><code>task_id</code> <span>string, needed</span></dt>
+<dd><p>The <code>task_id</code> of a task.</p></dd>
+</div>
+</dl>
+<h4>Answer</h4>
+<p><strong>200</strong> The cancelled task. Its fields: <a href="#task-fields">Task</a>.</p>
+<figure>
+<figcaption>Example answer</figcaption>
+<pre><code>{
+  &quot;task_id&quot;: &quot;task_2f1c7a52-6f0e-4c0b-9d2e-0a1b2c3d4e5f&quot;,
+  &quot;frame_id&quot;: &quot;hall&quot;,
+  &quot;state&quot;: &quot;cancelled&quot;,
+  &quot;finished&quot;: true,
+  &quot;message&quot;: &quot;Cancelled before it was sent. The frame was not changed.&quot;,
+  &quot;etag&quot;: &quot;7f989765e6475016aaf9811a0f6d5cc0517b605b8c0abe99fe52ec288853efdb&quot;,
+  &quot;reference&quot;: &quot;my-picture&quot;,
+  &quot;created_at&quot;: &quot;2027-01-01T09:00:00.000Z&quot;,
+  &quot;sends_at&quot;: null,
+  &quot;sent_at&quot;: null,
+  &quot;finished_at&quot;: &quot;2027-01-01T09:01:00.000Z&quot;,
+  &quot;send_before&quot;: null,
+  &quot;error_code&quot;: null,
+  &quot;attempts&quot;: 0
+}</code></pre>
+</figure>
+<h4>Errors</h4>
+<dl class="short">
+<div>
+<dt><a href="#error-task_not_found"><code>task_not_found</code></a> <span>404</span></dt>
+<dd><p>There is no such task, or it finished more than 30 days ago and was forgotten.</p></dd>
+</div>
+<div>
+<dt><a href="#error-too_late"><code>too_late</code></a> <span>409</span></dt>
+<dd><p>The picture is being sent or was sent, or the task ended in another way.</p></dd>
+</div>
+</dl>
+<p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
+</section>
+</section>
+<section aria-labelledby="setting-up">
+<h2 id="setting-up">Setting up</h2>
+<section aria-labelledby="createSetupLink">
+<h3 id="createSetupLink">Make a setup link</h3>
+<p class="address"><code><b>POST</b> /setup-links</code></p>
+<p>Makes a link for the owner to connect the relay to the frames' maker, or to replace the credentials. Give it only to the owner. The request has no body. It needs a key that may do everything.</p>
+<figure>
+<figcaption>Example request</figcaption>
+<pre><code>curl -X POST &quot;https://relay.example/api/v1/setup-links&quot; \
+  -H &quot;Authorization: Bearer $RELAY_KEY&quot;</code></pre>
+</figure>
+<h4>Answer</h4>
+<p><strong>201</strong> The link. Its fields: <a href="#setuplink-fields">SetupLink</a>.</p>
+<figure>
+<figcaption>Example answer</figcaption>
+<pre><code>{
+  &quot;url&quot;: &quot;https://relay.example/setup/made-up-so-it-opens-nothing&quot;,
+  &quot;expires_at&quot;: &quot;2027-01-01T09:15:00.000Z&quot;
+}</code></pre>
+</figure>
+<h4>Errors</h4>
+<dl class="short">
+<div>
+<dt><a href="#error-not_allowed"><code>not_allowed</code></a> <span>403</span></dt>
+<dd><p>This key may only look at frames and send pictures.</p></dd>
+</div>
+</dl>
+<p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
+</section>
+</section>
+<section aria-labelledby="answers">
+<h2 id="answers">Fields of the answers</h2>
+<p>Every field is always there. Times are text, as in the examples.</p>
+<section aria-labelledby="framelist-fields">
+<h3 id="framelist-fields">FrameList</h3>
+
+<dl>
+<div>
+<dt><code>notice</code> <span>string or null</span></dt>
+<dd><p>Something to tell the owner about the relay itself, such as that it needs an upgrade.</p></dd>
+</div>
+<div>
+<dt><code>frames</code> <span>list of <a href="#frame-fields">Frame</a></span></dt>
+<dd></dd>
+</div>
+<div>
+<dt><code>limits</code> <span>list of objects</span></dt>
+<dd><p>One for each maker that is connected.</p><dl>
+<div>
+<dt><code>backend</code> <span>string</span></dt>
+<dd><p>The relay's name for the maker. It is the same as <code>maker</code> on that maker's frames.</p></dd>
+</div>
+<div>
+<dt><code>calls_per_day</code> <span>number</span></dt>
+<dd><p>The most calls the relay makes to this maker in any 24 hours.</p></dd>
+</div>
+<div>
+<dt><code>calls_left</code> <span>number</span></dt>
+<dd><p>How many of those are left now. The last ones are kept for sending pictures and following them, so other requests can be refused a little before this is 0.</p></dd>
+</div>
+<div>
+<dt><code>rest_minutes</code> <span>number</span></dt>
+<dd><p>How long a frame rests after a change.</p></dd>
+</div>
+</dl></dd>
+</div>
+</dl>
+</section>
+<section aria-labelledby="frame-fields">
+<h3 id="frame-fields">Frame</h3>
+
+<dl>
+<div>
+<dt><code>frame_id</code> <span>string</span></dt>
+<dd><p>The frame's id. It stays the same when the frame is renamed.</p></dd>
+</div>
+<div>
+<dt><code>maker</code> <span>string</span></dt>
+<dd><p>The relay's name for the frame's maker. It is the same as <code>backend</code> in the <code>limits</code> of that maker.</p></dd>
+</div>
+<div>
+<dt><code>name</code> <span>string</span></dt>
+<dd><p>Its name in the maker's app.</p></dd>
+</div>
+<div>
+<dt><code>room</code> <span>string or null</span></dt>
+<dd><p>The room it hangs in, if the maker or the owner said so.</p></dd>
+</div>
+<div>
+<dt><code>model</code> <span>string</span></dt>
+<dd><p>The maker's name for this kind of frame.</p></dd>
+</div>
+<div>
+<dt><code>width</code> <span>number or null</span></dt>
+<dd><p>Width in pixels of the pictures it takes, if it was noted.</p></dd>
+</div>
+<div>
+<dt><code>height</code> <span>number or null</span></dt>
+<dd><p>Height in pixels of the pictures it takes, if it was noted.</p></dd>
+</div>
+<div>
+<dt><code>orientation</code> <span>string or null, one of <code>portrait</code>, <code>landscape</code>, <code>square</code></span></dt>
+<dd><p>Follows from the width and height. Null without them.</p></dd>
+</div>
+<div>
+<dt><code>online</code> <span>true or false or null</span></dt>
+<dd><p>Null if the maker doesn't say, or hasn't answered about this frame yet.</p></dd>
+</div>
+<div>
+<dt><code>battery</code> <span>number or null</span></dt>
+<dd><p>Percent.</p></dd>
+</div>
+<div>
+<dt><code>needs_update</code> <span>true or false or null</span></dt>
+<dd><p>True if its firmware is older than on another frame of the same model here. Null if there is none to compare with.</p></dd>
+</div>
+<div>
+<dt><code>checked_at</code> <span>time or null</span></dt>
+<dd><p>When the maker last answered about this frame.</p></dd>
+</div>
+<div>
+<dt><code>last_changed_at</code> <span>time or null</span></dt>
+<dd><p>When its picture was last seen to change. Null if not since the relay was set up.</p></dd>
+</div>
+<div>
+<dt><code>last_changed_by</code> <span>string or null, one of <code>relay</code>, <code>elsewhere</code></span></dt>
+<dd><p>Who made that change: the relay, or something else such as the maker's app.</p></dd>
+</div>
+<div>
+<dt><code>next_send_at</code> <span>time</span></dt>
+<dd><p>The earliest time at which a new picture could be sent.</p></dd>
+</div>
+<div>
+<dt><code>last_sent</code> <span>object or null</span></dt>
+<dd><p>A receipt for the last picture the relay sent. If <code>last_changed_by</code> is <code>elsewhere</code>, something else is probably showing.</p><dl>
+<div>
+<dt><code>task_id</code> <span>string</span></dt>
+<dd><p>The task's id.</p></dd>
+</div>
+<div>
+<dt><code>etag</code> <span>string</span></dt>
+<dd><p>SHA-256, in hex, of the text given as <code>image_url</code> or <code>image_base64</code>, exactly as it was given. It doesn't say what the picture looks like.</p></dd>
+</div>
+<div>
+<dt><code>reference</code> <span>string or null</span></dt>
+<dd><p>What the sender calls the picture.</p></dd>
+</div>
+<div>
+<dt><code>sent_at</code> <span>time or null</span></dt>
+<dd><p>When it was last handed to the maker. Null before that, and again while it waits for another try.</p></dd>
+</div>
+</dl></dd>
+</div>
+<div>
+<dt><code>maker_fields</code> <span>object</span></dt>
+<dd><p>Whatever else the maker reports about it, by the maker's own names.</p></dd>
+</div>
+<div>
+<dt><code>max_file_bytes</code> <span>number</span></dt>
+<dd><p>The most bytes a file given as <code>image_base64</code> may have, counted before the encoding.</p></dd>
+</div>
+<div>
+<dt><code>task</code> <span><a href="#task-fields">Task</a> or null</span></dt>
+<dd><p>The picture waiting or being sent, or else the last one. If one waits while another is being sent, this is the one that waits.</p></dd>
+</div>
+<div>
+<dt><code>picture_key</code> <span>string or null</span></dt>
+<dd><p>A name for the picture that the maker reports as current. It stays the same for as long as that picture does, and another picture has another one. The same picture on another frame has another one too. Null when the maker doesn't say. It doesn't say which task the picture came from. While a picture is being sent, this can be behind the one of the current picture.</p></dd>
+</div>
+<div>
+<dt><code>offline_since</code> <span>time or null</span></dt>
+<dd><p>When the relay first found the frame offline, if the maker has said so in every answer since. The relay looks about every 12 hours when nobody asks, so the frame may have gone offline earlier. Null if the last answer didn't say that it is offline, and for a frame that came back to the account, until the next answer.</p></dd>
+</div>
+<div>
+<dt><code>checks_failing_since</code> <span>time or null</span></dt>
+<dd><p>When the relay first failed to get this frame's state from the maker, if it has failed every time since. Until it works again, <code>online</code>, <code>battery</code> and <code>offline_since</code> are from <code>checked_at</code>. Null if the last try worked.</p></dd>
+</div>
+<div>
+<dt><code>offline_is_normal</code> <span>true or false</span></dt>
+<dd><p>True for a frame that is often offline in daily use, such as a TV that is off or being watched. Then there is no need to tell its owner.</p></dd>
+</div>
+</dl>
+</section>
+<section aria-labelledby="currentpicture-fields">
+<h3 id="currentpicture-fields">CurrentPicture</h3>
+
+<dl>
+<div>
+<dt><code>frame_id</code> <span>string</span></dt>
+<dd><p>The frame's id. It stays the same when the frame is renamed.</p></dd>
+</div>
+<div>
+<dt><code>image_url</code> <span>string or null</span></dt>
+<dd><p>The maker's own link to its copy of the picture, as it is. Anyone who has it can open the picture until it expires. It may contain the maker's own id for the frame, so treat it as private.</p></dd>
+</div>
+<div>
+<dt><code>image_url_expires_at</code> <span>time or null</span></dt>
+<dd><p>When the link stops working. Null without a link.</p></dd>
+</div>
+<div>
+<dt><code>last_changed_at</code> <span>time or null</span></dt>
+<dd><p>When its picture was last seen to change. Null if not since the relay was set up.</p></dd>
+</div>
+<div>
+<dt><code>last_changed_by</code> <span>string or null, one of <code>relay</code>, <code>elsewhere</code></span></dt>
+<dd><p>Who made that change: the relay, or something else such as the maker's app.</p></dd>
+</div>
+<div>
+<dt><code>picture_key</code> <span>string or null</span></dt>
+<dd><p>A name for the picture that the maker reports as current. It stays the same for as long as that picture does, and another picture has another one. The same picture on another frame has another one too. Null when the maker doesn't say. It doesn't say which task the picture came from. It is the same as the frame's <code>picture_key</code>, except while a picture is being sent, when the frame's can be behind.</p></dd>
+</div>
+</dl>
+</section>
+<section aria-labelledby="task-fields">
+<h3 id="task-fields">Task</h3>
+<p>One picture on its way to one frame.</p>
+<dl>
+<div>
+<dt><code>task_id</code> <span>string</span></dt>
+<dd><p>The task's id.</p></dd>
+</div>
+<div>
+<dt><code>frame_id</code> <span>string</span></dt>
+<dd><p>The frame's id. It stays the same when the frame is renamed.</p></dd>
+</div>
+<div>
+<dt><code>state</code> <span>string</span></dt>
+<dd><ul>
+<li><code>waiting</code>: waits to be sent, because the frame rests, is offline, or the day's calls are used up. A task can come back to this from <code>sending</code> or <code>sent</code> when sending has to be tried again.</li>
+<li><code>sending</code>: on its way to the maker.</li>
+<li><code>sent</code>: the maker accepted it and the frame draws it, or the maker's answer was lost and the relay watches whether the frame changes. <code>message</code> says which.</li>
+<li><code>probably_showing</code>: the maker reports it as the current picture. Only a look at the wall proves it.</li>
+<li><code>unconfirmed</code>: it was sent, but the maker never reported it as the current picture.</li>
+<li><code>failed</code>: it can't be sent. <code>message</code> says why.</li>
+<li><code>cancelled</code>: cancelled before it was sent.</li>
+<li><code>replaced</code>: a newer picture took its place before it was sent, or before it was tried again.</li>
+</ul></dd>
+</div>
+<div>
+<dt><code>finished</code> <span>true or false</span></dt>
+<dd><p>True once the relay does nothing more for it. Its state can still change once: an <code>unconfirmed</code> picture becomes <code>probably_showing</code> if the frame changes within about 30 minutes after it was sent.</p></dd>
+</div>
+<div>
+<dt><code>message</code> <span>string</span></dt>
+<dd><p>What is going on, for people.</p></dd>
+</div>
+<div>
+<dt><code>etag</code> <span>string</span></dt>
+<dd><p>SHA-256, in hex, of the text given as <code>image_url</code> or <code>image_base64</code>, exactly as it was given. It doesn't say what the picture looks like.</p></dd>
+</div>
+<div>
+<dt><code>reference</code> <span>string or null</span></dt>
+<dd><p>What the sender calls the picture.</p></dd>
+</div>
+<div>
+<dt><code>created_at</code> <span>time</span></dt>
+<dd><p>When the relay took the picture.</p></dd>
+</div>
+<div>
+<dt><code>sends_at</code> <span>time or null</span></dt>
+<dd><p>While it waits: when it will probably be sent. If the frame is offline (see <code>online</code> and <code>offline_since</code> of the frame), this is only when the relay next tries. Otherwise null. If this isn't before <code>send_before</code>, the picture will probably expire.</p></dd>
+</div>
+<div>
+<dt><code>sent_at</code> <span>time or null</span></dt>
+<dd><p>When it was last handed to the maker. Null before that, and again while it waits for another try.</p></dd>
+</div>
+<div>
+<dt><code>finished_at</code> <span>time or null</span></dt>
+<dd><p>When <code>finished</code> became true, or when an <code>unconfirmed</code> picture turned out to be showing. Null until then.</p></dd>
+</div>
+<div>
+<dt><code>send_before</code> <span>time or null</span></dt>
+<dd><p>From when it isn't sent any more, as the sender asked. Null if it doesn't expire.</p></dd>
+</div>
+<div>
+<dt><code>error_code</code> <span>string or null</span></dt>
+<dd><p>Why it is <code>failed</code>. Null in every other state, and when the reason has no name. More may be added.</p>
+<p>The relay tries again for an hour before it fails with one of these. The code is the reason of the last try:</p>
+<ul>
+<li><code>offline</code>: the frame was offline.</li>
+<li><code>rate_limited</code>: the maker asked for fewer requests.</li>
+<li><code>link_unreachable</code>: the picture's link could not be opened.</li>
+<li><code>no_answer</code>: the maker could not be reached.</li>
+<li><code>limit_reached</code>: the relay's calls for the day were used up.</li>
+</ul>
+<p>It also fails with these, at once if the maker says so when the picture is sent, and otherwise after an hour:</p>
+<ul>
+<li><code>bad_picture</code>: the picture can't be opened or read.</li>
+<li><code>file_too_large</code>: the file is too large for the maker.</li>
+<li><code>frame_full</code>: the frame has no room for more pictures.</li>
+<li><code>not_authorized</code>: the maker refused the owner's credentials.</li>
+<li><code>frame_unknown</code>: the frame is no longer in the maker's account.</li>
+<li><code>refused</code>: the maker refused for another reason.</li>
+</ul>
+<p>And with this one when its time is over:</p>
+<ul>
+<li><code>expired</code>: its <code>send_before</code> came before it could be sent.</li>
+</ul></dd>
+</div>
+<div>
+<dt><code>attempts</code> <span>number</span></dt>
+<dd><p>How many tries may have reached the frame. 2 means that it was sent again, because the first try changed nothing. A try that the maker refused doesn't count.</p></dd>
+</div>
+</dl>
+</section>
+<section aria-labelledby="commandanswer-fields">
+<h3 id="commandanswer-fields">CommandAnswer</h3>
+
+<dl>
+<div>
+<dt><code>frame_id</code> <span>string</span></dt>
+<dd><p>The frame's id. It stays the same when the frame is renamed.</p></dd>
+</div>
+<div>
+<dt><code>command</code> <span>string</span></dt>
+<dd><p>The command, as it was given.</p></dd>
+</div>
+<div>
+<dt><code>maker_answer</code> <span>object</span></dt>
+<dd><p>What the maker answered. It accepted the command, no more.</p></dd>
+</div>
+</dl>
+</section>
+<section aria-labelledby="setuplink-fields">
+<h3 id="setuplink-fields">SetupLink</h3>
+
+<dl>
+<div>
+<dt><code>url</code> <span>link</span></dt>
+<dd><p>Where the owner fills in the maker's credentials. It works once, for 15 minutes.</p></dd>
+</div>
+<div>
+<dt><code>expires_at</code> <span>time</span></dt>
+<dd><p>When it stops working.</p></dd>
+</div>
+</dl>
+</section>
+</section>
+<section aria-labelledby="errors">
+<h2 id="errors">Every error</h2>
+<dl>
+<div>
+<dt><code>error</code> <span>object</span></dt>
+<dd><dl>
+<div>
+<dt><code>code</code> <span>string, one of <code>invalid_input</code>, <code>unauthorized</code>, <code>not_allowed</code>, <code>not_found</code>, <code>frame_not_found</code>, <code>task_not_found</code>, <code>not_set_up</code>, <code>resting</code>, <code>too_late</code>, <code>file_too_large</code>, <code>limit_reached</code>, <code>backend_failed</code>, <code>stopped</code>, <code>not_ready</code>, <code>internal</code></span></dt>
+<dd><p>For programs. The answers of each request say which ones it gives. More may be added.</p></dd>
+</div>
+<div>
+<dt><code>message</code> <span>string</span></dt>
+<dd><p>What went wrong, for people.</p></dd>
+</div>
+<div>
+<dt><code>next_step</code> <span>string</span></dt>
+<dd><p>What to do about it, for people.</p></dd>
+</div>
+</dl></dd>
+</div>
+</dl>
+<figure>
+<figcaption>Example error</figcaption>
+<pre><code>{
+  &quot;error&quot;: {
+    &quot;code&quot;: &quot;resting&quot;,
+    &quot;message&quot;: &quot;The frame is still resting after its last change.&quot;,
+    &quot;next_step&quot;: &quot;Try again at 2027-01-01T09:11:20.000Z.&quot;
+  }
+}</code></pre>
+</figure>
+<h3 id="codes">Codes</h3>
+<dl>
+<div>
+<dt id="error-invalid_input"><code>invalid_input</code> <span>400</span></dt>
+<dd><p>The body is not JSON, or something in it is wrong. <code>message</code> says what.</p>
+<p class="from"><a href="#describeFrame">Note a frame's room and size</a></p>
+<p>The body is not JSON, or something in it is wrong. <code>message</code> says what. Also when the <code>request_id</code> was used for another frame or picture, or with other <code>maker_fields</code>. Those must be the same JSON, with the fields in the same order.</p>
+<p class="from"><a href="#sendPicture">Send a picture</a></p>
+<p>The body is not JSON, or something in it is wrong. <code>message</code> says what. Also when the command deletes or resets, or would send a picture.</p>
+<p class="from"><a href="#sendCommand">Send another command</a></p></dd>
+</div>
+<div>
+<dt id="error-unauthorized"><code>unauthorized</code> <span>401</span></dt>
+<dd><p>The API key is missing or wrong.</p>
+<p class="from">Any request</p>
+<dl>
+<div>
+<dt><code>WWW-Authenticate</code> <span>header, string</span></dt>
+<dd><p>How to sign in.</p></dd>
+</div>
+</dl></dd>
+</div>
+<div>
+<dt id="error-not_allowed"><code>not_allowed</code> <span>403</span></dt>
+<dd><p>This key may only look at frames and send pictures.</p>
+<p class="from"><a href="#describeFrame">Note a frame's room and size</a>; <a href="#sendCommand">Send another command</a>; <a href="#createSetupLink">Make a setup link</a></p></dd>
+</div>
+<div>
+<dt id="error-not_found"><code>not_found</code> <span></span></dt>
+<dd><p>An address or method that isn't described here answers 404 with the code <code>not_found</code>, or 403 with <code>not_allowed</code> if the key may not do everything.</p></dd>
+</div>
+<div>
+<dt id="error-frame_not_found"><code>frame_not_found</code> <span>404</span></dt>
+<dd><p>There is no such frame. <code>next_step</code> lists the frames there are. This is also the answer while no maker is connected.</p>
+<p class="from"><a href="#getFrame">Get one frame</a>; <a href="#describeFrame">Note a frame's room and size</a>; <a href="#getCurrentPicture">Get a link to the current picture</a></p>
+<p>There is no such frame. <code>next_step</code> lists the frames there are.</p>
+<p class="from"><a href="#sendPicture">Send a picture</a>; <a href="#sendCommand">Send another command</a></p></dd>
+</div>
+<div>
+<dt id="error-task_not_found"><code>task_not_found</code> <span>404</span></dt>
+<dd><p>There is no such task, or it finished more than 30 days ago and was forgotten.</p>
+<p class="from"><a href="#getTask">Get a task, or wait for it</a>; <a href="#cancelTask">Cancel a task</a></p></dd>
+</div>
+<div>
+<dt id="error-not_set_up"><code>not_set_up</code> <span>409</span></dt>
+<dd><p>No maker is connected yet. Make a setup link for the owner.</p>
+<p class="from"><a href="#listFrames">List the frames</a>; <a href="#sendPicture">Send a picture</a></p>
+<p>No maker is connected yet.</p>
+<p class="from"><a href="#sendCommand">Send another command</a></p></dd>
+</div>
+<div>
+<dt id="error-resting"><code>resting</code> <span>409</span></dt>
+<dd><p>The frame rests until its <code>next_send_at</code>.</p>
+<p class="from"><a href="#sendCommand">Send another command</a></p></dd>
+</div>
+<div>
+<dt id="error-too_late"><code>too_late</code> <span>409</span></dt>
+<dd><p>The picture is being sent or was sent, or the task ended in another way.</p>
+<p class="from"><a href="#cancelTask">Cancel a task</a></p></dd>
+</div>
+<div>
+<dt id="error-file_too_large"><code>file_too_large</code> <span>413</span></dt>
+<dd><p>The file in <code>image_base64</code> is larger than the frame's <code>max_file_bytes</code>.</p>
+<p class="from"><a href="#sendPicture">Send a picture</a></p></dd>
+</div>
+<div>
+<dt id="error-limit_reached"><code>limit_reached</code> <span>429</span></dt>
+<dd><p>The day's calls to the maker are used up, apart from those kept for sending.</p>
+<p class="from"><a href="#getCurrentPicture">Get a link to the current picture</a></p>
+<p>The day's calls to the maker are used up, apart from some that are kept for pictures already sent. <code>next_step</code> says when to try again at the earliest.</p>
+<p class="from"><a href="#sendCommand">Send another command</a></p></dd>
+</div>
+<div>
+<dt id="error-backend_failed"><code>backend_failed</code> <span>502</span></dt>
+<dd><p>The maker didn't answer, or refused.</p>
+<p class="from"><a href="#getCurrentPicture">Get a link to the current picture</a></p>
+<p>The frame is offline, or the maker refused the command or didn't answer. <code>next_step</code> says whether it may have been done all the same.</p>
+<p class="from"><a href="#sendCommand">Send another command</a></p></dd>
+</div>
+<div>
+<dt id="error-stopped"><code>stopped</code> <span>503</span></dt>
+<dd><p>This version of the relay has a serious problem, so it does nothing until the owner upgrades it. Nothing that waits is lost.</p>
+<p class="from">Any request</p></dd>
+</div>
+<div>
+<dt id="error-not_ready"><code>not_ready</code> <span>503</span></dt>
+<dd><p>The owner hasn't set a passphrase of at least 16 characters yet.</p>
+<p class="from">Any request</p></dd>
+</div>
+<div>
+<dt id="error-internal"><code>internal</code> <span>500</span></dt>
+<dd><p>Something unexpected went wrong in the relay. Its log says what.</p>
+<p class="from">Any request</p></dd>
+</div>
+</dl>
+</section>
+</main>
+</div>
+<footer><p><a href="/">Image Frame</a> <a href="https://github.com/mike-north/image-frame">The code</a></p></footer>
+</body>
+</html>

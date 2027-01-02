@@ -127,6 +127,16 @@ in the public domain, and the fonts (Young Serif and Instrument Sans) are under 
 Until anyone can finish the install, its buttons say "Opening soon". Deploy it with
 `pnpm exec wrangler deploy -c home/wrangler.jsonc`.
 
+### The page of the REST API
+
+`home/drafts/api.html` is made from `openapi.json` by `pnpm build:api-page`. Run that after every change to
+`openapi.json`. `pnpm check` fails when the two differ, when a request has no example, or when `openapi.json` has
+something that the page doesn't know how to show. Change `openapi.json` or `scripts/build-api-page.mjs`, never the page.
+
+It is a draft: `home/drafts` isn't deployed. Once anyone can finish the install, move the page to `home/public`, change
+the address in the script, and link to it from the home page. To look at it with its fonts before that, copy it into
+`home/public`, run `pnpm exec wrangler dev -c home/wrangler.jsonc`, and delete the copy afterwards.
+
 ## Releases
 
 [Changesets](https://github.com/changesets/changesets) keeps the version and the changelog.
