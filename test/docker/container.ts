@@ -305,8 +305,9 @@ describe("the container", () => {
       return {
         cwd,
         run: (script: string) =>
-          // As if pasted into a terminal: a command that reads its input would swallow the next one.
-          execFileSync("sh", ["-e"], { cwd, env, encoding: "utf8", input: script }),
+          // As if pasted into a terminal: a command that reads its input would swallow the next one. Unlike
+          // other shells, bash reads no further than the line that it runs.
+          execFileSync("bash", ["-e"], { cwd, env, encoding: "utf8", input: script }),
       };
     };
     spawnSync("docker", ["rm", "--force", name]);
