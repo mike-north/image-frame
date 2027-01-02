@@ -38,7 +38,7 @@ the new one and connect your frames again. [Remove the old one](#removing-it) on
 new one works. In your AI apps, remove only the entry with the old address or command.
 
 **Something doesn't work?** Open `https://<your relay>/owner` and choose "Check my relay". On your own computer,
-run `npx -y image-frame@0.4.0 --check` in a terminal. It says what is wrong and what to
+run `npx -y image-frame@0.4.0 --check` in a terminal (on Windows, in Command Prompt). It says what is wrong and what to
 do about it. It asks your frames nothing, and shows no keys.
 
 <details>
@@ -82,8 +82,9 @@ the credentials.
 | `DEMO_FRAMES` | `true` uses made-up frames, and keeps them apart from your real ones |
 | `VERSION_CHECK` | `off` never looks up versions. See below |
 
-They are environment variables. In Claude Desktop's file, they go in `"env": { }` beside `"args"`. In Claude Code,
-put `--env NAME=value` right after `image-frame`, before the `--`.
+They are environment variables. In Claude Desktop's file, they go in `"env": { }` beside `"args"`. Write a Windows
+folder with forward slashes there, such as `"C:/Users/you/frames"`, because a single backslash breaks the file. In
+Claude Code, put `--env NAME=value` right after `image-frame`, before the `--`.
 
 ### Upgrade on your own computer
 
@@ -124,6 +125,8 @@ there too. Treat a backup of it like a password.
 
 The health check says when a newer version is out, and the owner page says what to do. Change the
 version in `compose.yaml` to it, then run `docker compose up --detach --build`. Your frames, apps and waiting pictures stay.
+The relay can't be reached for some seconds meanwhile. If the new version gives you trouble, go back to the one before
+in the same way, unless that one was stopped.
 
 To know this, the relay reads the same small file as on Cloudflare, once an hour at most (see
 [Upgrading](#upgrading)). That shows the install page your home's internet address, and nothing about you,
