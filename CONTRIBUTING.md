@@ -168,6 +168,19 @@ Dependabot updates both.
 Some versions are updated by hand: pnpm in `package.json`, the apps in `test/clients`, the license texts in
 `scripts/licenses`, and Node, also in the `Dockerfile`.
 
+## The watch over the public pages
+
+The workflow "Watch the public pages" looks at the home page, the install page and `/latest.json` once a day. It
+checks that relays can read `/latest.json`, that the versions named there can be downloaded, and that the links on the
+pages and in the README and the guides lead somewhere. It tries three times before it fails, and the run then says what
+is wrong. Some sites let no program in: the run lists those links, but doesn't fail. Look yourself with
+`node scripts/watch-pages.mjs`.
+
+GitHub tells only one person about a failed run: whoever last changed the time in `.github/workflows/watch-pages.yml`,
+or last turned the workflow on again. It turns the workflow off when nothing has happened in the repo for 60 days.
+
+`pnpm check` tries it on a pretend internet. That also finds a link between our own texts that leads nowhere.
+
 ## Releases
 
 [Changesets](https://github.com/changesets/changesets) keeps the version and the changelog.

@@ -1,0 +1,28 @@
+# Looks at the public pages once a day, as strangers and running relays do. It only reads, and gets no secrets.
+# GitHub tells the person who last changed the time below when a run fails.
+name: Watch the public pages
+on:
+  schedule:
+    # Not on the hour, when GitHub is busiest and starts late.
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: watch-pages
+jobs:
+  watch:
+    # Copies made with the deploy button have other pages.
+    if: github.repository == 'mike-north/image-frame'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: node scripts/watch-pages.mjs

@@ -11,7 +11,7 @@
   },
   "scripts": {
     "check": "pnpm below-1.0 && pnpm test:scripts && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
-    "test:scripts": "node --test scripts/notices.test.mjs",
+    "test:scripts": "node --test scripts/notices.test.mjs scripts/watch-pages.test.mjs",
     "below-1.0": "node --test scripts/below-1.0.test.mjs && node scripts/below-1.0.mjs",
     "lint": "biome check . && validate-api openapi.json",
     "format": "biome check --write .",
