@@ -4,6 +4,8 @@ import { RelayError } from "./errors.ts";
 const MAX_LINK_LENGTH = 4000;
 /** The most characters of the sender's own fields that go into one request to a maker. */
 export const MAX_EXTRA_LENGTH = 100_000;
+/** How deep lists and objects may stand in each other there. Node can't write much deeper ones as JSON. */
+const MAX_DEPTH = 1000;
 const DATA_START = /^data:image\/(jpeg|png);base64,/;
 
 export interface Picture {
@@ -60,6 +62,7 @@ async function takeExtra(
       "Give the picture as image_url or image_base64.",
     );
   }
+  mustNotBeDeep("maker_fields", fields);
   const json = JSON.stringify(fields);
   if (json.length > MAX_EXTRA_LENGTH) {
     throw new RelayError(
@@ -69,6 +72,23 @@ async function takeExtra(
     );
   }
   return { json, etag: await sha256Hex(json) };
+}
+
+/** Refuses what can't be written as JSON again, although it arrived as JSON. */
+export function mustNotBeDeep(name: string, value: unknown): void {
+  let level = [value];
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth > MAX_DEPTH) {
+      throw new RelayError(
+        "invalid_input",
+        `${name} has more than ${MAX_DEPTH} lists or objects inside each other.`,
+        "Send something simpler.",
+      );
+    }
+    level = level.flatMap((each) =>
+      typeof each === "object" && each !== null ? Object.values(each) : [],
+    );
+  }
 }
 
 export async function sha256Hex(text: string): Promise<string> {

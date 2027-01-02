@@ -201,6 +201,12 @@ export function describeApi(open: (options: ApiOptions) => Promise<ApiSetting>):
       await rest();
       const next = (length: number) => ({ command: "next", parameter: "x".repeat(length - 2) });
       expect(await refused("POST", COMMANDS, next(100_001))).toBe("400 invalid_input");
+      // As text, because a list this deep can't be written as JSON here either.
+      const deep = `${"[".repeat(10_000)}${"]".repeat(10_000)}`;
+      const nested = `{"command":"next","parameter":${deep}}`;
+      expect(await refused("POST", COMMANDS, nested)).toBe("400 invalid_input");
+      const fields = `{"image_url":"${LINK}","maker_fields":{"a":${deep}}}`;
+      expect(await refused("POST", PICTURES, fields)).toBe("400 invalid_input");
       expect((await call("POST", COMMANDS, next(100_000))).status).toBe(200);
     });
 

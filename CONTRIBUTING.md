@@ -232,6 +232,21 @@ When a promise is broken, it prints the seed, which repeats the run exactly, and
 that still breaks it. Add that story to `test/queue.cases.ts` with the fix. A change to the made-up maker or to
 the events changes what every seed means, so old seeds are not worth keeping.
 
+## Broken pictures and odd requests
+
+`test/broken.cases.ts` and `test/node/broken.test.ts` throw broken input at a relay with a made-up frame: cut-off
+and mislabelled pictures, requests with wrong types and repeated fields, damaged HTTP, and links whose server is
+slow, endless or goes in circles. No input may cause a failure that the relay didn't foresee, reach the maker
+without having been accepted, or stop the next good picture. `pnpm check` tries a few. After a change to how
+something is read, try more, and begin at another seed:
+
+```sh
+SEED=5000 RUNS=3000 pnpm test:broken
+```
+
+A failure prints the input and its seed. If it looks like a security weakness, tell the maintainer privately, and
+don't put it in an issue, a test or a pull request.
+
 ## Conventions
 
 - Tests never call a real maker. Use `FakeSwitchBot`, which behaves the way the real one was seen to, and

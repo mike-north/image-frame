@@ -56,9 +56,9 @@ export interface Machine {
 
 // ---- Chance
 
-type Random = () => number;
+export type Random = () => number;
 
-function randomFrom(seed: number): Random {
+export function randomFrom(seed: number): Random {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -68,7 +68,7 @@ function randomFrom(seed: number): Random {
   };
 }
 
-function pick<Name extends string>(random: Random, weights: Record<Name, number>): Name {
+export function pick<Name extends string>(random: Random, weights: Record<Name, number>): Name {
   const entries = Object.entries(weights) as [Name, number][];
   let left = random() * entries.reduce((sum, [, weight]) => sum + weight, 0);
   for (const [name, weight] of entries) {
@@ -78,7 +78,7 @@ function pick<Name extends string>(random: Random, weights: Record<Name, number>
   return (entries[0] as [Name, number])[0];
 }
 
-const between = (random: Random, from: number, to: number) =>
+export const between = (random: Random, from: number, to: number) =>
   Math.round(from + random() * (to - from));
 
 /** Often seconds, sometimes an hour: faults hide both in what is close together and in what isn't. */
