@@ -164,7 +164,7 @@ step 1.
    ```
 
    The first time, it shows a link for allowing this. Then it shows your address, such as `https://<this
-   computer>.<your network>.ts.net`. `tailscale funnel reset` ends it again. We haven't tried this tunnel with the
+   computer>.<your network>.ts.net`. `tailscale funnel --https=443 off` ends it again. We haven't tried this tunnel with the
    relay yet. [Tailscale's own guide](https://tailscale.com/docs/features/tailscale-funnel) has more.
 2. In `compose.yaml`, remove the `# ` before `PUBLIC_URL` and `BEHIND_PROXY`, and set `PUBLIC_URL` to your
    address. Do this before you sign in any app, because apps are signed in to that address.
@@ -213,7 +213,8 @@ always set up a new relay.
 
    From then on nothing is sent. This deletes the program, and all that the relay kept: the values that you
    connected your frames with, the waiting pictures, the signed-in apps and the API keys.
-2. **Delete the folder**, with `passphrase.txt` in it. Delete your backups of the relay's data too, because they can
+2. **Delete the folder**, with `passphrase.txt` in it. If other programs use the folder too, delete only
+   `passphrase.txt`, and the relay's part of `compose.yaml`. Delete your backups of the relay's data too, because they can
    open your account at the frames' maker.
 3. **Close the way in from the internet**, if you did step 5. For Tailscale, run `tailscale funnel --https=443 off`. With
    a proxy of your own, take the relay's address out of its settings.

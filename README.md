@@ -35,7 +35,7 @@ Each way has a guide that goes from nothing to your first picture. Each can also
 On Cloudflare and with Docker, your own programs can use [REST](#rest) too. A [Samsung TV](#samsung-the-frame) works
 only from your own computer or with Docker. To move to another place later, turn the old relay off first, then set up
 the new one and connect your frames again. [Remove the old one](#removing-it) once the
-new one works. In your AI apps, remove only the entry with the old address.
+new one works. In your AI apps, remove only the entry with the old address or command.
 
 **Something doesn't work?** Open `https://<your relay>/owner` and choose "Check my relay". On your own computer,
 run `npx -y image-frame@0.4.0 --check` in a terminal. It says what is wrong and what to
