@@ -123,6 +123,8 @@ there too. Treat a backup of it like a password.
 
 The health check says when a newer version is out, and the owner page says what to do. Change the
 version in `compose.yaml` to it, then run `docker compose up --detach --build`. Your frames, apps and waiting pictures stay.
+The relay can't be reached for some seconds meanwhile. If the new version gives you trouble, go back to the one before
+in the same way, unless that one was stopped.
 
 To know this, the relay reads the same small file as on Cloudflare, once an hour at most (see
 [Upgrading](#upgrading)). That shows the install page your home's internet address, and nothing about you,
