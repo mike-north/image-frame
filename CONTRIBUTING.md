@@ -177,7 +177,7 @@ two days. Then revoke it with `npm trust revoke`, and run the script again.
 The workflow "Publish the Docker image" builds the newest release for amd64 and arm64, and puts it on
 GitHub's registry. Only the maintainer starts it, and the first time with "Nothing was ever
 published" ticked. A published version is never replaced. Before a release, put its number in the
-`compose.yaml` of `guides/docker.md`.
+`compose.yaml` of `guides/docker.md` and in `guides/cloud-server.md`.
 
 ## Adding a maker
 
@@ -189,10 +189,17 @@ a device that does more than display art, let `refusal` and `reach` pass only a 
 ## Apps that others wrote
 
 `pnpm test:clients` lets the official SDKs for TypeScript and Python and the MCP Inspector sign in to a relay
-with made-up frames, each from nothing, and has them list the frames and send a picture. With the SDKs
-for TypeScript it also tries a sign-in that expired and one that the owner ended. It needs Python 3.11 or later, and gets the apps from npm
-and PyPI. `pnpm check` leaves it out, and CI runs it. Run it after a change to `src/front.ts`, `src/mcp.ts` or the
+with made-up frames, each from nothing, and has them list the frames and send a picture. With the SDKs for
+TypeScript it also tries a sign-in that expired and one that the owner ended. It needs Python 3.11 or later, and
+gets the apps from npm and PyPI. `pnpm check` leaves it out, and CI runs it. Run it after a change to `src/front.ts`, `src/mcp.ts` or the
 OAuth library, and when you move the apps to newer versions, which are fixed in `test/clients`.
+
+## Issues from people who use it
+
+The forms are in `.github/ISSUE_TEMPLATE`, and all are public. If someone pasted a key, a setup link or a name, tell
+them to replace the key first. Then edit it out, and delete the older version from the edit history, because editing
+alone keeps it. What was in a title goes away only with the issue. Security problems come in privately, as [SECURITY.md](SECURITY.md) says. Don't describe one in an
+issue, a branch or a pull request before the fix is out.
 
 ## The spec
 

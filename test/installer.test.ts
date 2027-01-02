@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import guide from "../guides/cloudflare.md?raw";
 import installer, { type Env } from "../installer/src/index.ts";
 import settings from "../installer/wrangler.jsonc?raw";
 import { tooManyTries } from "../src/guesses.ts";
@@ -213,6 +214,28 @@ describe("the install page", () => {
     ];
     await (await signIn()).text();
     expect(JSON.stringify(uploaded?.metadata)).toContain('"namespace_id":"kv1"');
+  });
+
+  it("makes nothing in the account that the guide doesn't say how to delete", async () => {
+    delete answers["GET /accounts/acc/workers/subdomain"];
+    await (await signIn()).text();
+    // The relay's own address is a setting of the Worker, and goes with it.
+    expect(calls.filter((call) => /^(POST|PUT|PATCH) /.test(call))).toEqual([
+      "PUT /accounts/acc/workers/subdomain",
+      "POST /accounts/acc/storage/kv/namespaces",
+      "PUT /accounts/acc/workers/scripts/image-frame-relay",
+      `POST ${SUBDOMAIN}`,
+    ]);
+    const bindings = uploaded?.metadata.bindings as { type: string }[];
+    expect(bindings.map(({ type }) => type)).toEqual([
+      "durable_object_namespace",
+      "kv_namespace",
+      "secret_text",
+    ]);
+    const wayOut = guide.slice(guide.indexOf("\n## Remove it"));
+    expect(wayOut).toContain("**Delete the relay.**");
+    expect(wayOut).toContain("image-frame-relay-OAUTH_KV");
+    expect(wayOut).toContain(".workers.dev");
   });
 
   it("starts only from its own buttons, not from a link on another site", async () => {
