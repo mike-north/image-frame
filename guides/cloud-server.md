@@ -16,10 +16,11 @@ look after.
 | Address | Needs a domain name. If you have none, a .com costs [about $11 a year](https://porkbun.com/about/domain-cost-calculator) | Comes with one |
 | You look after | The server and its updates | Only the relay |
 
-These prices are from the companies' own pages on 2 January 2027, in the cheapest region and without tax.
+These prices are from the companies' own pages on 2 January 2027, in the cheapest region, and without tax or any free allowance.
 
-> **What was tried:** the plain server's steps, on a clean Debian 13 with made-up frames and a test certificate. Not
-> tried: a rented server, a real certificate, and the steps for Fly.io, which follow its documentation.
+> **What was tried:** the plain server's steps, on a clean virtual machine with Debian 13 and 1 GB of memory, with
+> made-up frames and a test certificate. Not tried: a rented server, a real certificate and a real frame. The steps for
+> Fly.io follow its documentation, and only its settings file was checked with Fly.io's own program.
 
 Both differ from a relay at home:
 
@@ -37,6 +38,8 @@ Both differ from a relay at home:
 - A domain name of yours, such as `example.com`. You use a name under it, such as `relay.example.com`.
 - A SwitchBot AI Art Frame that already works with the SwitchBot app, and has **Cloud Service** turned on there.
   No frame yet? Step 4 has made-up ones.
+- A terminal. The commands for your own computer are for Linux and Mac. On Windows, use them in a
+  [WSL](https://learn.microsoft.com/windows/wsl/install) terminal.
 
 ## 1. Rent a server
 
@@ -194,6 +197,8 @@ pictures, so a second one waits for a while.
 
 ## Look after it
 
+For the commands here and below, sign in to the server again and run `cd image-frame` first.
+
 - **Upgrades:** the owner page says when a newer version is out. Change the version in `compose.yaml`, then run
   `sudo docker compose up --detach --build`. Your frames, apps and waiting pictures stay.
 - **Caddy:** once in a while, run `sudo docker compose pull caddy` and `sudo docker compose up --detach`.
@@ -241,11 +246,13 @@ tried this yet.
      force_https = true
      auto_stop_machines = "off"
 
-     [[http_service.checks]]
-       path = "/health"
-       interval = "1m"
-       timeout = "5s"
-       grace_period = "10s"
+   [checks.relay]
+     type = "http"
+     port = 8787
+     path = "/health"
+     interval = "1m"
+     timeout = "5s"
+     grace_period = "10s"
 
    [[restart]]
      policy = "always"
@@ -255,17 +262,18 @@ tried this yet.
      memory = "256MB"
    ```
 
-4. Make up a passphrase. This makes a random one and shows it. Save it in your password manager:
+4. This makes a random passphrase and shows it. Save it in your password manager:
 
    ```sh
-   LC_ALL=C tr -dc 'a-km-np-z2-9' </dev/urandom | head -c 20 | sed 's/..../&-/g;s/-$//'; echo
+   PASSPHRASE=$(LC_ALL=C tr -dc 'a-km-np-z2-9' </dev/urandom | head -c 20 | sed 's/..../&-/g;s/-$//')
+   echo "$PASSPHRASE"
    ```
 
-5. Make the app, give it the passphrase, and start it:
+5. In the same terminal, make the app, give it the passphrase, and start it:
 
    ```sh
    fly apps create my-relay-name
-   fly secrets set OWNER_PASSPHRASE="<your passphrase>"
+   fly secrets set OWNER_PASSPHRASE="$PASSPHRASE"
    fly deploy --ha=false
    ```
 
@@ -280,12 +288,19 @@ What is different there:
   each machine would be a relay of its own, with its own volume.
 - **It has to stay on.** With `auto_stop_machines` on, the machine sleeps when nobody calls, and waiting pictures
   aren't sent.
-- **The health check** is the one in `fly.toml`. Fly.io doesn't use the one in the `Dockerfile`.
+- **The health check** is the one in `fly.toml`. Fly.io doesn't use the one in the `Dockerfile`. Leave it under
+  `[checks]`: one under `[http_service]` would also cut you off from the owner page when something is wrong.
 - **Wrong passphrases** are counted for all visitors together, because Fly.io puts an address of its own last in
   `X-Forwarded-For`. So a stranger who tries ten wrong ones also keeps you from signing in, for 15 minutes. With a
   passphrase of your own making it can be for the rest of the day. Apps and keys that you already let in keep working.
 
-To upgrade, run `git fetch --tags`, `git checkout v<the new version>` and `fly deploy --ha=false`.
+Run these in the folder with `fly.toml`:
+
+- **To upgrade:** `git fetch --tags`, `git checkout v<the new version>` and `fly deploy --ha=false`. The owner page
+  describes the way for a plain server instead.
+- **From made-up frames to your own:** put the `# ` before `DEMO_FRAMES` again, and run `fly deploy --ha=false`. Then do
+  step 6 again.
+- **To end it:** `fly apps destroy <your app>` deletes the relay and everything that it keeps.
 
 **Other services** work if they run a `Dockerfile` and offer a volume that lasts, one copy that never sleeps, and
 https. The volume belongs at `/data`, and user 1000 must be able to write there.

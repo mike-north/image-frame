@@ -1,7 +1,7 @@
 #!/bin/bash
 # Follows guides/cloud-server.md on a clean Debian 13 virtual machine with 1 GB of memory, made-up frames, and
 # Pebble (Let's Encrypt's own test server) in place of Let's Encrypt. Runs on a GitHub runner with KVM.
-set -ex; cd "$(dirname "$0")"; W=$PWD; G=$W/../guides/cloud-server.md; REV=${1:?commit}
+set -exo pipefail; cd "$(dirname "$0")"; W=$PWD; G=$W/../guides/cloud-server.md; REV=${1:?commit}
 sudo apt-get update -qq; sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils >/dev/null
 curl -sSLo d.qcow2 https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2; qemu-img resize d.qcow2 10G
 ssh-keygen -q -t ed25519 -N '' -f key
@@ -44,8 +44,8 @@ $S 'sudo docker compose -f image-frame/compose.yaml ps; free -m; df -h /'
 curl -sk https://127.0.0.1:15000/roots/0 > root.pem
 health() { for i in $(seq 40); do curl -sS --cacert root.pem https://relay.example.com/health && echo && return; sleep 3; done; $S 'cd image-frame; sudo docker compose logs'; exit 1; }
 health
-npm i --silent playwright-core; export PW=$W/node_modules/playwright-core CHANNEL=chrome GUIDE=$G CA=$W/root.pem IP=127.0.0.2
+npm i --silent --prefix "$W" playwright-core; ls node_modules; export PW=$W/node_modules/playwright-core CHANNEL=chrome GUIDE=$G CA=$W/root.pem IP=127.0.0.2
 PASS=$($S cat image-frame/passphrase.txt) node person.cjs | cut -c1-400 & P=$!
 # While the picture waits, the server restarts, as one does for updates.
-sleep 45; $S sudo reboot || true; sleep 15; up; health
+sleep 45; $S sudo reboot || true; sleep 15; up; $S uptime; health
 wait $P
