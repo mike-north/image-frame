@@ -40,7 +40,7 @@ test("every link between the documents, and from the code to them, leads somewhe
   for (const file of files) {
     const text = readFileSync(file, "utf8");
     const own = file.endsWith(".md") ? [...text.matchAll(/\]\(([^)\s]+)\)/g)] : [];
-    const full = [...text.matchAll(new RegExp(`(${HOME}(?:/blob/main/|#)[\\w./#-]+)`, "g"))];
+    const full = [...text.matchAll(new RegExp(`(${HOME}(?:/blob/main/|#)[\\w./#-]*[\\w-])`, "g"))];
     for (const [, link] of [...own, ...full]) {
       const path = link.replace(`${HOME}/blob/main/`, "/").replace(`${HOME}#`, "/README.md#");
       if (/^[a-z]+:/.test(path)) continue;

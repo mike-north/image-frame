@@ -26,15 +26,17 @@ Each way has a guide that goes from nothing to your first picture. No frame yet?
 | Where it runs | Choose it if | You need |
 | --- | --- | --- |
 | **[Cloudflare](guides/cloudflare.md)** | You want your frames in AI apps on the web or your phone. It is always on, and there is no computer to look after | Free Cloudflare and GitHub accounts |
-| **[Your own computer](guides/own-computer.md)** | You use an AI app on that computer, such as Claude Desktop or Claude Code. It is the quickest to set up | Node 22.19 or later |
+| **[Your own computer](guides/own-computer.md)** | You use an AI app on that computer, such as Claude Desktop or Claude Code. The app starts the relay, so it runs only while the app is open. It is the quickest to set up | Node 22.19 or later |
 | **[Docker](guides/docker.md)** | You have a home server, and want nothing on Cloudflare. For AI apps on the web it also needs an https address | A computer that is always on, with Docker |
 | **[A small cloud server](guides/cloud-server.md)** | You want your frames in AI apps on the web or your phone, but neither Cloudflare nor a computer at home that is always on | A few dollars a month. For a plain server, a domain name too |
 
-The first three cost nothing. A [Samsung TV](guides/samsung.md) works only from your own computer or with Docker at home.
-Your own programs can use the relay everywhere but on your own computer without Docker.
+Cloudflare, your own computer and Docker at home cost nothing. A [Samsung TV](guides/samsung.md) works only from your
+own computer or with Docker at home. Programs of your own can't use a relay that an AI app starts on your computer. They
+can use all the others.
 
 **Something doesn't work?** Your relay often knows why. Each guide has a table of what to do, and how to ask the relay.
-That asks your frames nothing, and shows no keys. If it doesn't help, [ask us](#getting-help).
+That asks your frames nothing, and shows no keys. Versions before 0.4.0 can't do it yet. If it doesn't help,
+[ask us](#getting-help).
 
 **Moving to another place later?** Turn the old relay off first, then set up the new one and connect your frames again.
 [Remove the old one](guides/removing.md) once the new one works. In your AI apps, remove only the entry with the old
@@ -49,11 +51,9 @@ address or command.
 | <a name="samsung-the-frame"></a>Use a Samsung TV | [Samsung The Frame](guides/samsung.md) |
 | <a name="frames-of-several-makers"></a>Use frames of more than one maker | [Frames of several makers](guides/what-apps-can-do.md#frames-of-several-makers) |
 | <a name="reminders-to-charge-a-frame"></a>Be reminded to charge a frame | [Reminders](guides/reminders.md) |
-| <a name="on-your-own-computer"></a>Change a setting, or know what is kept on your own computer | [On your own computer](guides/settings.md#on-your-own-computer) |
-| <a name="run-it-with-docker"></a>Change a setting, or know what is kept with Docker | [With Docker](guides/settings.md#with-docker) |
+| <a name="on-your-own-computer"></a><a name="upgrade-on-your-own-computer"></a>On your own computer: change a setting, know what is kept, or upgrade | [Settings](guides/settings.md#on-your-own-computer), [upgrading](guides/upgrading.md#on-your-own-computer) |
+| <a name="run-it-with-docker"></a><a name="upgrade-with-docker"></a>With Docker: change a setting, know what is kept, or upgrade | [Settings](guides/settings.md#with-docker), [upgrading](guides/upgrading.md#with-docker) |
 | <a name="upgrading"></a>Change to a newer version, or know what a stopped version is | [Upgrading](guides/upgrading.md) |
-| <a name="upgrade-on-your-own-computer"></a>Upgrade on your own computer | [Upgrading on your own computer](guides/upgrading.md#on-your-own-computer) |
-| <a name="upgrade-with-docker"></a>Upgrade with Docker | [Upgrading with Docker](guides/upgrading.md#with-docker) |
 | <a name="keeping-it-safe"></a>Know how your passphrase and credentials are protected | [Keeping it safe](guides/safety.md) |
 | <a name="removing-it"></a>Remove the relay | [Removing it](guides/removing.md) |
 | <a name="what-stays-at-your-frames-maker"></a>Know what stays at your frames' maker after that | [What stays](guides/removing.md#what-stays-at-your-frames-maker) |

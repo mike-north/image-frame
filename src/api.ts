@@ -97,7 +97,7 @@ async function route(relay: Relay, request: Request, rights: KeyRights): Promise
       error: {
         code: "not_found",
         message: "There is nothing at this address.",
-        next_step: "See the REST section of the README.",
+        next_step: "See guides/rest.md in the relay's repository.",
       },
     },
     { status: 404 },
@@ -127,4 +127,4 @@ function parse<Shape extends z.ZodType>(shape: Shape, value: unknown): z.infer<S
 }
 
 const invalid = (message: string) =>
-  new RelayError("invalid_input", message, "See the REST section of the README.");
+  new RelayError("invalid_input", message, "See guides/rest.md in the relay's repository.");

@@ -28,19 +28,22 @@ is older, where to upgrade. That address is left out while the newest version is
 
 ## Stopped versions
 
-If a version turns out to be dangerous, it can be stopped. It then makes no more calls to your frames' maker, and the
-health check, your apps and the owner page say so. Nothing is deleted, and after the upgrade it carries on.
+If a version turns out to be dangerous, it can be stopped. It then makes no more calls to your frames' maker, and your
+apps say so. So do the health check and the owner page, or `--check` on your own computer. Nothing is deleted, and after
+the upgrade it carries on.
 
 ## Looking up versions
 
-To know about newer and stopped versions, the relay reads a small public file on the install page, once an hour at most.
-On your own computer it also does so when it starts. If the file can't be reached, your relay keeps working. The
-relay sends nothing about you, your frames or your version, but the request itself shows a little:
+To know about newer and stopped versions, the relay reads a small public file on the install page, usually once an
+hour at most. After a failure it tries again sooner. If the file can't be reached, your relay keeps working. The relay
+sends nothing about you, your frames or your version, but the request itself shows a little:
 
 - **On Cloudflare,** Cloudflare adds the domain of your relay to every request a Worker makes. The install page doesn't
   store it.
-- **On your own computer and with Docker,** the install page sees your home's internet address and the time.
+- **On your own computer and with Docker,** the install page sees the internet address that the relay has, such as your
+  home's, and the time.
 
 On your own computer and with Docker, the [setting](settings.md) `VERSION_CHECK=off` turns this off. Then you aren't told
 about new versions, and a version that turns out to be dangerous can't be stopped on your relay. One that was already
-stopped stays stopped until you upgrade.
+stopped stays stopped until you upgrade. Turn it off where your network blocks the look-up too, because requests could
+otherwise wait for it for up to 3 seconds.

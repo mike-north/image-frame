@@ -40,12 +40,15 @@ Programs on the same computer can use `http://localhost:8787`. To let others at 
 port as `"8787:8787"`. A key then crosses your network unencrypted. The owner page and sign-in only work
 over https or on the computer itself.
 
+Settings go under `environment:` in `compose.yaml`, with the value in quotes, such as `VERSION_CHECK: "off"`. Then run
+`docker compose up --detach --wait`.
+
 | Setting | What it does |
 | --- | --- |
 | `OWNER_PASSPHRASE_FILE` | A file with the passphrase. `OWNER_PASSPHRASE` takes the passphrase itself |
 | `PUBLIC_URL` | The https address that people and apps use. Set it before you sign in apps, because they are signed in to that address |
 | `BEHIND_PROXY` | `true` if everything reaches the relay through your proxy or tunnel. Wrong passphrases are then counted for each visitor, by the last address in `X-Forwarded-For`. Without it, strangers who try wrong ones lock you out too. Leave it off when there is no proxy, because callers could then fake their address |
-| `VERSION_CHECK` | `off` turns off the look-up of newer versions, which is on by default. Then you aren't told about new versions, and a dangerous version can't be stopped on your relay. Turn it off where your network blocks the look-up too, because requests could otherwise wait for it for up to 3 seconds |
+| `VERSION_CHECK` | `off` never looks up versions. See [Looking up versions](upgrading.md#looking-up-versions) |
 | `DEMO_FRAMES` | `true` uses made-up frames in place of your real ones |
 
 **Everything the relay keeps is in `/data`**: the frames, signed-in apps, keys and waiting pictures. Stopping
