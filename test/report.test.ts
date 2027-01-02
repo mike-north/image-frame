@@ -131,6 +131,7 @@ API keys: 1, last used 4 hours ago`);
     "relay.example",
     "0A1B3CNW123456X",
     "192-168-1-20",
+    "1234-5678-9012",
     "A".repeat(61),
   ])("leaves out a model or firmware like %j", (text) => {
     for (const change of [{ model: text }, { firmware: text }]) {
@@ -140,12 +141,14 @@ API keys: 1, last used 4 hours ago`);
     }
   });
 
-  it.each(["AI Art Frame", "AI Art Frame 13.3", "Samsung The Frame QE55LS03BAUXXU"])(
-    "says the model %s",
-    (model) => {
-      expect(report(withFrame({ model }), {})).toContain(`Frame 1: ${model}, firmware V1.2-3`);
-    },
-  );
+  it.each([
+    "AI Art Frame",
+    "AI Art Frame 13.3",
+    "Samsung The Frame QE55LS03BAUXXU",
+    "Samsung The Frame QE55LS03",
+  ])("says the model %s", (model) => {
+    expect(report(withFrame({ model }), {})).toContain(`Frame 1: ${model}, firmware V1.2-3`);
+  });
 
   it("says that the relay isn't running, where signing in isn't a thing", () => {
     const made = report(FULL, { sleeps: true });

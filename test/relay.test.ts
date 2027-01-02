@@ -727,6 +727,7 @@ describe("the setup link", () => {
     await connect();
     const key = await apiKey("Photo app");
     await signIn();
+    await signIn();
     await SELF.fetch(`${ORIGIN}/api/v1/frames/hall`, {
       method: "PATCH",
       headers: { Authorization: `Bearer ${key}` },
@@ -748,7 +749,7 @@ describe("the setup link", () => {
       "Runs on: Cloudflare",
       "SwitchBot: 1 frame",
       "Frame 1: failed, bad_picture, tries that may have arrived: 1",
-      "Signed-in apps: 1",
+      "Signed-in apps: 2",
       "API keys: 1",
     ]) {
       expect(report).toContain(shown);

@@ -89,9 +89,9 @@ const whenFrom =
 const MODELS = [
   /^(SwitchBot )?AI Art Frame( \d{1,2}(\.\d)?( ?(inch|"|\u2033))?)?$/,
   // Samsung's own code, such as QE55LS03BAUXXU: the kind and size, the series, and the year and country.
-  /^Samsung The Frame( [A-Z]{2}\d{2}LS03[A-Z]{1,8})?$/,
+  /^Samsung The Frame( [A-Z]{2}\d{2}LS03[A-Z]{0,8})?$/,
 ];
-const FIRMWARE = /^V?\d{1,8}([.-]\d{1,4}){0,3}$/i;
+const FIRMWARE = /^V?\d{1,3}([.-]\d{1,3}){0,3}$/i;
 const ADDRESS = /^(\d+[.-]){3}\d+$/;
 
 const only = (text: string | null | undefined, allowed: RegExp[]): string =>
