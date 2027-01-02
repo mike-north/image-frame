@@ -16,7 +16,8 @@ look after.
 | Address | Needs a domain name. If you have none, a .com costs [about $11 a year](https://porkbun.com/about/domain-cost-calculator) | Comes with one |
 | You look after | The server and its updates | Only the relay |
 
-These prices are from the companies' own pages on 2 January 2027, in the cheapest region, and without tax or any free allowance.
+These prices are from the companies' own pages on 2 January 2027, in the cheapest region, and
+without tax or any free allowance.
 
 > **What was tried:** the plain server's steps, on a clean virtual machine with Debian 13 and 1 GB of memory, with
 > made-up frames and a test certificate. Not tried: a rented server, a real certificate and a real frame. The steps for
@@ -44,8 +45,10 @@ Both differ from a relay at home:
 ## 1. Rent a server
 
 1. Create a server with **Debian 13**, at least 1 GB of memory and a public IPv4 address. Let it use an SSH key, not a
-   password. At Lightsail, also [attach a static IP](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-create-static-ip.html),
-   because the address changes otherwise when the server stops.
+   password. Lightsail makes a key for you, and DigitalOcean
+   [explains how to make one](https://docs.digitalocean.com/products/droplets/how-to/add-ssh-keys/). At Lightsail, also
+   [attach a static IP](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-create-static-ip.html), because
+   the address changes otherwise when the server stops.
 2. In the company's firewall settings, let in TCP ports 22, 80 and 443, and nothing else. At Lightsail, 443 is closed
    at first.
 
@@ -60,8 +63,9 @@ nothing answers.
 
 ## 3. Prepare the server
 
-Sign in to the server from your computer. The company says how, and it looks like `ssh admin@relay.example.com`. All
-commands from here to step 5 run there.
+Sign in to the server. Lightsail and DigitalOcean both have a button for it on the server's page, which opens a terminal
+in your browser. From your own terminal it looks like `ssh admin@relay.example.com`, with `root` in place of `admin` at
+DigitalOcean. All commands from here to step 5 run on the server.
 
 Install Docker, and let the server install security updates by itself:
 
