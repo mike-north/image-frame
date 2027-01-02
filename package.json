@@ -18,6 +18,7 @@
     "typecheck": "tsc -p . && tsc -p tsconfig.node.json",
     "test": "vitest run",
     "test:random": "vitest run test/random.test.ts test/node/random.test.ts",
+    "test:year": "node scripts/test-year.mjs",
     "build": "wrangler deploy --dry-run --minify --metafile --outdir dist && node scripts/package-relay.mjs && pnpm build:npm",
     "build:npm": "node scripts/build-npm.mjs",
     "test:npm": "pnpm build:npm && node --test --test-reporter=spec test/npm/package.ts",
