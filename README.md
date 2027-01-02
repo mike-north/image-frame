@@ -198,6 +198,20 @@ To connect one, turn the TV on, open a setup link, and enter the TV's IP address
 whether to allow Image Frame Relay. Choose Allow with its remote. Reserve the address for the TV in your
 router, so that it stays the same.
 
+If it doesn't work:
+
+- **The TV doesn't ask.** Put the relay on the same network as the TV, not on a guest network or another part
+  of it. If you once chose Deny, look for Image Frame Relay in the TV's Device Connection Manager, which is in its
+  settings, and remove it from the list of devices.
+- **The TV doesn't let the relay in any more.** It can forget the relay after a long time without power. Open a
+  new setup link, and choose Allow again.
+- **The TV can't be reached although it is on.** It may have a new address. Open a new setup link and enter that.
+- **Art Mode doesn't answer.** Unplug the TV for a minute.
+- **A picture shows as a grey area.** That was reported for some JPEG files. Try a baseline JPEG, not a
+  progressive one.
+
+Good to know:
+
 - **It never interrupts.** A picture waits while the TV is off or someone is watching. After an hour its
   task fails, as it does for any frame that is offline.
 - **Pictures stay on the TV,** under My Photos, because the relay never deletes. Delete old ones there now
