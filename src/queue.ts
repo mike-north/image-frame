@@ -43,6 +43,7 @@ const STUCK_MS = 10 * MINUTE;
 const UNSURE = "It isn't known yet whether the frame got it.";
 const SILENT = "The frame's maker doesn't say which picture is showing.";
 const LEFT = "The frame is no longer in the account.";
+const RESTORED = "The relay's data was put back from a copy, so this may be an old picture.";
 const REPLACED = "A newer picture for this frame took its place, so this one was not sent.";
 
 export const TASK_STATES = [
@@ -614,6 +615,26 @@ export class FrameQueue {
     }
   }
 
+  /**
+   * Call it when the data is a copy from earlier, before anything else is done. Nobody knows what was sent
+   * since, so nothing of then is sent any more, and each frame rests from the first look at it.
+   */
+  restored(): void {
+    for (const row of this.#tasks("state = 'waiting'")) {
+      this.#finishTask(
+        row,
+        "failed",
+        `${RESTORED} It was not sent. Send it again if you still want it.`,
+      );
+    }
+    for (const row of this.#tasks("state IN ('sending', 'sent')")) {
+      this.#giveUp(row, `${RESTORED} It isn't known whether it is showing.`);
+    }
+    this.#sql.exec(
+      "UPDATE frames SET rested_from = NULL, polled_at = 0, changed_by = NULL, silent = NULL",
+    );
+  }
+
   /** When `tick` next has something to do. Null when there are no frames. */
   nextAt(): number | null {
     const times = this.#frameRows("SELECT * FROM frames")
@@ -734,7 +755,15 @@ export class FrameQueue {
     const row = this.#known(frame.frame_id);
     if (row.rested_from === null) {
       // It can't be known when this picture was drawn, so the rest counts from now.
-      this.#setFrame(frame.frame_id, { image_key: status.image_key, rested_from: now });
+      const { image_key } = status;
+      // After a copy was put back, it is known what was there before.
+      const hasChanged =
+        row.image_key !== null && image_key !== null && image_key !== row.image_key;
+      this.#setFrame(frame.frame_id, {
+        image_key,
+        rested_from: now,
+        ...(hasChanged && { changed_at: now }),
+      });
       return status;
     }
     if (status.image_key === null) {

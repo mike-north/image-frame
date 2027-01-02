@@ -873,7 +873,7 @@
               "expired",
               null
             ],
-            "description": "Why it is `failed`. Null in every other state, and when the reason has no name. More may be added.\n\nThe relay tries again for an hour before it fails with one of these. The code is the reason of the last try:\n- `offline`: the frame was offline.\n- `rate_limited`: the maker asked for fewer requests.\n- `link_unreachable`: the picture's link could not be opened.\n- `no_answer`: the maker could not be reached.\n- `limit_reached`: the relay's calls for the day were used up.\n\nIt also fails with these, at once if the maker says so when the picture is sent, and otherwise after an hour:\n- `bad_picture`: the picture can't be opened or read.\n- `file_too_large`: the file is too large for the maker.\n- `frame_full`: the frame has no room for more pictures.\n- `not_authorized`: the maker refused the owner's credentials.\n- `frame_unknown`: the frame is no longer in the maker's account.\n- `refused`: the maker refused for another reason.\n\nAnd with this one when its time is over:\n- `expired`: its `send_before` came before it could be sent."
+            "description": "Why it is `failed`. Null in every other state, and when the reason has no name. More may be added.\n\nThe relay tries again for an hour before it fails with one of these. The code is the reason of the last try:\n- `offline`: the frame was offline.\n- `rate_limited`: the maker asked for fewer requests.\n- `link_unreachable`: the picture's link could not be opened.\n- `no_answer`: the maker could not be reached.\n- `limit_reached`: the relay's calls for the day were used up.\n\nIt also fails with these, at once if the maker says so when the picture is sent, and otherwise after an hour:\n- `bad_picture`: the picture can't be opened or read.\n- `file_too_large`: the file is too large for the maker.\n- `frame_full`: the frame has no room for more pictures.\n- `not_authorized`: the maker refused the owner's credentials.\n- `frame_unknown`: the frame is no longer in the maker's account.\n- `refused`: the maker refused for another reason.\n\nAnd with this one when its time is over:\n- `expired`: its `send_before` came before it could be sent.\n\nIt fails without a code when the owner put back a backup of the relay in which the picture was waiting. If you still want it, send it again with a new `request_id`."
           },
           "attempts": {
             "type": "number",
@@ -970,7 +970,7 @@
           "last_changed_by": {
             "type": ["string", "null"],
             "enum": ["relay", "elsewhere", null],
-            "description": "Who made that change: the relay, or something else such as the maker's app."
+            "description": "Who made that change: the relay, or something else such as the maker's app. Null if it isn't known, as after the owner put back a backup of the relay."
           },
           "next_send_at": {
             "type": "string",

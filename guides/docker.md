@@ -232,8 +232,8 @@ folder, unless you encrypt it first. Your passphrase isn't in it, and neither is
 
 ### Make a backup
 
-1. See to it that no picture is waiting, because one that waits in the backup would be sent when you bring it back,
-   however old it is then. With a key and the commands of step 4: no frame in the list has a `task` whose `state` is
+1. See to it that no picture is waiting, because one that waits in the backup isn't sent when you bring it back. A
+   backup made by version 0.4.0 would still send it, however old it is. With a key and the commands of step 4: no frame in the list has a `task` whose `state` is
    `waiting`, `sending` or `sent`.
 2. In the folder with `compose.yaml`, run this. It stops the relay for some seconds, because a copy that is made while
    it runs can be damaged.

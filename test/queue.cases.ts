@@ -1031,6 +1031,44 @@ export function queueCases(withSql: WithSql): void {
       });
     });
 
+    test("S22: goes on from a copy without sending what was under way in it", async (t) => {
+      t.behave("ignored");
+      const under = t.send("under way");
+      await t.pass(0);
+      expect(t.state(under)).toBe("sent");
+      const waiting = t.send("waiting");
+      t.restart();
+      t.queue.restored();
+      expect(t.queue.task(under)).toMatchObject({
+        state: "unconfirmed",
+        message: expect.stringContaining("put back from a copy"),
+      });
+      expect(t.state(waiting)).toBe("failed");
+      expect(t.storedPictures()).toBe(0);
+      const next = t.send("new");
+      const other = t.send("for the other", { frame_id: "two" });
+      // The frame may have changed a moment ago, so it rests from the first look.
+      await t.pass(5 * MINUTE);
+      expect(t.sent()).toEqual(["under way"]);
+      await t.pass(5 * MINUTE);
+      for (const task of [next, other]) expect(t.state(task)).toBe("probably_showing");
+      expect(t.sent()).toEqual(["under way", "new", "for the other"]);
+    });
+
+    test("S12: doesn't say after a copy was put back that the relay made the last change", async (t) => {
+      t.send("first");
+      await t.pass(10 * MINUTE);
+      expect(t.queue.frame("one").last_changed_by).toBe("relay");
+      const before = t.queue.frame("one").last_changed_at;
+      t.fake.changeElsewhere("device-one", "https://images.example/other.jpg");
+      t.restart();
+      t.queue.restored();
+      await t.pass(MINUTE);
+      const { last_changed_by, last_changed_at } = t.queue.frame("one");
+      expect(last_changed_by).toBeNull();
+      expect(last_changed_at).not.toBe(before);
+    });
+
     test("is asked again after a restart, and the picture isn't sent again blindly", async (t) => {
       t.maker().hang(only("send"));
       const id = t.send("A");

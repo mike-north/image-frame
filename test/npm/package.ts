@@ -211,6 +211,7 @@ test("the setup page answers only its own computer's name and its own form", asy
 test("goes on with a copy of its folder, as after a backup", async () => {
   const first = await openApp("saved");
   await connect(first);
+  const task = await first.use("send_picture", { frame_id: "hall", image_url: PICTURE });
   await first.close();
   assert.equal(await ended(first.pid), true);
   cpSync(join(home, "saved"), join(home, "restored"), { recursive: true });
@@ -220,6 +221,13 @@ test("goes on with a copy of its folder, as after a backup", async () => {
   // Asks the maker, so it needs the credentials. On a Mac, the key is in the keychain of the same Mac.
   const { image_url } = await second.use("get_current_picture", { frame_id: "hall" });
   assert.match(String(image_url), /^https:/);
+  // S22. The one that isn't a copy still has it.
+  const stateIn = async (app: App) =>
+    (await app.use("wait_for_task", { task_id: task.task_id, max_seconds: 0 })).state;
+  assert.equal(await stateIn(second), "failed");
+  const original = await openApp("saved");
+  assert.equal(await stateIn(original), "waiting");
+  await original.close();
   await second.close();
 });
 

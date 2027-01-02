@@ -242,8 +242,8 @@ describe("the container", () => {
   it("keeps everything when the container is replaced (S15)", async () => {
     docker("rm", name);
     await start("--env", `PUBLIC_URL=${PUBLIC_URL}`);
-    const task = (await api(`/tasks/${taskId}`)) as { reference: string };
-    assert.equal(task.reference, "before the restart");
+    const task = (await api(`/tasks/${taskId}`)) as { reference: string; state: string };
+    assert.deepEqual([task.reference, task.state], ["before the restart", "waiting"]);
     const frames = await withApp((client) =>
       client.callTool({ name: "list_frames", arguments: {} }),
     );
@@ -345,8 +345,9 @@ describe("the container", () => {
       after.run(commands("bring it back"));
       assert.throws(() => after.run(commands("bring it back")), "never over a relay that is there");
       origin = `http://${after.run("docker compose port relay 8787").trim()}`;
-      const task = (await api(`/tasks/${taskId}`)) as { reference: string };
+      const task = (await api(`/tasks/${taskId}`)) as { reference: string; state: string };
       assert.equal(task.reference, "before the restart");
+      assert.equal(task.state, "failed", "S22: nothing that waited in the copy is sent");
       // Asks the maker, so it needs the credentials.
       const shown = await withApp((client) =>
         client.callTool({ name: "get_current_picture", arguments: { frame_id: "hall" } }),
