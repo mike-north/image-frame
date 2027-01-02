@@ -34,7 +34,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:docker
       - run: docker build --platform linux/arm64 .
-  # Apps that others wrote, with fixed versions: the official SDKs and the MCP Inspector.
+  # Apps that others wrote, with fixed versions: the official SDKs and the MCP Inspector. Our lockfile doesn't
+  # cover them, so this job shares no cache with the others.
   clients:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -46,8 +47,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          # Code that our lockfile doesn't cover runs here, so it shares no cache with other jobs.
-          package-manager-cache: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:clients
   # The npm package runs on people's own computers, so it is tried on each kind.
