@@ -78,6 +78,8 @@ Windows and Linux it is in the same folder, which only your user account can rea
 folder, and treat a backup of it like a password. On any of them, a program that you run yourself could get at
 the credentials.
 
+The guide says [what a backup is good for, and how to bring it back](guides/own-computer.md#back-it-up-and-bring-it-back).
+
 | Setting | What it does |
 | --- | --- |
 | `IMAGE_FRAME_FOLDER` | Another folder, as a full path. It must be on this computer's own disk. Choose one that only you can read, above all on Windows, where the relay can't see to that. Don't use one that a relay in Docker uses |
@@ -122,6 +124,8 @@ time.
 
 **Whoever can read `/data` can get your frames' credentials**, because the key that opens them is stored
 there too. Treat a backup of it like a password.
+
+The guide says [what a backup is good for, and how to bring it back](guides/docker.md#back-it-up-and-bring-it-back).
 
 ### Upgrade with Docker
 

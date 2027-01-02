@@ -4,7 +4,15 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -290,6 +298,63 @@ describe("the container", () => {
     assert.equal(docker("inspect", "--format", "{{.State.ExitCode}}", name), "1");
     const { stderr } = spawnSync("docker", ["logs", name], { encoding: "utf8" });
     assert.match(stderr, /can't store its data in \/data any more/);
+  });
+
+  it("comes back from a backup on another computer, with the commands of the guide", async () => {
+    const guide = readFileSync("guides/docker.md", "utf8");
+    const between = (start: string, end: string) => {
+      const text = guide.split(start)[1]?.split(end)[0];
+      assert.ok(text, `The guide has no ${start}`);
+      return text;
+    };
+    const commands = (test: string) =>
+      between(`<!-- test: ${test} -->`, "   ```\n\n").replace("```sh", "");
+    /** A computer with the guide's own compose.yaml. Only the image and the port are others. */
+    const computer = (id: string, passphrase: string, volume = "") => {
+      const cwd = join(folder, id);
+      mkdirSync(cwd);
+      const compose = between("```yaml\n", "```")
+        .replace(/build: .*/, `image: ${image}`)
+        .replace("127.0.0.1:8787:8787", "127.0.0.1::8787")
+        .replace("# DEMO_FRAMES", "DEMO_FRAMES")
+        .replace(/# PUBLIC_URL: .*/, `PUBLIC_URL: ${PUBLIC_URL}`)
+        .replace("\n  relay:\nsecrets:", `\n  relay:${volume}\nsecrets:`);
+      writeFileSync(join(cwd, "compose.yaml"), compose);
+      writeFileSync(join(cwd, "passphrase.txt"), passphrase, { mode: 0o644 });
+      const env = { ...process.env, COMPOSE_PROJECT_NAME: `${name}-${id}` };
+      return {
+        cwd,
+        run: (script: string) =>
+          // As if pasted into a terminal: a command that reads its input would swallow the next one. Unlike
+          // other shells, bash reads no further than the line that it runs.
+          execFileSync("bash", ["-e"], { cwd, env, encoding: "utf8", input: script }),
+      };
+    };
+    spawnSync("docker", ["rm", "--force", name]);
+    const before = computer("before", PASSPHRASE, ` { name: ${name}, external: true }`);
+    const after = computer("after", "a new one, and not a secret either");
+    try {
+      before.run("docker compose up --detach --wait");
+      before.run(commands("make a backup"));
+      const backup = join(before.cwd, "relay-backup.tar");
+      assert.equal(statSync(backup).mode & 0o777, 0o600, "only its owner can read it");
+      assert.match(before.run("docker compose ps"), /\(healthy\)/, "the old relay runs again");
+      before.run("docker compose down");
+
+      renameSync(backup, join(after.cwd, "relay-backup.tar"));
+      after.run(commands("bring it back"));
+      assert.throws(() => after.run(commands("bring it back")), "never over a relay that is there");
+      origin = `http://${after.run("docker compose port relay 8787").trim()}`;
+      const task = (await api(`/tasks/${taskId}`)) as { reference: string };
+      assert.equal(task.reference, "before the restart");
+      // Asks the maker, so it needs the credentials.
+      const shown = await withApp((client) =>
+        client.callTool({ name: "get_current_picture", arguments: { frame_id: "hall" } }),
+      );
+      assert.ok(!shown.isError, JSON.stringify(shown.content));
+    } finally {
+      for (const { run } of [before, after]) run("docker compose down --volumes");
+    }
   });
 
   it("doesn't start without a good passphrase, and says what to do", () => {
