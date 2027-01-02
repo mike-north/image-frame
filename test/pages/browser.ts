@@ -36,9 +36,21 @@ interface Started {
   capabilities: Record<string, unknown>;
 }
 
+/** Taps what is on top at the middle of an element, if that is the element itself. */
+const TAP = `
+const element = document.querySelector(arguments[0]);
+if (!element) return false;
+element.scrollIntoView({ block: "center", behavior: "instant" });
+const { left, top, width, height } = element.getBoundingClientRect();
+const onTop = document.elementFromPoint(left + width / 2, top + height / 2);
+if (!onTop || !element.contains(onTop)) return false;
+setTimeout(() => onTop.click());
+return true;`;
+
 export class Browser {
   /** What the browser says it is. */
   about = "";
+  #kind: Kind | undefined;
   #driver: ChildProcess | undefined;
   #session = "";
 
@@ -46,6 +58,7 @@ export class Browser {
   async open(kind: Kind, still?: string): Promise<void> {
     if (!(kind in KINDS))
       throw new Error(`BROWSER must be one of: ${Object.keys(KINDS).join(", ")}`);
+    this.#kind = kind;
     const { command, wants } = KINDS[kind];
     // The pages are on this computer, so a proxy would only be in the way.
     const env = Object.fromEntries(
@@ -102,8 +115,14 @@ export class Browser {
     await this.#ask("POST", `${await this.#find(selector)}/value`, { text });
   }
 
-  /** A real click, so it fails if something covers the element. */
+  /** Fails if something covers the element. */
   async click(selector: string): Promise<void> {
+    // The driver's own taps on a simulated iPhone say that they worked, but reach no page at all.
+    if (this.#kind === "iphone") {
+      const isReached = await this.run<boolean>(TAP, selector);
+      if (!isReached) throw new Error(`Something covers ${selector}, or it isn't there.`);
+      return;
+    }
     await this.#ask("POST", `${await this.#find(selector)}/click`, {});
   }
 
