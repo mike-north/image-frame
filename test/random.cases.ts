@@ -1064,12 +1064,13 @@ export async function inWorld(
     const world = make(machine);
     // Not with `vi.spyOn`, which remembers each of the many calls.
     const { now } = Date;
+    const { warn, error: complain } = console;
     Date.now = world.wall;
+    console.warn = world.warned;
+    console.error = world.complained;
     vi.stubGlobal("setTimeout", world.setTimeout);
     vi.stubGlobal("clearTimeout", world.clearTimeout);
     vi.stubGlobal("fetch", world.fetch);
-    vi.spyOn(console, "warn").mockImplementation(world.warned);
-    vi.spyOn(console, "error").mockImplementation(world.complained);
     try {
       await run(world, machine);
       outcome = { broken: null, log: world.log };
@@ -1079,8 +1080,8 @@ export async function inWorld(
     } finally {
       await world.end();
       Date.now = now;
+      Object.assign(console, { warn, error: complain });
       vi.unstubAllGlobals();
-      vi.restoreAllMocks();
     }
   });
   return outcome;
