@@ -124,8 +124,7 @@ owner turned the look-up off. It says nothing about who is affected.
 
 `home/` is the page at image-frame.com: plain files and no code of ours on the server. The paintings are
 in the public domain, and the fonts (Young Serif and Instrument Sans) are under the SIL Open Font License.
-Until anyone can finish the install, its buttons say "Opening soon". Deploy it with
-`pnpm exec wrangler deploy -c home/wrangler.jsonc`.
+Deploy it with `pnpm exec wrangler deploy -c home/wrangler.jsonc`.
 
 ## Releases
 
