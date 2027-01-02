@@ -132,6 +132,14 @@ function rowsOf(machine: Machine): Record<string, number> {
   );
 }
 
+/** Pictures may wait for weeks while a version is stopped. That is no growth without end. */
+function waitingBytes(machine: Machine): number {
+  const query =
+    "SELECT coalesce(sum(length(image) + coalesce(length(extra), 0)), 0) AS bytes FROM tasks WHERE ended_at IS NULL";
+  const count = () => Number(machine.sql().exec(query).one().bytes);
+  return machine.uncounted?.(count) ?? count();
+}
+
 export function yearCases(
   name: string,
   span: Span,
@@ -143,7 +151,7 @@ export function yearCases(
     `keeps its promises for ${span.days} days on ${name}, and its storage stays level (S6, S7, S9)`,
     async () => {
       const months: Stock[] = [];
-      /** The bytes of the database at the end of each day. */
+      /** The bytes of the database at the end of each day, without the pictures that wait. */
       const sizes: number[] = [];
       const traits = SWITCHBOT_TRAITS;
       const { broken, log } = await inWorld(
@@ -173,7 +181,7 @@ export function yearCases(
             month = sumOf(month, today);
             given.push(today.given);
             const rows = machine.uncounted?.(() => rowsOf(machine)) ?? rowsOf(machine);
-            sizes.push(machine.size());
+            sizes.push(machine.size() - waitingBytes(machine));
             checkRows(rows, given, span, machine.atHome);
             if ((day + 1) % 30 === 0 || day === span.days - 1) {
               const more = measure(machine);
