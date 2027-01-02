@@ -213,6 +213,7 @@ folder, unless you encrypt it first. Your passphrase isn't in it, and neither is
    ```
 
    It should list `./relay.db`. If it doesn't, no backup was made, and an earlier `relay-backup.tar` is still as it was.
+   Delete `relay-backup.new` then.
 3. Move `relay-backup.tar` to a safe place.
 
 ### Bring it back
@@ -234,12 +235,14 @@ folder, unless you encrypt it first. Your passphrase isn't in it, and neither is
 
    <!-- test: bring it back -->
    ```sh
-   docker compose build
-   docker compose run --rm -T relay sh -c 'test ! -e /data/relay.db && tar -x -C /data' < relay-backup.tar &&
+   docker compose build &&
+     docker compose run --rm -T relay sh -c 'test ! -e /data/relay.db && tar -x -C /data' < relay-backup.tar &&
      docker compose up --detach --wait
    ```
 
-   If it ends without starting the relay, one was already there, or the backup is damaged. Do step 3, and try again.
+   If it doesn't start the relay, read its last lines. When they say that the build failed, run it again. When they say
+   that the relay is unhealthy, `docker compose logs` says why. Otherwise a relay was already there, or the backup is
+   damaged: do step 3, and try again with a good backup.
 5. Open http://localhost:8787/owner , type your passphrase and press **Check my relay**. It should name your frames. If
    their maker refuses the credentials, because you replaced them since the backup, press **Connect my frames**.
 6. The relay is as it was on the day of the backup. If you have removed a key or signed your apps out since then, do
