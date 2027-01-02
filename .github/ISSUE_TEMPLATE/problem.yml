@@ -1,0 +1,81 @@
+name: Something doesn't work
+description: A picture doesn't arrive, a page shows an error, or the setup gets stuck.
+title: "Problem: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everyone on the internet can read what you write here. Never paste:**
+
+        - your passphrase, an API key, or the token, secret or password from your frames' maker
+        - a setup link, the address of your relay, or your home's internet address
+        - a device id, or a link to a picture, because such a link can contain one
+        - names of people, rooms or frames. Write "Frame 1" instead
+        - the folder that your relay's data is in, or an AI app's whole settings file
+
+        Cover these in screenshots and photos too, and show no people or home. Did something get in by accident?
+        [This is what to do](https://github.com/mike-north/image-frame/blob/main/SECURITY.md#if-something-private-got-out).
+  - type: markdown
+    attributes:
+      value: |
+        **Ask your relay first.** It often knows what is wrong. Open its `/owner` page and choose "Check my relay". On your
+        own computer, run the command under "Something doesn't work?" in the
+        [README](https://github.com/mike-north/image-frame#set-it-up). Versions before 0.4.0 don't have this yet.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what came instead? If there was a message, write its words, without names.
+    validations:
+      required: true
+  - type: input
+    id: when
+    attributes:
+      label: Since when, and how often?
+      placeholder: Since yesterday, every time
+  - type: dropdown
+    id: runs
+    attributes:
+      label: Where does your relay run?
+      options:
+        - On Cloudflare
+        - On my own computer (npx image-frame)
+        - With Docker
+        - I don't have one yet
+        - I don't know
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Which version is it?
+      description: It is at the bottom of your relay's `/owner` page, and in your AI app's settings after `image-frame@`. If you can't find it, write "don't know".
+      placeholder: 0.3.2
+    validations:
+      required: true
+  - type: input
+    id: frames
+    attributes:
+      label: Which frames are they?
+      description: The maker and model, such as "SwitchBot AI Art Frame". If it is about setting up, write "none yet".
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Which app did you use?
+      description: The AI app or program that talks to the relay. On your own computer, also say whether it is a Mac, Windows or Linux.
+      placeholder: Claude Desktop on Windows 11
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: What you tried already, or what "Check my relay" says. Take out the names of frames, rooms, apps and keys first, your relay's address, and the line with the folder, which often has your name in it.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: I read it through, and nothing from the list at the top is in it.
+          required: true
