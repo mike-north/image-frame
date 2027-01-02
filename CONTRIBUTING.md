@@ -61,8 +61,8 @@ What they share:
 - `src/setup.ts` is the page behind a setup link.
 - `src/checkup.ts` has the words of "Check my relay". It gets what the relay knows, and says what needs the owner.
 - `src/mcp.ts` and `src/api.ts` are two ways to the same actions.
-- `src/look.ts` is the look of every page, the install page's too. Pages load nothing, so the picture is
-  drawn there and the fonts are the device's own.
+- `src/look.ts` is the look of every page, the install page's too. Pages load nothing, so the
+  fonts are written into the page, from `src/fonts.ts`.
 
 The app stays a single package, because Cloudflare's deploy button doesn't fully support monorepos.
 
@@ -135,7 +135,7 @@ Until anyone can finish the install, its buttons say "Opening soon". Deploy it w
 - To release, run `pnpm changeset version` and merge the result. The Release workflow then makes the
   tag and the GitHub release, with the `relay.js` that `pnpm build` makes. That file ends with the licenses
   of the packages in it, and the build stops if one of them has no license. Some
-  packages bring the code of others along: the licenses of those are in `scripts/licenses`.
+  packages bring the code of others along: the licenses of those, and of the fonts, are in `scripts/licenses`.
 - After a release, copy openapi.json from its tag over `test/api-v1.json`, so that what was added to the
   REST API is promised too.
 

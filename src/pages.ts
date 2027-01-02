@@ -1,15 +1,12 @@
 import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
 import type { Finding } from "./checkup.ts";
-import { PICTURE, STYLE } from "./look.ts";
+import { LOOK_POLICY, STYLE } from "./look.ts";
 import type { ApiKey, KeyRights, SetupForm } from "./relay.ts";
 import { NO_FIX, type VersionInfo } from "./version.ts";
 
 /** Names come from apps and makers, so everything is escaped before it goes into a page. */
 export const escapeHtml = (value: string): string =>
   value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-
-/** What the picture beside the words does: it is larger, still being drawn, or hangs askew. */
-export type Mood = "large" | "drawing" | "fallen" | "";
 
 /** The browser tab's title, where it must say something else than the page's heading. */
 interface PageInit extends ResponseInit {
@@ -21,7 +18,6 @@ export function page(
   title: string,
   body: string,
   { tabTitle = title, ...init }: PageInit = {},
-  mood: Mood = "",
 ): Response {
   const headers = new Headers(init.headers);
   headers.set("Content-Type", "text/html; charset=utf-8");
@@ -32,7 +28,7 @@ export function page(
   if (!headers.has("Content-Security-Policy")) {
     headers.set(
       "Content-Security-Policy",
-      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      `default-src 'none'; ${LOOK_POLICY}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
     );
   }
   return new Response(
@@ -43,10 +39,9 @@ export function page(
 <meta name="robots" content="noindex">
 <title>${escapeHtml(tabTitle)}</title>
 <style>${STYLE}</style>
-<body class="${mood}">
-<div class="wall">${PICTURE}</div>
+<body>
+<header><p>Image Frame Relay</p></header>
 <main>
-<p class="name">Image Frame Relay</p>
 <h1>${escapeHtml(title)}</h1>
 ${body}
 </main>
@@ -89,7 +84,7 @@ export const homePage = (origin: string) =>
   );
 
 export const messagePage = (title: string, message: string, status = 200) =>
-  page(title, `<p>${escapeHtml(message)}</p>`, { status }, status < 400 ? "" : "fallen");
+  page(title, `<p>${escapeHtml(message)}</p>`, { status });
 
 export function consentPage(
   details: ConsentDescription,
@@ -330,8 +325,7 @@ ${
       status,
       ...problemTitle("Connect your frames", message),
       headers: {
-        "Content-Security-Policy":
-          "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "Content-Security-Policy": `default-src 'none'; script-src 'self'; ${LOOK_POLICY}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
       },
     },
   );

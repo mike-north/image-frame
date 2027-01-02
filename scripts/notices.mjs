@@ -60,5 +60,7 @@ export function noticesOf(metafile) {
   if (folders.length === 0)
     throw new Error("No packages found in the bundle, which can't be right.");
   const inside = new Set(files.flatMap((file) => packagesInside(readFileSync(file, "utf8"))));
-  return notices(folders, [...inside], join(import.meta.dirname, "licenses"));
+  // The fonts aren't packages, but their license asks for the same.
+  const fonts = files.includes("src/fonts.ts") ? ["instrument-sans", "young-serif"] : [];
+  return notices(folders, [...inside, ...fonts], join(import.meta.dirname, "licenses"));
 }

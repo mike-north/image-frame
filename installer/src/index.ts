@@ -1,3 +1,4 @@
+import { LOOK_POLICY } from "../../src/look.ts";
 import { escapeHtml, messagePage, page } from "../../src/pages.ts";
 import { sha256Hex } from "../../src/picture.ts";
 import type { Latest } from "../../src/version.ts";
@@ -265,13 +266,10 @@ ${ready ? `<p class="small">Version ${escapeHtml(latest(env).version)} works wit
         ? `<a href="https://github.com/mike-north/image-frame/releases/tag/${escapeHtml(env.RELEASE_TAG)}">What's new</a>`
         : ""
     }<a href="https://github.com/mike-north/image-frame">Read the code</a></p>`,
-    {},
-    "large",
   );
 
-/** The page's first title and its progress have had their time, and the picture is as good as drawn. */
-const FINISHED =
-  "<style>.progress, .early, h1:not(.result), .drawing .blank { display: none; }</style>";
+/** The page's first title and its progress have had their time. */
+const FINISHED = "<style>.progress, .early, h1:not(.result) { display: none; }</style>";
 
 /** Ends the log with how it went. The rest isn't read out by itself. */
 const ending = (title: string) => `${FINISHED}<h1 class="result">${title}</h1></div>`;
@@ -312,23 +310,19 @@ const progressPage = () =>
       headers: {
         "Set-Cookie": cookie("", 0),
         // The page is sent before the relay's address is known.
-        "Content-Security-Policy":
-          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://*.workers.dev; base-uri 'none'; frame-ancestors 'none'",
+        "Content-Security-Policy": `default-src 'none'; ${LOOK_POLICY}; form-action 'self' https://*.workers.dev; base-uri 'none'; frame-ancestors 'none'`,
       },
     },
-    "drawing",
   );
 
 const problem = (message: string) =>
-  `<style>.wall svg { transform: rotate(-7deg) scale(.92); }</style>
-${ending("That didn't work")}<p>${escapeHtml(message)}</p><p><a class="button" href="/">Start again</a></p>`;
+  `${ending("That didn't work")}<p>${escapeHtml(message)}</p><p><a class="button" href="/">Start again</a></p>`;
 
 const problemPage = (message: string, status: number) =>
   page(
     "That didn't work",
     `<p>${escapeHtml(message)}</p><p><a class="button" href="/">Start again</a></p>`,
     { status, headers: { "Set-Cookie": cookie("", 0) } },
-    "fallen",
   );
 
 const cookie = (value: string, seconds: number) =>

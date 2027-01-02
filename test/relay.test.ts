@@ -1,4 +1,4 @@
-import { env, reset, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
+import { env, reset, runInDurableObject, SELF } from "cloudflare:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { version } from "../package.json";
@@ -171,9 +171,17 @@ async function mcpClient(mode: "auto" | "legacy" = "auto"): Promise<Client> {
   return client;
 }
 
+/**
+ * Does what is due, and waits for it. An alarm that is due also goes off by itself, and then
+ * `runDurableObjectAlarm` finds none and returns before the work is done.
+ */
+const alarm = () => runInDurableObject(relay(), (instance) => instance.alarm());
+
 /** Makes the frame rested, so that the next alarm sends. */
 const rest = () =>
-  runInDurableObject(relay(), (_, { storage }) => {
+  runInDurableObject(relay(), async (instance, { storage }) => {
+    // A look that is still under way would start the rest again.
+    await instance.alarm();
     storage.sql.exec("UPDATE frames SET rested_from = 1, image_key = 'images.example/old.jpg'");
   });
 
@@ -182,6 +190,8 @@ describe("an AI app", () => {
     "signs in and sends a picture unchanged (%s protocol)",
     async (mode) => {
       await connect();
+      // The first look at the frame, so that its battery is known.
+      await alarm();
       const client = await mcpClient(mode);
       const list = await client.callTool({ name: "list_frames", arguments: {} });
       expect(list.structuredContent).toMatchObject({
@@ -200,7 +210,7 @@ describe("an AI app", () => {
         },
       });
       const { task_id } = sent.structuredContent as { task_id: string };
-      await runDurableObjectAlarm(relay());
+      await alarm();
       expect(fake.uploads.map(({ image }) => image)).toEqual([LINK]);
       const task = await client.callTool({
         name: "wait_for_task",
@@ -250,7 +260,7 @@ describe("an AI app", () => {
       (await client.callTool({ name, arguments: input })).structuredContent as { task_id: string };
     await rest();
     const { task_id } = await use("send_picture", { frame_id: "hall", image_url: LINK });
-    await runDurableObjectAlarm(relay());
+    await alarm();
     await use("list_frames");
     await use("wait_for_task", { task_id, max_seconds: 0 });
     await use("cancel_task", { task_id });
@@ -301,7 +311,7 @@ describe("an AI app", () => {
     await rest();
     fake.nextUploads.push("network_error");
     answers.push(await use("send_picture", { frame_id: "hall", image_url: LINK }));
-    await runDurableObjectAlarm(relay());
+    await alarm();
     answers.push(await use("list_frames"), await use("describe_frame", { frame_id: "hall" }));
     const key = await apiKey();
     const api = await SELF.fetch(`${ORIGIN}/api/v1/frames`, {
@@ -405,7 +415,7 @@ describe("the health check", () => {
     latest = { ...good, stopped: [version], leaked: [version] };
     await lookAgain();
     const before = makerCalls.length;
-    await runDurableObjectAlarm(relay());
+    await alarm();
     const health = await SELF.fetch(`${ORIGIN}/health`);
     expect(health.status).toBe(503);
     expect(await health.json()).toMatchObject({ status: "stopped", upgrade_url: UPGRADE_URL });
@@ -416,7 +426,7 @@ describe("the health check", () => {
     expect(makerCalls.length).toBe(before);
     latest = { ...good, stopped: [version, "99.0.0"] };
     await lookAgain();
-    await runDurableObjectAlarm(relay());
+    await alarm();
     expect(await call("list_frames")).toContain("No fixed version is out yet");
     const ownerPage = await (await SELF.fetch(`${ORIGIN}/owner`)).text();
     expect(ownerPage).toContain("No fixed version is out yet");
@@ -425,13 +435,13 @@ describe("the health check", () => {
     // When the look-up fails, what was heard last still counts.
     latest = null;
     await lookAgain();
-    await runDurableObjectAlarm(relay());
+    await alarm();
     expect(makerCalls.length).toBe(before);
 
     latest = good;
     await lookAgain();
-    await runDurableObjectAlarm(relay());
-    await runDurableObjectAlarm(relay());
+    await alarm();
+    await alarm();
     expect(fake.uploads.map(({ image }) => image)).toEqual([LINK]);
   });
 
@@ -606,6 +616,17 @@ describe("saving the passphrase", () => {
     const refused = await form("/owner", { passphrase: "not the right one", action: "save" });
     expect(refused.status).toBe(403);
     expect(await refused.text()).not.toContain("new-password");
+  });
+});
+
+describe("the pages", () => {
+  it("load nothing: the fonts are in the page itself", async () => {
+    const page = await SELF.fetch(`${ORIGIN}/owner`);
+    const policy = page.headers.get("Content-Security-Policy");
+    expect(policy).toContain("default-src 'none'; font-src data:;");
+    const html = await page.text();
+    expect(html.match(/url\((?!data:)/g)).toBeNull();
+    expect(html).not.toMatch(/<(img|link|script)\b/);
   });
 });
 
@@ -834,11 +855,8 @@ describe("the REST API", () => {
       });
     }
     await rest();
-    await runDurableObjectAlarm(relay());
-    // The alarm may already have been running by itself.
-    await vi.waitFor(() =>
-      expect(fake.uploads.map(({ image }) => image)).toEqual([given[3]?.image_base64]),
-    );
+    await alarm();
+    expect(fake.uploads.map(({ image }) => image)).toEqual([given[3]?.image_base64]);
     expect(await (await call("frames/hall")).json()).toMatchObject({
       last_sent: { etag: await sha256Hex(given[3]?.image_base64 ?? "") },
     });
@@ -855,7 +873,7 @@ describe("the REST API", () => {
     expect(await post({ big: "x".repeat(100_001) })).toBe(400);
     expect(await post({ matte: "ivory" })).toBe(202);
     await rest();
-    await runDurableObjectAlarm(relay());
+    await alarm();
     expect(fake.uploads).toMatchObject([{ image: LINK, extra: { matte: "ivory" } }]);
   });
 
