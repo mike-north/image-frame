@@ -13,14 +13,17 @@
     "skipLibCheck": true,
     "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
   },
+  "files": ["test/pages/install.ts"],
   "include": ["src", "installer", "test", "vitest.config.ts"],
   "exclude": [
     "dist",
     "node_modules",
     "src/node",
+    "test/clients",
     "test/docker",
     "test/node",
     "test/npm",
+    "test/pages",
     "test/upgrade"
   ]
 }

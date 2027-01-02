@@ -4,52 +4,14 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { PICTURE_FIELDS, SAMSUNG_REACH, samsung } from "../../src/backends/samsung/index.ts";
 import { fenced } from "../../src/fence.ts";
 import { type OpenRelay, openRelay } from "../../src/node/open.ts";
-import { SamsungHome, type SamsungOptions } from "../../src/node/samsung/home.ts";
+import { SamsungHome } from "../../src/node/samsung/home.ts";
 import { LATEST_URL } from "../../src/version.ts";
 import { backendChecks, type PretendMaker } from "../backend.checks.ts";
 import { sealFor } from "../seal.ts";
 import { createCertificate } from "./certificate.ts";
-import { type FakeTv, startTv } from "./fake-tv.ts";
+import { base64, connectTo, isAtHome, JPEG, PNG, times } from "./connect-to-tv.ts";
+import { startTv } from "./fake-tv.ts";
 import { tempFolder } from "./temp.ts";
-
-const JPEG = Buffer.concat([Buffer.from("ffd8ffe0", "hex"), Buffer.alloc(300_000, 7)]);
-const PNG = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(50, 1)]);
-const base64 = (file: Buffer) => ({ kind: "base64" as const, value: file.toString("base64") });
-
-const times = {
-  connectMs: 2000,
-  answerMs: 150,
-  allowMs: 500,
-  storeMs: 300,
-  beforeTransferMs: 1,
-};
-const isAtHome = (address: string) => address === "127.0.0.1";
-
-/** The adapter, the fence and the home side, as a relay puts them together. */
-function connectTo(tv: FakeTv, options: Partial<SamsungOptions> & { address?: string } = {}) {
-  const kept = new Map<string, string>();
-  const secrets = {
-    get: async (name: string) => kept.get(name) ?? null,
-    set: async (name: string, value: string) => void kept.set(name, value),
-  };
-  const start = () => {
-    const home = new SamsungHome({ secrets, times, ports: tv.ports, isAtHome, ...options });
-    const elsewhere = vi.fn(async () => new Response("elsewhere"));
-    const open = async () => ({ address: options.address ?? "127.0.0.1" });
-    const isFrame = (id: string) => id === tv.id;
-    const connection = samsung().connect(
-      open,
-      fenced(SAMSUNG_REACH, isFrame, home.over(elsewhere)),
-    );
-    /** As the relay does during the setup. */
-    const pair = async () => {
-      await connection.pair?.();
-      return connection.listFrames();
-    };
-    return { ...connection, pair, elsewhere, home };
-  };
-  return { ...start(), kept, restart: start };
-}
 
 describe.each([
   ["2021", "2.03", false],
@@ -94,7 +56,7 @@ describe("letting the relay in", () => {
   });
 
   it("says what to do when nobody chooses Allow, and keeps nothing", async () => {
-    const tv = await startTv({ allows: false });
+    const tv = await startTv({ question: "denied" });
     const relay = connectTo(tv);
     await expect(relay.pair()).rejects.toThrow("Nobody chose Allow");
     expect(relay.kept.size).toBe(0);
@@ -303,7 +265,7 @@ describe("when something goes wrong", () => {
     const tv = await startTv();
     const relay = connectTo(tv);
     await relay.pair();
-    tv.artAnswers = false;
+    tv.channel = "no-art-app";
     await expect(relay.send(tv.id, base64(JPEG), {})).rejects.toMatchObject({
       failure: "retry",
       message: expect.stringContaining("doesn't answer"),

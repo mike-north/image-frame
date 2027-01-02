@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem
+    url: https://github.com/mike-north/image-frame/security/policy
+    about: Something lets others reach frames or credentials? Please don't write it in an issue. This says how to report it.

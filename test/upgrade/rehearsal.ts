@@ -21,7 +21,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { after, before, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Browser, chromium, type Page } from "playwright-core";
+import { type Browser, chromium, type Page, webkit } from "playwright-core";
 import { PAGE, RELAY, Stage } from "./stage.ts";
 
 const root = join(import.meta.dirname, "../..");
@@ -114,15 +114,21 @@ describe("a new version", { concurrency: true }, () => {
       });
       const proxy = await stage.open();
       const path = process.env.CHROMIUM;
-      browser = await chromium.launch({
+      const options = {
         proxy: { server: proxy },
-        args: ["--ignore-certificate-errors"],
-        // Chrome would go past the pretend internet.
+        // The browser would go past the pretend internet.
         env: Object.fromEntries(
           Object.entries(process.env).filter(([key]) => !/proxy/i.test(key)),
         ) as Record<string, string>,
-        ...(path ? { executablePath: path } : { channel: "chrome" }),
-      });
+      };
+      // Safari's engine, as Playwright builds it.
+      browser = await (process.env.BROWSER === "webkit"
+        ? webkit.launch(options)
+        : chromium.launch({
+            ...options,
+            args: ["--ignore-certificate-errors"],
+            ...(path ? { executablePath: path } : { channel: "chrome" }),
+          }));
       const context = await browser.newContext({ ignoreHTTPSErrors: true });
       context.setDefaultTimeout(SPARE_MS);
       context.on("request", (request) => {
@@ -135,6 +141,7 @@ describe("a new version", { concurrency: true }, () => {
 
       await stage.offer(old, installPage, settings);
       owner.passphrase = await owner.install(/Your relay is ready/);
+      await owner.movesIn();
       await owner.connectFrames();
       await owner.makeKey();
       await owner.signAppIn();
@@ -223,6 +230,19 @@ class Owner {
     assert.match(text, ending);
     assert.equal(this.#stage.revoked, revoked + 1, "The page didn't give its access back.");
     return /([a-z2-9]{4}-){4}[a-z2-9]{4}/.exec(text)?.[0] ?? "";
+  }
+
+  /** Goes on to the new relay with the install page's button, which takes the passphrase along. */
+  async movesIn(): Promise<void> {
+    const opened = this.#page.waitForEvent("popup");
+    await this.#page.click("text=Open my relay");
+    const relay = await opened;
+    await relay.waitForSelector("text=Save your passphrase");
+    assert.equal(new URL(relay.url()).host, RELAY);
+    assert.equal(await relay.inputValue("input[type=password]"), this.passphrase);
+    await relay.click("text=Continue");
+    await relay.waitForSelector("text=Connect your frames");
+    await relay.close();
   }
 
   /** In the browser, because the page seals the credentials there. */

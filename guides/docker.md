@@ -156,6 +156,8 @@ AI apps on the web or your phone need an https address that the internet can rea
 relay's pages, but needs the passphrase or a key to do anything. So use a long random passphrase, as the one from
 step 1.
 
+No computer that is always on? [Rent a small server](cloud-server.md) instead.
+
 1. Get an address. If you have none, a tunnel is the easiest. With [Tailscale](https://tailscale.com/download),
    which has a free plan, install it on this computer, sign in, and run:
 
@@ -214,6 +216,78 @@ Put the `# ` before `DEMO_FRAMES` again, and run `docker compose up --detach --w
 then, and the relay answers `not_set_up`. Do step 3 again with the values from the SwitchBot app. Your keys and apps
 stay. Your own frames may have other ids, so list them again for your scripts.
 
+## Back it up, and bring it back
+
+**Most people need no backup.** Keep your passphrase in a password manager. If this computer dies, follow this guide
+again on another one: connect your frames again, add your apps again, and make new keys for your programs. You also
+lose the room and size of your frames, if you noted them, the list of earlier pictures, and one that waits. A frame
+that you have renamed can get another id.
+
+A backup keeps all of that, and your keys go on working. An AI app that has used the relay since the backup has to
+sign in again.
+
+**Keep it as safe as a password.** Everything that the relay knows is in it, also the key that opens your frames'
+credentials. Whoever has the file can use your account at the frames' maker. So don't put it in a shared or synced
+folder, unless you encrypt it first. Your passphrase isn't in it, and neither is `compose.yaml`. Keep a copy of both.
+
+### Make a backup
+
+1. See to it that no picture is waiting, because one that waits in the backup would be sent when you bring it back,
+   however old it is then. With a key and the commands of step 4: no frame in the list has a `task` whose `state` is
+   `waiting`, `sending` or `sent`.
+2. In the folder with `compose.yaml`, run this. It stops the relay for some seconds, because a copy that is made while
+   it runs can be damaged.
+
+   <!-- test: make a backup -->
+   ```sh
+   docker compose stop
+   (umask 077; docker compose run --rm -T relay tar -c -C /data . </dev/null > relay-backup.new) &&
+     mv relay-backup.new relay-backup.tar && tar -tf relay-backup.tar
+   docker compose up --detach --wait
+   ```
+
+   It should list `./relay.db`. If it doesn't, no backup was made, and an earlier `relay-backup.tar` is still as it was.
+   Delete `relay-backup.new` then.
+3. Move `relay-backup.tar` to a safe place.
+
+### Bring it back
+
+1. **Turn the old relay off, if its computer still works.** Run `docker compose down` there, without `--volumes`, so
+   that you can still go back to it. Never run both at the same time. They don't know of each other, so your frames
+   wouldn't get their rest. If you are moving, make the backup right before this.
+2. On the new computer, put `compose.yaml`, `passphrase.txt` and `relay-backup.tar` into one folder, and open a
+   terminal there. The version in `compose.yaml` must be the one that made the backup, or a newer one. The passphrase
+   may be a new one. Check the backup: `tar -tf relay-backup.tar` should list `./relay.db`, without an error.
+3. Only if a relay has already run on this computer, from this folder or another one of the same name: remove it, with
+   everything that it keeps. This can't be undone.
+
+   ```sh
+   docker compose down --volumes
+   ```
+
+4. Put the backup in place, and start the relay:
+
+   <!-- test: bring it back -->
+   ```sh
+   docker compose build &&
+     docker compose run --rm -T relay sh -c 'test ! -e /data/relay.db && tar -x -C /data' < relay-backup.tar &&
+     docker compose up --detach --wait
+   ```
+
+   If it doesn't start the relay, read its last lines. When they say that the build failed, run it again. When they say
+   that the relay is unhealthy, `docker compose logs` says why. Otherwise a relay was already there, or the backup is
+   damaged: do step 3, and try again with a good backup.
+5. Open http://localhost:8787/owner , type your passphrase and press **Check my relay**. It should name your frames. If
+   their maker refuses the credentials, because you replaced them since the backup, press **Connect my frames**.
+6. The relay is as it was on the day of the backup. If you have removed a key or signed your apps out since then, do
+   that again now, on the same page.
+7. Let your https address lead to this computer, as in [step 5](#5-let-ai-apps-on-the-web-reach-it). If the address is
+   a new one, change `PUBLIC_URL`, and add the relay to each AI app again. If an app says that it isn't signed in, sign
+   it in again.
+
+Then delete copies of the backup that you don't need any more, and the old relay's data too: run
+`docker compose down --volumes` on the old computer.
+
 ## If something doesn't work
 
 | What you see | What to do |
@@ -222,13 +296,16 @@ stay. Your own frames may have other ids, so list them again for your scripts.
 | The passphrase file can't be read | Run `chmod 644 passphrase.txt`, and start it again |
 | "Too many tries" | Ten wrong passphrases in 15 minutes lock you out. Wait 15 minutes |
 | "port is already allocated" | Another program uses 8787. Change the first number, as in `"127.0.0.1:8788:8787"`, and use it in every address |
+| Cursor on the same computer doesn't finish signing in | Cursor waits for the answer on port 8787, which the relay uses. Give the relay another port, as in the line above |
 | The owner page doesn't open from another computer | It works only on the computer itself, or over https |
 | "This link no longer works" | A link to connect frames works once, for 15 minutes. Start again at `/owner` |
 | The maker refuses the values | Copy the token and the secret key again, and check that they aren't swapped |
 | "Connected, but no frames found" | In the SwitchBot app, turn on Cloud Service for each frame |
 | Anything else | Open `http://localhost:8787/owner`, type your passphrase and press **Check my relay**. It says what is wrong, and what to do |
 
-Next: [settings, backups and upgrades](../README.md#run-it-with-docker) and
+Still stuck? [Ask for help](../README.md#getting-help).
+
+Next: [settings and upgrades](../README.md#run-it-with-docker) and
 [keeping it safe](../README.md#keeping-it-safe).
 
 ## Remove it
