@@ -121,8 +121,12 @@ export class Browser {
     // The same goes for the driver's keys as for its taps, see below.
     if (this.#kind === "iphone") await this.run(FILL, selector, text);
     else await this.#ask("POST", `${await this.#find(selector)}/value`, { text });
-    const typed = await this.run("return document.querySelector(arguments[0]).value", selector);
-    if (typed !== text) throw new Error(`Typing into ${selector} didn't work.`);
+    // Safari says that it has typed a little before the field has it all.
+    for (const end = Date.now() + 5_000; ; await sleep(50)) {
+      const typed = await this.run("return document.querySelector(arguments[0]).value", selector);
+      if (typed === text) return;
+      if (Date.now() > end) throw new Error(`${selector} has "${typed}" in place of "${text}".`);
+    }
   }
 
   /** Fails if something covers the element. */
