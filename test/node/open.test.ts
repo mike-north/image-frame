@@ -1,12 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { statSync } from "node:fs";
+import { cpSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { version } from "../../package.json";
 import { FakeSwitchBot } from "../../src/backends/switchbot/fake.ts";
 import { findings } from "../../src/checkup.ts";
-import { FolderInUseError, openDatabase } from "../../src/node/database.ts";
-import { type OpenOptions, openRelay } from "../../src/node/open.ts";
+import { FolderInUseError, markOf, openDatabase } from "../../src/node/database.ts";
+import { isCopy, type OpenOptions, openRelay } from "../../src/node/open.ts";
 import { readVersionCheck } from "../../src/node/version-check.ts";
 import { setUp } from "../../src/setup.ts";
 import { LATEST_URL } from "../../src/version.ts";
@@ -174,6 +175,116 @@ it.each([
     await opened.close();
   },
 );
+
+/** The second often gets the file number of the one that was deleted, so only the time tells them apart. */
+const putBack = {
+  "beside the old one": (copy: string, folder: string) => {
+    renameSync(folder, `${folder}-old`);
+    cpSync(copy, folder, { recursive: true });
+  },
+  "after the old one was deleted": (copy: string, folder: string) => {
+    rmSync(folder, { recursive: true });
+    cpSync(copy, folder, { recursive: true, preserveTimestamps: true });
+  },
+};
+
+it.each(Object.entries(putBack))(
+  "S22: sends no old picture from a copy that is put back %s, and takes a new one",
+  async (_, put) => {
+    const { folder, fake, open } = setting();
+    const first = open();
+    await connect(first, fake);
+    await pass(10_000);
+    const { task_id } = await first.relay.send(picture);
+    await first.close();
+    cpSync(folder, `${folder}-copy`, { recursive: true });
+
+    const original = open();
+    await pass(10 * MINUTE);
+    const newer = { ...picture, image_url: "https://art.example/newer.png" };
+    await original.relay.send(newer);
+    await pass(20 * MINUTE);
+    await original.close();
+    expect(fake.uploads.map(({ image }) => image)).toEqual([picture.image_url, newer.image_url]);
+
+    put(`${folder}-copy`, folder);
+    // File systems count time in steps of some milliseconds, and nobody starts a relay that soon.
+    await sleep(30);
+    let restored = open();
+    const old = restored.relay.queue.task(task_id);
+    expect(old).toMatchObject({ state: "failed", error_code: null, sent_at: null });
+    expect(old.message).toMatch(/put back from a copy.*not sent/);
+    await pass(60 * MINUTE);
+    expect(fake.uploads).toHaveLength(2);
+    // S12: the newer picture is there now, and the copy can't know whose it is.
+    expect(restored.relay.queue.frame("hall")).toMatchObject({
+      last_changed_by: null,
+      last_sent: null,
+    });
+
+    // From here on it is a relay like any other, also after the next start.
+    const again = await restored.relay.send(picture);
+    await restored.close();
+    restored = open();
+    await pass(20 * MINUTE);
+    expect(restored.relay.queue.task(again.task_id)).toMatchObject({ state: "probably_showing" });
+    expect(fake.uploads).toHaveLength(3);
+    await restored.close();
+  },
+);
+
+it("S15: takes a renamed folder, or data of an older version, for no copy", async () => {
+  const { folder, fake, open } = setting();
+  const first = open();
+  await connect(first, fake);
+  const { task_id } = await first.relay.send(picture);
+  await first.close();
+  renameSync(folder, `${folder}-new`);
+  const renamed = open({ folder: `${folder}-new` });
+  expect(renamed.relay.queue.task(task_id).state).toBe("waiting");
+  renamed.sql.exec("DROP TABLE kept_in");
+  await renamed.close();
+  const upgraded = open({ folder: `${folder}-new` });
+  expect(upgraded.relay.queue.task(task_id).state).toBe("waiting");
+  await upgraded.close();
+});
+
+it.each([
+  [0n, false, false],
+  [0n, true, false],
+  [9n, false, false],
+  [9n, true, true],
+  [5n, false, true],
+])("knows whether the file system says when a file was made (%s, %s)", (time, isNew, isSure) => {
+  const mark = markOf({ ino: 7n, birthtimeNs: time, ctimeNs: 9n }, isNew);
+  expect(mark).toEqual({ number: "7", made: String(time), isSure });
+});
+
+const mark = { number: "7", made: "5", isSure: true };
+it.each([
+  ["the same file", {}, {}, "linux", false],
+  ["another time", {}, { made: "6" }, "linux", true],
+  ["another number, as some file systems give at each start", {}, { number: "8" }, "linux", false],
+  ["another number where a copy keeps the time", {}, { number: "8" }, "darwin", true],
+  ["another number where a copy keeps the time", {}, { number: "8" }, "win32", true],
+  ["a time that wasn't known before", { made: "0", isSure: false }, {}, "linux", false],
+  ["a time that isn't known any more", {}, { made: "0", isSure: false }, "linux", false],
+] as const)("S15: tells a copy from %s", async (_, before, now, platform, expected) => {
+  const { folder, open } = setting();
+  await open().close();
+  const { sql, close } = openDatabase(folder);
+  const last = { ...mark, ...before };
+  sql.exec(
+    "UPDATE kept_in SET number = ?, made = ?, is_sure = ?",
+    last.number,
+    last.made,
+    Number(last.isSure),
+  );
+  expect(isCopy(sql, { ...mark, ...now }, version, platform)).toBe(expected);
+  // Then another version has used this copy, and what waits may be from that time.
+  expect(isCopy(sql, { ...mark, made: "6" }, "0.0.9", platform)).toBe(false);
+  close();
+});
 
 it("tries a picture for a whole hour again after a stop", async () => {
   const { fake, open } = setting();

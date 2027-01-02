@@ -7,7 +7,7 @@ import type { Checkup } from "../checkup.ts";
 import type { Sql, Vault } from "../host.ts";
 import { Relay } from "../relay.ts";
 import type { Upgrade } from "../version.ts";
-import { openDatabase } from "./database.ts";
+import { type FileMark, openDatabase } from "./database.ts";
 import { type LinkOptions, openLinks } from "./links.ts";
 import { SamsungHome, type SamsungOptions } from "./samsung/home.ts";
 
@@ -76,7 +76,7 @@ export function openRelay({
   samsungTvs,
   links,
 }: OpenOptions): OpenRelay {
-  const { sql, store, broken, close } = openDatabase(folder);
+  const { sql, file, store, broken, close } = openDatabase(folder);
   const working = new Set<Promise<unknown>>();
   let timer: NodeJS.Timeout | undefined;
   let wakeAt = Number.POSITIVE_INFINITY;
@@ -181,6 +181,8 @@ export function openRelay({
     relay = open();
     ranLast = still ? (lastVersion(sql) ?? version) : version;
     if (!still) {
+      if (isCopy(sql, file, lastVersion(sql))) relay.queue.restored();
+      noteFile(sql, file);
       noteVersion(sql);
       relay.resume();
     }
@@ -211,6 +213,44 @@ export function openRelay({
   };
 }
 
+/**
+ * Whether the database was copied since the last start, as when a backup is put back. When in doubt it says
+ * no, because a yes costs a waiting picture. So it misses a copy that was written into the old file, a whole
+ * disk that was put back, and one on a file system that doesn't say when a file was made.
+ *
+ * `ranLast` is the version that ran last. One that noted nothing may have used the copy since.
+ */
+export function isCopy(
+  sql: Sql,
+  { number, made, isSure }: FileMark,
+  ranLast: string | null,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  sql.exec(KEPT_IN);
+  const [last] = sql
+    .exec<{ number: string; made: string; is_sure: number; version: string }>(
+      "SELECT number, made, is_sure, version FROM kept_in",
+    )
+    .toArray();
+  if (!last?.is_sure || !isSure || last.version !== ranLast) return false;
+  const keepsTime = platform === "darwin" || platform === "win32";
+  return last.made !== made || (keepsTime && last.number !== number);
+}
+
+function noteFile(sql: Sql, { number, made, isSure }: FileMark): void {
+  sql.exec(
+    "INSERT OR REPLACE INTO kept_in (id, number, made, is_sure, version) VALUES (1, ?, ?, ?, ?)",
+    number,
+    made,
+    Number(isSure),
+    version,
+  );
+}
+
+const KEPT_IN = `CREATE TABLE IF NOT EXISTS kept_in (
+  id INTEGER PRIMARY KEY CHECK (id = 1), number TEXT NOT NULL, made TEXT NOT NULL,
+  is_sure INTEGER NOT NULL, version TEXT NOT NULL
+)`;
 const LAST_RUN =
   "CREATE TABLE IF NOT EXISTS last_run (id INTEGER PRIMARY KEY CHECK (id = 1), version TEXT NOT NULL)";
 

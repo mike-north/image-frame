@@ -148,7 +148,7 @@ maker. Don't put it in a shared or synced folder, unless you encrypt it first.
 To make a copy:
 
 1. Ask your AI app: **"Is a picture waiting for any of my frames?"** Wait until it is done, or cancel it. One that waits
-   in the copy would be sent when you bring it back, however old it is then.
+   in the copy isn't sent when you bring it back. A copy made by version 0.4.0 would still send it, however old it is.
 2. Quit every AI app that uses Image Frame completely. A copy that is made while it runs can be damaged.
 3. Copy the whole folder to a safe place.
 
@@ -157,7 +157,7 @@ To bring it back:
 1. Take Image Frame out of your AI apps on the old computer, if that still works. Never run the old relay and the
    restored one at the same time. They don't know of each other, so your frames wouldn't get their rest.
 2. On the new computer, quit every AI app that uses Image Frame. If the folder is already there, give it another name.
-   Don't copy into it.
+   Don't copy into it, because the relay then can't know that its data is from earlier.
 3. Copy the saved folder to its place, so that the file `relay.db` is directly in `image-frame`. On
    Linux, run `chmod 700 ~/.local/share/image-frame`, so that only you can read it.
 4. Do [step 1](#1-add-it-to-your-ai-app) for your own frames, with the version that you had or a newer one.

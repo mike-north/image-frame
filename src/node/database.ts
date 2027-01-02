@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, mkdirSync, openSync, statSync } from "node:fs";
+import { type BigIntStats, chmodSync, closeSync, mkdirSync, openSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { Sql, SqlRow, SqlRows } from "../host.ts";
@@ -8,8 +8,33 @@ export class FolderInUseError extends Error {
   override readonly name = "FolderInUseError";
 }
 
+/** Tells a file from a copy of it. */
+export interface FileMark {
+  /**
+   * Its number in the file system. A new file can get the number of one that was deleted, and some file
+   * systems give out new numbers each time.
+   */
+  number: string;
+  /** When it was made. On a Mac and Windows, a copy may keep it. */
+  made: string;
+  /** False where the file system doesn't say when. Node then gives nothing, or the time of the last change. */
+  isSure: boolean;
+}
+
+/** Exported for the tests. */
+export const markOf = (
+  { ino, birthtimeNs, ctimeNs }: Pick<BigIntStats, "ino" | "birthtimeNs" | "ctimeNs">,
+  isNew = false,
+): FileMark => ({
+  number: String(ino),
+  made: String(birthtimeNs),
+  // Both times of a file that was just made may be the same.
+  isSure: birthtimeNs > 0n && (isNew || birthtimeNs !== ctimeNs),
+});
+
 export interface Database {
   sql: Sql;
+  file: FileMark;
   /** Makes sure that everything written so far is stored. Throws if it can't be. */
   store(): void;
   /** Resolves when something could not be stored. From then on it refuses everything but closing. */
@@ -31,8 +56,10 @@ export function openDatabase(folder: string): Database {
   }
   const path = join(folder, "relay.db");
   // Made here, because SQLite would let others read it. Its journal gets the same permissions.
+  let isNew = false;
   try {
     closeSync(openSync(path, "wx", 0o600));
+    isNew = true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
@@ -50,6 +77,7 @@ export function openDatabase(folder: string): Database {
   }
   const writes = new Writes(database);
   return {
+    file: markOf(statSync(path, { bigint: true }), isNew),
     sql: toSql(database, writes),
     store: () => writes.store(),
     broken: writes.broken,
