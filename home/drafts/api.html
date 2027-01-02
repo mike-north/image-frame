@@ -25,9 +25,9 @@ h4{margin:2rem 0 .5rem;font-size:1rem}
 strong,b,h3,h4{font-weight:600}
 p,ul,dl{margin:0 0 1rem}
 ul{padding-left:1.25rem}
-code{padding:.1em .3em;border-radius:4px;background:#f8efe9;font:.9em/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
-.skip{position:absolute;left:-99rem;padding:.75rem 1rem;background:#fff}
-.skip:focus{left:1rem;top:1rem;z-index:1}
+code{border-radius:1px;background:#f8efe9;box-shadow:0 0 0 .18em #f8efe9;font:.9em/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.skip{position:absolute;left:1rem;top:1rem;z-index:1;padding:.75rem 1rem;background:#fff}
+.skip:not(:focus){clip-path:inset(50%)}
 header{padding:1.5rem max(1.5rem,calc((100% - 70rem)/2)) 2.5rem;background:#dfa994}
 header p{max-width:38rem;margin:0}
 header p:first-child{margin-bottom:2.5rem;font:400 1.3rem 'Young Serif',Georgia,serif}
@@ -44,7 +44,7 @@ main>section:first-child>h2{margin-top:2.5rem}
 figure{margin:1.25rem 0}
 figcaption{margin-bottom:.35rem;font-size:.95rem;color:#6a5870}
 pre{margin:0;padding:1rem;border-radius:8px;background:#f8efe9;white-space:pre-wrap}
-pre code{padding:0;background:none;font-size:.85rem}
+pre code{background:none;box-shadow:none;font-size:.85rem}
 dl>div{padding:.75rem 0;border-top:1px solid #d9c7d3}
 dt code{font-weight:600}
 dt span code{font-weight:400}
