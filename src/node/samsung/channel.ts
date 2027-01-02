@@ -214,7 +214,12 @@ export async function askToAllow(place: TvPlace): Promise<TvAccess> {
         "The TV refuses Image Frame Relay. Someone may have chosen Deny. Open the Device Connection Manager in the TV's settings, remove Image Frame Relay from its list of devices, and try again.",
       );
     }
-    if (answer === null && channel.isClosed) throw new NoConnectionError();
+    if (answer === null && channel.isClosed) {
+      throw new TvError(
+        "not_authorized",
+        "The TV ended the connection before anyone chose Allow. If it asked, try again and choose Allow with its remote. If it didn't, unplug it for a minute first.",
+      );
+    }
     // A TV also says at once that the time is up if the relay is on another part of the network.
     if (answer === null || answer === "timed-out") {
       throw new TvError(

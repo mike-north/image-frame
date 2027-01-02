@@ -297,10 +297,7 @@ export class SamsungHome {
       const found = await select(art, contentId);
       this.#stored.delete(id);
       if (!found) {
-        throw new TvError(
-          "no_answer",
-          "The TV stored the picture, and then didn't find it. If the TV doesn't show it, send it again.",
-        );
+        throw new TvError("no_answer", "The TV stored the picture, and then didn't find it.");
       }
     } finally {
       art.close();

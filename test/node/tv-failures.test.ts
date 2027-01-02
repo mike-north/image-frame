@@ -97,7 +97,7 @@ describe("the TV's permission", () => {
     ["denied", says("not_authorized", "permanent", "remove Image Frame Relay from its list")],
     ["timed-out", says("not_authorized", "permanent", "not on a guest network")],
     ["never-asked", says("not_authorized", "permanent", "choose Allow with its remote")],
-    ["hangs-up", NO_CONNECTION],
+    ["hangs-up", says("not_authorized", "permanent", "ended the connection")],
   ] as const)(
     "gets no further when the question is %s, and keeps nothing",
     async (question, expected) => {
@@ -256,13 +256,20 @@ describe("the TV's own errors", () => {
         [-10, ART_BUSY],
       ] as const) {
         const tv = await startTv({ version });
-        tv.failsWith.set("api_version", code).set("get_api_version", code);
+        // Each knows only one of the two requests. The newer TV leaves the other one unanswered.
+        tv.failsWith.set(version === "2.03" ? "get_api_version" : "api_version", code);
         const relay = connectTo(tv);
         expect(await failure(relay.pair())).toEqual(expected);
         expect(relay.kept.size).toBe(0);
       }
     },
   );
+
+  it("connects an older TV, whatever its error for the request that it doesn't know", async () => {
+    const tv = await startTv({ version: "2.03" });
+    tv.failsWith.set("api_version", -1);
+    expect(await connectTo(tv).pair()).toHaveLength(1);
+  });
 
   it("stores a picture only once when the TV was busy as it should show it", async () => {
     const { tv, send } = await onError("select_image", -10);

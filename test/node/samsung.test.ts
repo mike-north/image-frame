@@ -190,7 +190,7 @@ describe("keeping a TV to art", () => {
 describe("not disturbing anyone", () => {
   it.each([
     ["someone is watching", { artMode: "off" as const }, "isn't in Art Mode"],
-    ["it is off", { standby: true }, "is off"],
+    ["it is off", { standby: true }, "is off. Switch it on"],
   ])("sends nothing while %s", async (_, state, message) => {
     const tv = await startTv();
     const relay = connectTo(tv);

@@ -288,7 +288,7 @@ function frameFindings(
     found.push({
       kind: "note",
       title: `The relay can't check ${name}`,
-      text: `It started ${since(frame.checks_failing_since)}. ${ASKS_AGAIN} If it goes on, check that the frame still works in its maker's own app.`,
+      text: `It started ${since(frame.checks_failing_since)}. ${ASKS_AGAIN} If it goes on, ${frame.offline_is_normal ? "unplug the frame for a minute" : "check that the frame still works in its maker's own app"}.`,
     });
   }
   if (battery !== null && battery <= LOW_BATTERY) {

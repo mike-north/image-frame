@@ -252,6 +252,8 @@ export function queueCases(withSql: WithSql): void {
       const refused = t.send("A");
       await t.pass(HOUR + MINUTE);
       expect(t.queue.task(refused)).toMatchObject({ ...failed("rate_limited"), attempts: 0 });
+      // What to do about an offline frame would be wrong here.
+      expect(t.queue.task(refused).message).toMatch(/The frame was not changed\.$/);
       t.fake.nextUploads.length = 0;
       t.fake.setOnline("device-one", false);
       const offline = t.send("A");

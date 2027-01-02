@@ -61,7 +61,8 @@ Where it comes from:
 ## Errors with a number
 
 The numbers mean the same in every version, but not every version sends each. With each one, the relay says what
-the owner can do.
+the owner can do. The table is for an error that comes while a picture is being sent. If one comes when the
+relay looks at the TV before that, the picture waits, for an hour at most.
 
 | Number | Meaning | The relay |
 | --- | --- | --- |

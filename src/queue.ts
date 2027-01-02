@@ -1411,7 +1411,7 @@ export class FrameQueue {
   /** What the owner can do. */
   #whenOffline(backend: string): string {
     return this.#options.traits(backend).offlineIsNormal
-      ? "This is normal for a frame that is switched off or in use. Switch it on and let it show art. If it is on, its address at home may have changed: connect it again with the new one."
+      ? "This is normal for a frame that is switched off or in use. Switch it on and let it show art. If it already shows art, its address at home may have changed: connect it again with the new one."
       : "Charge the frame, or check its Wi-Fi.";
   }
 }
