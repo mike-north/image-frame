@@ -52,13 +52,25 @@ async function connect({ relay }: ReturnType<typeof openRelay>, fake: FakeSwitch
   expect(await relay.setUp(secret, "switchbot", sealed)).toEqual({ ok: true, frames });
 }
 
+/** How many pieces of cryptography are under way. They take real time, more on a busy computer. */
+let encrypting = 0;
+const { subtle } = crypto;
+for (const name of Object.keys(SubtleCrypto.prototype) as (keyof SubtleCrypto)[]) {
+  const real = subtle[name].bind(subtle) as (...input: unknown[]) => Promise<unknown>;
+  const counted = (...input: unknown[]) => {
+    encrypting++;
+    return real(...input).finally(() => encrypting--);
+  };
+  Object.assign(subtle, { [name]: counted });
+}
+
 /** Lets the clock run. Each step leaves real time for the cryptography, which no clock controls. */
 async function pass(ms: number, until = () => false) {
   for (let left = ms; left > 0 && !until(); left -= 5000) {
     await vi.advanceTimersByTimeAsync(Math.min(left, 5000));
-    for (let count = 0; count < 5; count++) {
-      await crypto.subtle.digest("SHA-256", new Uint8Array(1));
+    for (let quiet = 0; quiet < 5; quiet++) {
       await new Promise((resolve) => setImmediate(resolve));
+      if (encrypting > 0) quiet = -1;
     }
   }
 }
