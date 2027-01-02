@@ -238,13 +238,14 @@ it("never repeats a command that may have been done", async () => {
   await member.close();
 });
 
-it("keeps its data in the user's own profile, where nothing syncs it", () => {
+it("keeps its data in the user's own profile", () => {
   const folder = (platform: NodeJS.Platform, env = {}) => dataFolder(env, platform, "/home/me");
   expect(folder("darwin")).toBe("/home/me/Library/Application Support/image-frame");
   expect(folder("linux")).toBe("/home/me/.local/share/image-frame");
   expect(folder("linux", { XDG_DATA_HOME: "/data" })).toBe("/data/image-frame");
   expect(folder("linux", { XDG_DATA_HOME: "data" })).toBe("/home/me/.local/share/image-frame");
-  expect(folder("win32", { LOCALAPPDATA: "/local" })).toBe("/local/image-frame");
+  // What Claude Desktop starts may see another AppData than a terminal does.
+  expect(folder("win32", { LOCALAPPDATA: "/local" })).toBe("/home/me/.image-frame");
   expect(folder("linux", { IMAGE_FRAME_FOLDER: "/own" })).toBe("/own");
   expect(() => folder("linux", { IMAGE_FRAME_FOLDER: "own" })).toThrow("full path");
 });

@@ -162,14 +162,13 @@ always set up a new relay.
 
    It ends by saying that the item could not be found, because none is left.
 
-   On Windows, this one step needs PowerShell: press the Windows key, type `powershell` and press Enter. Then run:
+   On Windows, run this in Command Prompt:
 
-   ```powershell
-   Remove-Item -Recurse -Force "$env:LOCALAPPDATA\image-frame"
-   Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Packages\*\LocalCache\Local\image-frame"
+   ```bat
+   rmdir /s /q "%USERPROFILE%\.image-frame"
    ```
 
-   Windows may keep the files of some apps in the second place. It is fine if one of the two isn't found.
+   If it can't find the folder, there is nothing left to delete.
 
    On Linux:
 
