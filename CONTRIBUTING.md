@@ -30,7 +30,7 @@ One code base runs on Cloudflare and in Node. Everything in `src/` is shared, ex
   `openRelay` in `src/node/open.ts` puts them together.
 - `src/node/samsung/` talks to Samsung TVs at home. The adapter in `src/backends/samsung/` is like any
   other, but calls an address that exists nowhere, and `home.ts` answers it. `channel.ts` holds the only
-  list of what a TV is ever asked.
+  list of what a TV is ever asked. `TVS.md` lists how these TVs are known to behave and to fail, and who says so.
 - `src/download.ts` with `src/node/links.ts` is the only code that opens a sender's link, so a change to
   either needs a review of its own.
 - `src/node/docker.ts` is what the container runs, on `src/node/serve.ts`: Node's own web server, and a
