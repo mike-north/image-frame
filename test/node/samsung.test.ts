@@ -58,7 +58,7 @@ describe("letting the relay in", () => {
   it("says what to do when nobody chooses Allow, and keeps nothing", async () => {
     const tv = await startTv({ question: "denied" });
     const relay = connectTo(tv);
-    await expect(relay.pair()).rejects.toThrow("Nobody chose Allow");
+    await expect(relay.pair()).rejects.toThrow("Device Connection Manager");
     expect(relay.kept.size).toBe(0);
   });
 
@@ -190,7 +190,7 @@ describe("keeping a TV to art", () => {
 describe("not disturbing anyone", () => {
   it.each([
     ["someone is watching", { artMode: "off" as const }, "isn't in Art Mode"],
-    ["it is off", { standby: true }, "is off"],
+    ["it is off", { standby: true }, "is off. Switch it on"],
   ])("sends nothing while %s", async (_, state, message) => {
     const tv = await startTv();
     const relay = connectTo(tv);

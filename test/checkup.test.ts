@@ -123,7 +123,12 @@ describe("the check-up", () => {
     [
       "a frame that can't be checked",
       frame({ checks_failing_since: before(HOUR) }),
-      /^note: The relay can't check Hall/,
+      /^note: The relay can't check Hall.*in its maker's own app\.$/,
+    ],
+    [
+      "a TV that can't be checked",
+      frame({ checks_failing_since: before(HOUR), offline_is_normal: true }),
+      /^note: The relay can't check Hall.*unplug the frame for a minute\.$/,
     ],
     ["a low battery", frame({ battery: 9 }), /^todo: Hall needs charging.*at 9% 3 hours ago/],
     ["old software", frame({ needs_update: true }), /^note: Hall has older software/],

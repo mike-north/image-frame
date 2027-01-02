@@ -942,5 +942,6 @@ export function randomCases(name: string, seeds: Seeds, withMachine: WithMachine
     ];
     expect(once.log.length).toBeGreaterThan(5);
     expect(again).toEqual(once);
-  });
+    // Some seeds make a long run.
+  }, 60_000);
 }

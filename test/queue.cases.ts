@@ -252,6 +252,8 @@ export function queueCases(withSql: WithSql): void {
       const refused = t.send("A");
       await t.pass(HOUR + MINUTE);
       expect(t.queue.task(refused)).toMatchObject({ ...failed("rate_limited"), attempts: 0 });
+      // What to do about an offline frame would be wrong here.
+      expect(t.queue.task(refused).message).toMatch(/The frame was not changed\.$/);
       t.fake.nextUploads.length = 0;
       t.fake.setOnline("device-one", false);
       const offline = t.send("A");
@@ -856,6 +858,25 @@ export function queueCases(withSql: WithSql): void {
         },
         { offlineIsNormal: true },
       );
+
+      for (const [offlineIsNormal, advice] of [
+        [false, "Charge the frame, or check its Wi-Fi."],
+        [true, "connect it again with the new one."],
+      ] as const) {
+        test(
+          `still says what to do after the last try (${offlineIsNormal ? "a TV" : "a frame"})`,
+          async (t) => {
+            await goOffline(t);
+            const id = t.send("A");
+            await t.pass(HOUR + 2 * MINUTE);
+            const { state, message } = t.queue.task(id);
+            expect(state).toBe("failed");
+            expect(message).toContain("It was tried for an hour. The frame was not changed.");
+            expect(message?.endsWith(advice)).toBe(true);
+          },
+          { offlineIsNormal },
+        );
+      }
 
       test("says nothing of it once the frame is back", async (t) => {
         await goOffline(t);

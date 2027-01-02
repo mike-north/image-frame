@@ -130,7 +130,10 @@ export class FakeTv {
       this.visits.push(`${request.method} ${request.url}`);
       response.end(JSON.stringify(this.#describe()));
     });
-    this.#channel = createSecureServer(this.certificate);
+    this.#channel = createSecureServer(this.certificate, (request, response) => {
+      this.visits.push(`${request.method} ${request.url}`);
+      response.writeHead(404).end();
+    });
     const sockets = new WebSocketServer({ noServer: true });
     this.#channel.on("upgrade", (request, socket, head) => {
       if (this.silent) return;
