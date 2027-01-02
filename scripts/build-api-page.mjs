@@ -75,6 +75,14 @@ function known(part, place, names) {
     }
   }
 }
+/** The page takes this for granted, so it can't say anything else. */
+function mustBe(value, expected, what) {
+  if (JSON.stringify(value) !== JSON.stringify(expected)) {
+    throw new Error(
+      `The page says that ${what}, which openapi.json no longer does. Teach it in ${SELF}.`,
+    );
+  }
+}
 const SELF = "scripts/build-api-page.mjs";
 
 export function buildPage(api) {
@@ -104,6 +112,9 @@ export function buildPage(api) {
       place,
       "type anyOf oneOf items format enum minimum maximum minLength maxLength default description example properties required additionalProperties",
     );
+    if (schema.additionalProperties !== undefined) {
+      mustBe(schema.additionalProperties, true, `${place} can hold anything`);
+    }
     if (schema.anyOf) return list(schema.anyOf.map((each) => typeOf(each, place)));
     const types = [schema.type ?? "anything"].flat();
     const words = types.map((type) => {
@@ -153,6 +164,9 @@ export function buildPage(api) {
       if (!asked && !needed)
         throw new Error(`${place}.${name} can be missing, and the page doesn't say so.`);
       const inner = part.type === "array" ? part.items : part;
+      // A list's own fields are shown below it, so nothing looks at what else its items say.
+      if (inner !== part && inner.properties)
+        known(inner, `${place}.${name}`, "type required properties");
       const inside = inner.properties ? fields(inner, `${place}.${name}`, asked) : "";
       return item(name, about, part.description, inside);
     });
@@ -214,6 +228,7 @@ export function buildPage(api) {
     let sent = "";
     if (body) {
       known(body, `${id}'s body`, "required content");
+      mustBe(body.required, true, `${id}'s body is needed`);
       const { schema, example } = content(body, `${id}'s body`);
       const whole = follow(schema);
       known(whole, `${id}'s body`, "type description properties required oneOf");
@@ -233,9 +248,11 @@ export function buildPage(api) {
       const place = `${id}'s answer ${status}`;
       known(response, place, "description content headers");
       const { schema, example } = content(response, place);
-      const headers = Object.entries(response.headers ?? {}).map(([name, header]) =>
-        item(name, `header, ${typeOf(header.schema, place)}`, header.description),
-      );
+      const headers = Object.entries(response.headers ?? {}).map(([name, header]) => {
+        known(header, `${place}'s ${name}`, "required description schema");
+        mustBe(header.required, true, `${place}'s ${name} is always there`);
+        return item(name, `header, ${typeOf(header.schema, place)}`, header.description);
+      });
       if (status.startsWith("2")) {
         answers.push(
           `<h4>Answer</h4>\n<p><strong>${status}</strong> ${line(response.description)} Its fields: ${typeOf(schema, place)}.</p>`,
@@ -265,8 +282,8 @@ export function buildPage(api) {
       ),
     );
     return [
-      `<section aria-labelledby="${id}">`,
-      `<h3 id="${id}">${line(operation.summary)}</h3>`,
+      `<section id="${id}">`,
+      `<h3>${line(operation.summary)}</h3>`,
       `<p class="address"><code><b>${method.toUpperCase()}</b> ${escaped(path)}</code></p>`,
       operation.description ? prose(operation.description) : "",
       block(curl, "Example request"),
@@ -317,7 +334,7 @@ export function buildPage(api) {
     const schema = api.components.schemas[name];
     known(schema, name, "type description required properties example");
     objects.push(
-      `<section aria-labelledby="${idOf(name)}-fields">\n<h3 id="${idOf(name)}-fields">${name}</h3>\n${schema.description ? prose(schema.description) : ""}\n${fields(schema, name)}\n</section>`,
+      `<section id="${idOf(name)}-fields">\n<h3>${name}</h3>\n${schema.description ? prose(schema.description) : ""}\n${fields(schema, name)}\n</section>`,
     );
   }
 
@@ -336,7 +353,11 @@ export function buildPage(api) {
     });
     // A code that no request gives is explained in the introduction.
     const said = meanings.size > 0 ? [] : sentences.filter((each) => each.includes(`\`${code}\``));
-    if (means.length + said.length === 0) throw new Error(`Nothing explains the error ${code}.`);
+    for (const each of said) {
+      const [, status] = new RegExp(`(\\d{3}) with (?:the code )?\`${code}\``).exec(each) ?? [];
+      if (status) statuses.add(status);
+    }
+    if (statuses.size === 0) throw new Error(`Nothing explains the error ${code}.`);
     return `<div>\n<dt id="error-${code}"><code>${code}</code> <span>${[...statuses].join(", ")}</span></dt>\n<dd>${[...means, ...said.map((each) => `<p>${line(each)}</p>`)].join("\n")}${headers.size > 0 ? `\n<dl>\n${[...headers].join("\n")}\n</dl>` : ""}</dd>\n</div>`;
   });
 
@@ -347,6 +368,11 @@ export function buildPage(api) {
   if (api.servers.length !== 1 || schemes.length !== 1 || schemes[0].scheme !== "bearer") {
     throw new Error("The page knows only one address and one kind of key.");
   }
+  mustBe(
+    api.security,
+    [{ [Object.keys(api.components.securitySchemes)[0]]: [] }],
+    "each request needs a key",
+  );
   known(schemes[0], "securitySchemes", "type scheme description");
   const variables = Object.entries(server.variables).map(([name, { description }]) =>
     item(`{${name}}`, "", description),
@@ -395,12 +421,12 @@ ${contents.join("\n")}
 </ul>
 </nav>
 <main id="main" tabindex="-1">
-<section aria-labelledby="about">
-<h2 id="about">How it works</h2>
+<section id="about">
+<h2>How it works</h2>
 ${intro}
 </section>
-<section aria-labelledby="address">
-<h2 id="address">Address and key</h2>
+<section id="address">
+<h2>Address and key</h2>
 <p>${line(server.description)}: <code>${escaped(server.url)}</code></p>
 <p>Relays on Cloudflare and in Docker have this API. One that runs with npx has none.</p>
 <dl>
@@ -412,16 +438,16 @@ ${prose(schemes[0].description)}
 ${groups
   .map(
     ({ name, description, all }) =>
-      `<section aria-labelledby="${idOf(name)}">\n<h2 id="${idOf(name)}">${escaped(name)}</h2>\n${description ? prose(description) : ""}${all.map(({ html }) => html).join("\n")}\n</section>`,
+      `<section id="${idOf(name)}">\n<h2>${escaped(name)}</h2>\n${description ? prose(description) : ""}${all.map(({ html }) => html).join("\n")}\n</section>`,
   )
   .join("\n")}
-<section aria-labelledby="answers">
-<h2 id="answers">Fields of the answers</h2>
+<section id="answers">
+<h2>Fields of the answers</h2>
 <p>Every field is always there. Times are text, as in the examples.</p>
 ${objects.join("\n")}
 </section>
-<section aria-labelledby="errors">
-<h2 id="errors">Every error</h2>
+<section id="errors">
+<h2>Every error</h2>
 ${fields(error, "Error")}
 ${block(pretty(error.example), "Example error")}
 <h3 id="codes">Codes</h3>

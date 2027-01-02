@@ -30,8 +30,7 @@ const operations = Object.values(api.paths).flatMap(({ parameters, ...methods })
 );
 
 /** The part of the page about one request, field list or error. */
-const partAbout = (id) =>
-  page.split(`<section aria-labelledby="${id}">`)[1]?.split("</section>")[0];
+const partAbout = (id) => page.split(`<section id="${id}">`)[1]?.split("</section>")[0];
 
 test("every request is there, with an example to copy, its answer and its errors", () => {
   assert.equal(operations.length, 9);
@@ -55,7 +54,7 @@ test("every request is there, with an example to copy, its answer and its errors
 test("every error code is explained, and so is every code of a failed task", () => {
   for (const code of api.components.schemas.Error.properties.error.properties.code.enum) {
     const about = page.split(`<dt id="error-${code}">`)[1]?.split("</dd>")[0];
-    assert.match(about ?? "", /<dd><p>.{10}/, code);
+    assert.match(about ?? "", /<span>\d{3}.*<dd><p>.{10}/s, code);
   }
   for (const code of api.components.schemas.Task.properties.error_code.enum.filter(Boolean)) {
     assert.ok(partAbout("task-fields").includes(`<li><code>${code}</code>: `), code);
@@ -115,7 +114,7 @@ test("works without scripts, and every link on the page leads somewhere", () => 
   assert.doesNotMatch(page, /<script|\son\w+=|javascript:/i);
   const ids = [...page.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id);
   assert.deepEqual(ids, [...new Set(ids)]);
-  for (const [, id] of page.matchAll(/(?:href="#|aria-labelledby=")([^"]+)"/g)) {
+  for (const [, id] of page.matchAll(/href="#([^"]+)"/g)) {
     assert.ok(ids.includes(id), id);
   }
   // Nobody can skip a level of headings with a screen reader.
@@ -143,6 +142,20 @@ test("stops at what it wouldn't show", () => {
     ],
     [(other) => (list(other).responses[409].description = "No maker."), /start with a code/],
     [(other) => (list(other).tags = ["Other"]), /exactly one group/],
+    [(other) => (other.security = []), /each request needs a key/],
+    [
+      (other) =>
+        (other.components.responses.Unauthorized.headers["WWW-Authenticate"].deprecated = true),
+      /"deprecated"/,
+    ],
+    [
+      (other) => (other.components.schemas.FrameList.properties.limits.items.minProperties = 1),
+      /"minProperties"/,
+    ],
+    [
+      (other) => (other.paths["/frames/{frame_id}"].patch.requestBody.required = false),
+      /body is needed/,
+    ],
     [
       (other) => other.components.schemas.Error.properties.error.properties.code.enum.push("new"),
       /Nothing explains the error new/,

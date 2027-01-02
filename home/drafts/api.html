@@ -76,6 +76,7 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 <li><a href="#about-trying-again">Trying again</a></li>
 <li><a href="#about-how-long-tasks-are-kept">How long tasks are kept</a></li>
 <li><a href="#about-what-stays-the-same">What stays the same</a></li>
+<li><a href="#about-times">Times</a></li>
 </ul>
 </li>
 <li><a href="#address">Address and key</a></li>
@@ -105,8 +106,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 </ul>
 </nav>
 <main id="main" tabindex="-1">
-<section aria-labelledby="about">
-<h2 id="about">How it works</h2>
+<section id="about">
+<h2>How it works</h2>
 <p>The REST API of a relay that its owner runs. It passes finished pictures on to the maker of the frames, and never resizes, crops or recolours one.</p>
 <h3 id="about-sending">Sending</h3>
 <p><code>POST /frames/{frame_id}/pictures</code> answers at once with a task. The relay sends the picture when the frame has rested, and nothing can skip that rest. Only the newest waiting picture for a frame is kept. Follow the task with <code>GET /tasks/{task_id}?wait=50</code>.</p>
@@ -127,10 +128,11 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 <p>For 30 days after they finish. The last task of each frame, and the last one that was sent to it, are kept for longer.</p>
 <h3 id="about-what-stays-the-same">What stays the same</h3>
 <p>Under <code>/api/v1</code>, nothing that is described here goes away or changes its meaning, and no request ever needs more than it does now. Fields, requests and error codes may be added, so ignore those you don't know. Other lists of values, such as a task's <code>state</code>, get no new ones. The relay ignores fields it doesn't know in a request.</p>
-<p><strong>Times</strong> are ISO 8601 in UTC.</p>
+<h3 id="about-times">Times</h3>
+<p>All of them are ISO 8601 in UTC.</p>
 </section>
-<section aria-labelledby="address">
-<h2 id="address">Address and key</h2>
+<section id="address">
+<h2>Address and key</h2>
 <p>Your own relay: <code>https://{relay}/api/v1</code></p>
 <p>Relays on Cloudflare and in Docker have this API. One that runs with npx has none.</p>
 <dl>
@@ -143,10 +145,10 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 <p>An API key, which the owner makes at <code>/owner</code> on the relay, one for each app. It may do everything, or only look at frames, send pictures, and follow and cancel tasks. The owner can withdraw it at any time.</p>
 <p>Keys don't separate apps from each other. Every key sees all frames, and the tasks and references of all apps. It can cancel any task, and a newer picture replaces a waiting one whichever app sent it. They share their <code>request_id</code>s too, so use long random ones, such as a UUID.</p>
 </section>
-<section aria-labelledby="frames">
-<h2 id="frames">Frames</h2>
-<section aria-labelledby="listFrames">
-<h3 id="listFrames">List the frames</h3>
+<section id="frames">
+<h2>Frames</h2>
+<section id="listFrames">
+<h3>List the frames</h3>
 <p class="address"><code><b>GET</b> /frames</code></p>
 <p>Lists the frames by name. The relay first asks the maker about each one that it hasn't asked about in the last 5 minutes, and waits at most 5 seconds for that. Once an hour at most, it also reads the maker's list of frames again, which finds new frames and can take up to 30 seconds more when the maker is slow. If the maker doesn't answer, this gives what was last known: see <code>checked_at</code>.</p>
 <figure>
@@ -209,8 +211,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 </dl>
 <p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
 </section>
-<section aria-labelledby="getFrame">
-<h3 id="getFrame">Get one frame</h3>
+<section id="getFrame">
+<h3>Get one frame</h3>
 <p class="address"><code><b>GET</b> /frames/{frame_id}</code></p>
 <p>Asks the maker first, unless it did so in the last 5 minutes, and waits at most 5 seconds for that. It doesn't look for new frames: only the list does.</p>
 <figure>
@@ -287,8 +289,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 </dl>
 <p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
 </section>
-<section aria-labelledby="describeFrame">
-<h3 id="describeFrame">Note a frame's room and size</h3>
+<section id="describeFrame">
+<h3>Note a frame's room and size</h3>
 <p class="address"><code><b>PATCH</b> /frames/{frame_id}</code></p>
 <p>Notes what the maker's API doesn't say, so that senders can prepare the right picture. The relay doesn't check pictures against it. What is left out stays as it is, and null forgets a value. A frame has both a width and a height or neither, so a change that leaves it with only one is refused. If the maker reports a room, that one replaces yours when the list is next read. It needs a key that may do everything.</p>
 <figure>
@@ -374,8 +376,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 </dl>
 <p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
 </section>
-<section aria-labelledby="getCurrentPicture">
-<h3 id="getCurrentPicture">Get a link to the current picture</h3>
+<section id="getCurrentPicture">
+<h3>Get a link to the current picture</h3>
 <p class="address"><code><b>GET</b> /frames/{frame_id}/current-picture</code></p>
 <p>Asks the maker for a temporary link to the picture that it believes is showing. Anyone with the link can open it until it expires.</p>
 <figure>
@@ -396,8 +398,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 <figcaption>Example answer</figcaption>
 <pre><code>{
   &quot;frame_id&quot;: &quot;hall&quot;,
-  &quot;image_url&quot;: &quot;https://images.example/finished.jpg?expires=1798795220&quot;,
-  &quot;image_url_expires_at&quot;: &quot;2027-01-01T09:20:20.000Z&quot;,
+  &quot;image_url&quot;: &quot;https://images.example/finished.jpg?expires=1798795820&quot;,
+  &quot;image_url_expires_at&quot;: &quot;2027-01-01T09:30:20.000Z&quot;,
   &quot;last_changed_at&quot;: &quot;2027-01-01T09:05:20.000Z&quot;,
   &quot;last_changed_by&quot;: &quot;relay&quot;,
   &quot;picture_key&quot;: &quot;41b0c9d27e5a4f6683d1b7ce90fa2458be3c6d7f01928a4b5c6d7e8f90a1b2c3&quot;
@@ -420,8 +422,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 </dl>
 <p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
 </section>
-<section aria-labelledby="sendPicture">
-<h3 id="sendPicture">Send a picture</h3>
+<section id="sendPicture">
+<h3>Send a picture</h3>
 <p class="address"><code><b>POST</b> /frames/{frame_id}/pictures</code></p>
 <p>Queues a finished picture for the frame. It is passed on unchanged when the frame has rested. A picture that is still waiting for that frame is replaced, and its task ends as <code>replaced</code>.</p>
 <p>A call with a <code>request_id</code> that was used before, for the same frame, picture and <code>maker_fields</code>, sends nothing. It answers 202 with the task of the first call as it is now, which may be finished. The relay forgets a <code>request_id</code> together with its task. Another <code>send_before</code> in the repeated call changes nothing.</p>
@@ -518,8 +520,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 </dl>
 <p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
 </section>
-<section aria-labelledby="sendCommand">
-<h3 id="sendCommand">Send another command</h3>
+<section id="sendCommand">
+<h3>Send another command</h3>
 <p class="address"><code><b>POST</b> /frames/{frame_id}/commands</code></p>
 <p>Rarely needed. Sends the frame a command of its maker's own API, other than a picture. It is passed on as given, also when the relay doesn't know it. It is never queued: it goes out at once or not at all. The frame rests after it. It needs a key that may do everything.</p>
 <figure>
@@ -593,10 +595,10 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 <p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
 </section>
 </section>
-<section aria-labelledby="tasks">
-<h2 id="tasks">Tasks</h2>
-<section aria-labelledby="getTask">
-<h3 id="getTask">Get a task, or wait for it</h3>
+<section id="tasks">
+<h2>Tasks</h2>
+<section id="getTask">
+<h3>Get a task, or wait for it</h3>
 <p class="address"><code><b>GET</b> /tasks/{task_id}</code></p>
 <figure>
 <figcaption>Example request</figcaption>
@@ -644,8 +646,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 </dl>
 <p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
 </section>
-<section aria-labelledby="cancelTask">
-<h3 id="cancelTask">Cancel a task</h3>
+<section id="cancelTask">
+<h3>Cancel a task</h3>
 <p class="address"><code><b>DELETE</b> /tasks/{task_id}</code></p>
 <p>Cancels a picture that waits. Cancelling it again gives the same answer.</p>
 <figure>
@@ -695,10 +697,10 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 <p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
 </section>
 </section>
-<section aria-labelledby="setting-up">
-<h2 id="setting-up">Setting up</h2>
-<section aria-labelledby="createSetupLink">
-<h3 id="createSetupLink">Make a setup link</h3>
+<section id="setting-up">
+<h2>Setting up</h2>
+<section id="createSetupLink">
+<h3>Make a setup link</h3>
 <p class="address"><code><b>POST</b> /setup-links</code></p>
 <p>Makes a link for the owner to connect the relay to the frames' maker, or to replace the credentials. Give it only to the owner. The request has no body. It needs a key that may do everything.</p>
 <figure>
@@ -725,11 +727,11 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 <p>And those that any request can give: <a href="#error-unauthorized"><code>unauthorized</code></a>, <a href="#error-internal"><code>internal</code></a>, <a href="#error-stopped"><code>stopped</code></a>, and <a href="#error-not_ready"><code>not_ready</code></a>.</p>
 </section>
 </section>
-<section aria-labelledby="answers">
-<h2 id="answers">Fields of the answers</h2>
+<section id="answers">
+<h2>Fields of the answers</h2>
 <p>Every field is always there. Times are text, as in the examples.</p>
-<section aria-labelledby="framelist-fields">
-<h3 id="framelist-fields">FrameList</h3>
+<section id="framelist-fields">
+<h3>FrameList</h3>
 
 <dl>
 <div>
@@ -763,8 +765,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 </div>
 </dl>
 </section>
-<section aria-labelledby="frame-fields">
-<h3 id="frame-fields">Frame</h3>
+<section id="frame-fields">
+<h3>Frame</h3>
 
 <dl>
 <div>
@@ -878,8 +880,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 </div>
 </dl>
 </section>
-<section aria-labelledby="currentpicture-fields">
-<h3 id="currentpicture-fields">CurrentPicture</h3>
+<section id="currentpicture-fields">
+<h3>CurrentPicture</h3>
 
 <dl>
 <div>
@@ -908,8 +910,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 </div>
 </dl>
 </section>
-<section aria-labelledby="task-fields">
-<h3 id="task-fields">Task</h3>
+<section id="task-fields">
+<h3>Task</h3>
 <p>One picture on its way to one frame.</p>
 <dl>
 <div>
@@ -1000,8 +1002,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 </div>
 </dl>
 </section>
-<section aria-labelledby="commandanswer-fields">
-<h3 id="commandanswer-fields">CommandAnswer</h3>
+<section id="commandanswer-fields">
+<h3>CommandAnswer</h3>
 
 <dl>
 <div>
@@ -1018,8 +1020,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 </div>
 </dl>
 </section>
-<section aria-labelledby="setuplink-fields">
-<h3 id="setuplink-fields">SetupLink</h3>
+<section id="setuplink-fields">
+<h3>SetupLink</h3>
 
 <dl>
 <div>
@@ -1033,8 +1035,8 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 </dl>
 </section>
 </section>
-<section aria-labelledby="errors">
-<h2 id="errors">Every error</h2>
+<section id="errors">
+<h2>Every error</h2>
 <dl>
 <div>
 <dt><code>error</code> <span>object</span></dt>
@@ -1092,7 +1094,7 @@ footer a{display:inline-block;margin-right:1.5rem;padding:.5rem 0}
 <p class="from"><a href="#describeFrame">Note a frame's room and size</a>; <a href="#sendCommand">Send another command</a>; <a href="#createSetupLink">Make a setup link</a></p></dd>
 </div>
 <div>
-<dt id="error-not_found"><code>not_found</code> <span></span></dt>
+<dt id="error-not_found"><code>not_found</code> <span>404</span></dt>
 <dd><p>An address or method that isn't described here answers 404 with the code <code>not_found</code>, or 403 with <code>not_allowed</code> if the key may not do everything.</p></dd>
 </div>
 <div>
