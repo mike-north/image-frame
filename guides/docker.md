@@ -164,8 +164,8 @@ step 1.
    ```
 
    The first time, it shows a link for allowing this. Then it shows your address, such as `https://<this
-   computer>.<your network>.ts.net`. `tailscale funnel reset` ends it again. A new address can take
-   10 minutes to work everywhere. We have tried the relay behind Tailscale's proxy, but not yet over the internet with
+   computer>.<your network>.ts.net`. `tailscale funnel --https=443 off` ends it again. A new
+   address can take 10 minutes to work everywhere. We have tried the relay behind Tailscale's proxy, but not yet over the internet with
    this command. [Tailscale's own guide](https://tailscale.com/docs/features/tailscale-funnel) has more.
 2. In `compose.yaml`, remove the `# ` before `PUBLIC_URL` and `BEHIND_PROXY`, and set `PUBLIC_URL` to your
    address. Do this before you sign in any app, because apps are signed in to that address.
@@ -232,3 +232,31 @@ Still stuck? [Ask for help](../README.md#getting-help).
 
 Next: [settings, backups and upgrades](../README.md#run-it-with-docker) and
 [keeping it safe](../README.md#keeping-it-safe).
+
+## Remove it
+
+Your frames keep their last picture, and still work with their maker's app. Deleting can't be undone, but you can
+always set up a new relay.
+
+1. **Delete the relay.** If you added other programs to your `compose.yaml`, take them out first, because this deletes
+   everything in that file, with its data. Then run it in the folder with that file:
+
+   ```sh
+   docker compose down --volumes --rmi all
+   ```
+
+   From then on nothing is sent. This deletes the program, and all that the relay kept: the values that you
+   connected your frames with, the waiting pictures, the signed-in apps and the API keys.
+2. **Delete the folder**, with `passphrase.txt` in it. If other programs use the folder too, delete only
+   `passphrase.txt`, and the relay's part of `compose.yaml`. Delete your backups of the relay's data too, because they can
+   open your account at the frames' maker.
+3. **Close the way in from the internet**, if you did step 5. For Tailscale, run `tailscale funnel --https=443 off`. With
+   a proxy of your own, take the relay's address out of its settings.
+4. **Remove it from your AI apps.** In Claude, open
+   [**Customize**, then **Connectors**](https://claude.ai/customize/connectors), and choose **Remove** in the menu
+   beside the one with this relay's address. In Claude Code, run `claude mcp remove --scope user image-frame`, unless
+   you gave that name to a new relay by now. Delete the API key from your own programs and scripts too.
+5. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
+
+Docker keeps what it downloaded to build the relay. Nothing of yours is in it, and it only takes up space.
+`docker builder prune` deletes it, and the same of everything else that you built with Docker.

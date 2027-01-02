@@ -34,7 +34,8 @@ Each way has a guide that goes from nothing to your first picture. Each can also
 
 On Cloudflare and with Docker, your own programs can use [REST](#rest) too. A [Samsung TV](#samsung-the-frame) works
 only from your own computer or with Docker. To move to another place later, turn the old relay off first, then set up
-the new one and connect your frames again. Delete the old one once the new one works.
+the new one and connect your frames again. [Remove the old one](#removing-it) once the
+new one works. In your AI apps, remove only the entry with the old address or command.
 
 **Something doesn't work?** Open `https://<your relay>/owner` and choose "Check my relay". On your own computer,
 run `npx -y image-frame@0.4.0 --check` in a terminal (on Windows, in Command Prompt). It says what is wrong and what to
@@ -361,6 +362,31 @@ names in it, and the folder there often has yours, so take them out first.
 [If something private got out](SECURITY.md#if-something-private-got-out), replace it.
 
 Found a security problem? Please [report it in private](SECURITY.md) instead.
+
+## Removing it
+
+Each guide ends with the steps to remove the relay:
+[on Cloudflare](guides/cloudflare.md#remove-it), [on your own computer](guides/own-computer.md#remove-it) and
+[with Docker](guides/docker.md#remove-it). This is what each way leaves behind until you do them:
+
+| | On Cloudflare | On your own computer | With Docker |
+| --- | --- | --- | --- |
+| The relay and all that it keeps | A Worker with its storage | [One folder](#on-your-own-computer), and on a Mac a key in the keychain | A container, its volume and its network |
+| Signed-in apps | A KV namespace, which stays when you delete the Worker | None | In the volume |
+| The passphrase | In the Worker's settings | None | `passphrase.txt` |
+| The program | In the Worker. If you used the deploy button, also a private copy on GitHub, Cloudflare's access to GitHub, and a token for building | In npm's cache | An image, and what Docker downloaded to build it |
+| In your AI app | A connector | A part of its settings, and its logs | A connector |
+
+### What stays at your frames' maker
+
+The maker isn't told that the relay is gone. If you moved to a new relay, leave all of this as it is, because the new
+one uses it.
+
+- **SwitchBot:** the token and the secret key still work. If someone else may have them, replace them in the SwitchBot
+  app, where you found them. Other programs that use them then need the new ones.
+- **Samsung:** the TV still allows Image Frame Relay. In the TV's settings, look for **External Device Manager**, then
+  **Device List**, and delete it there. The name of the menu differs between years. The pictures stay under My
+  Photos until you delete them on the TV.
 
 ## Keeping it safe
 
