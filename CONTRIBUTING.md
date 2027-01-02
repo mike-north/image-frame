@@ -55,7 +55,7 @@ What they share:
   sets an alarm for the earliest plan and sleeps until then.
 - `src/seal.ts` seals the credentials: the script for the browser, and the code that opens them. A
   connection gets a function that opens them for one call, never the credentials themselves. After a
-  change to the script, try the setup page in a real browser, because the tests don't run it.
+  change to the script, run `pnpm test:pages`, because `pnpm check` doesn't run the script.
 - `src/calls.ts` counts every call to a maker. Nothing else may hold a connection.
 - `src/front.ts` is all that the relay answers over the web: pages, sign-in, MCP and REST.
 - `src/setup.ts` is the page behind a setup link.
@@ -119,6 +119,23 @@ Relays that are running stop within the hour. One that wasn't running finds out 
 
 It can't stop a relay whose code someone has changed, one that can't reach the install page, or one whose
 owner turned the look-up off. It says nothing about who is affected.
+
+## The pages in Safari
+
+`pnpm test:pages` opens every page, in every state that looks different, in a browser with Safari's engine and
+with made-up frames. It measures whether all fits, from a small phone to a computer, runs the checks of
+[axe](https://github.com/dequelabs/axe-core) for screen readers, and uses the relay's pages as an owner does. On
+Linux it also does that with the keyboard alone, and checks that nothing moves for people who asked for that.
+`SCREENSHOTS` names a folder for pictures of each page. `BROWSER` says which browser:
+
+- `webkitgtk` on Linux. It needs the packages `webkit2gtk-driver` and `xvfb`:
+  `xvfb-run -a -s "-screen 0 1400x1000x24" pnpm test:pages`. It is close to Safari, but not the same.
+- `safari` on a Mac, after `sudo safaridriver --enable`.
+- `iphone` for a simulated iPhone on a Mac, which needs Xcode and one iPhone that is started in its Simulator.
+
+The workflow "Pages in Safari" runs all three, and also the whole install in Playwright's WebKit
+(`BROWSER=webkit pnpm test:upgrade`, after `pnpm exec playwright-core install webkit`). None of them shows what
+only a real phone does: the keyboard over the page, VoiceOver, a password manager, a finger, or an app that opens the page in a window of its own.
 
 ## The home page
 
