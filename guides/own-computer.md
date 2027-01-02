@@ -122,6 +122,51 @@ pictures, so a second one waits for a while.
 
 Made-up frames are kept apart from real ones, so nothing is left over.
 
+## Back it up, and bring it back
+
+**Most people need no backup.** If this computer dies, follow this guide again on another one, and connect your frames
+again. You only lose the room and size of a frame, if you noted them, the list of earlier pictures, and one that waits.
+To keep rooms and sizes, ask your AI app for a list of your frames with both, and save that.
+
+**On a Mac, a copy of the relay's folder doesn't work on another computer.** The key that opens your frames'
+credentials isn't in the folder, but in this Mac's keychain. So set up again there, without the copy.
+
+**On Windows and Linux,** you can copy the folder:
+
+| Computer | Folder |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\image-frame` |
+| Linux | `~/.local/share/image-frame` |
+
+Windows keeps the files of some apps in another place. If the folder isn't there, look for `image-frame` in
+`%LOCALAPPDATA%\Packages\<the app>\LocalCache\Local`, and put it back into the same place of the new computer. We
+haven't tried that. If you have set `IMAGE_FRAME_FOLDER`, it is that folder.
+
+**Keep the copy as safe as a password.** That key is in it, so whoever has the copy can use your account at the frames'
+maker. Don't put it in a shared or synced folder, unless you encrypt it first.
+
+To make a copy:
+
+1. Ask your AI app: **"Is a picture waiting for any of my frames?"** Wait until it is done, or cancel it. One that waits
+   in the copy would be sent when you bring it back, however old it is then.
+2. Quit every AI app that uses Image Frame completely. A copy that is made while it runs can be damaged.
+3. Copy the whole folder to a safe place.
+
+To bring it back:
+
+1. Take Image Frame out of your AI apps on the old computer, if that still works. Never run the old relay and the
+   restored one at the same time. They don't know of each other, so your frames wouldn't get their rest.
+2. On the new computer, quit every AI app that uses Image Frame. If the folder is already there, give it another name.
+   Don't copy into it.
+3. Copy the saved folder to its place, so that the file `relay.db` is directly in `image-frame`. On
+   Linux, run `chmod 700 ~/.local/share/image-frame`, so that only you can read it.
+4. Do [step 1](#1-add-it-to-your-ai-app) for your own frames, with the version that you had or a newer one.
+5. Ask your AI app: **"List my picture frames."** They are there without connecting them again. If not, run
+   `npx -y image-frame@0.4.0 --check` in a terminal, which says what is wrong. If the maker refuses the credentials,
+   because you replaced them since the copy, do [step 2](#2-connect-your-frames) again.
+
+Then delete copies that you don't need any more.
+
 ## If something doesn't work
 
 | What you see | What to do |
@@ -153,7 +198,8 @@ always set up a new relay.
 2. **Quit those apps completely.** From then on nothing is sent.
 3. **Delete what the relay kept.** That is the values that you connected your frames with and the waiting pictures,
    also those of made-up frames. If you set `IMAGE_FRAME_FOLDER`, delete that folder instead. Look into it first, in
-   case you keep other things there. On a Mac, run the second command below as well.
+   case you keep other things there. On a Mac, run the second command below as well. Delete your copies of the folder
+   too, because they can open your account at the frames' maker.
 
    On a Mac, run this in a terminal. The second command deletes the key in your keychain:
 
