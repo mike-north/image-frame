@@ -46,8 +46,8 @@ has to keep that key to art. It reaches only devices that display art, and only 
 - **S11.** When an answer is lost, it looks at the frame before it sends again, and it sends at most twice.
 - **S22.** A relay at home that finds its data put back from a copy, such as a backup, sends nothing that was
   waiting in it, and says so. It knows nothing of what was sent or called after the copy was made. It can't notice
-  a copy made by a version before this promise, one that was written into the old file, or a whole disk that was
-  put back.
+  a copy made by a version before this promise, one that was written into the old file, a whole disk or snapshot
+  that was put back, or any copy on a file system that doesn't say when a file was made.
 - **S12.** It never claims that a picture is showing, only what the maker reports.
 
 ## What stays the same
