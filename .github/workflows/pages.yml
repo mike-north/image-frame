@@ -3,12 +3,9 @@ name: Pages in Safari
 on:
   pull_request:
     paths:
-      - src/front.ts
-      - src/look.ts
-      - src/pages.ts
-      - src/seal.ts
-      - src/setup.ts
-      - src/node/http.ts
+      - src/**
+      - package.json
+      - pnpm-lock.yaml
       - home/public/**
       - installer/src/**
       - test/pages/**
@@ -22,6 +19,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   safari:
+    # Copies made with the deploy button don't need this.
+    if: github.repository == 'mike-north/image-frame'
     strategy:
       fail-fast: false
       matrix:
@@ -43,12 +42,14 @@ jobs:
         run: |
           phone=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
           xcrun simctl bootstatus "$phone" -b
+          xcrun simctl spawn "$phone" defaults write com.apple.mobilesafari AllowRemoteAutomation -bool true
+          xcrun simctl launch "$phone" com.apple.mobilesafari
       - run: pnpm test:pages
         env:
           BROWSER: ${{ matrix.browser }}
           SCREENSHOTS: screenshots
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ matrix.browser }}
           path: screenshots

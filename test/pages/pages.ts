@@ -24,7 +24,7 @@ const LONG_NAME =
 /** A small phone, a usual one, a tablet and a computer. Safari's windows don't get as narrow as the first two. */
 const WIDTHS = [320, 390, 768, 1280];
 const root = join(import.meta.dirname, "../..");
-const kind = (process.env.BROWSER ?? "webkitgtk") as Kind;
+const kind = (process.env.BROWSER || "webkitgtk") as Kind;
 const pictures = process.env.SCREENSHOTS;
 const folder = mkdtempSync(join(tmpdir(), "image-frame-pages-"));
 const browser = new Browser();
@@ -36,6 +36,35 @@ let relayByNumber = "";
 /** Our own server, which also shows pages inside a frame. */
 let gallery = "";
 let states: Record<string, string> = {};
+
+/** Words that only this state has, so that no state can quietly become another. */
+const WORDS: Record<string, RegExp> = {
+  "": /Ask for a picture/,
+  "install-welcome": /Sign in with Cloudflare, or/,
+  "install-not-open": /Not open yet/,
+  "install-progress": /Waiting until its address works/,
+  "install-ready": /Your relay is ready/,
+  "install-up-to-date": /Your relay is up to date/,
+  "install-failed": /already has something else/,
+  "install-expired": /This sign-in has expired/,
+  "relay-save": /Save your passphrase/,
+  "relay-home": /A personal relay/,
+  "relay-not-found": /Not found/,
+  "relay-owner": /^(?!.*That isn't).*Your relay's passphrase/s,
+  "relay-owner-wrong": /That isn't the passphrase/,
+  "relay-check-empty": /No frames are connected/,
+  "relay-check": /Your relay looks fine/,
+  "relay-keys-none": /^(?!.*Withdraw a key).*Make a key/s,
+  "relay-keys": /Withdraw a key/,
+  "relay-keys-wrong": /Give the key a short name/,
+  "relay-key": /Copy it now/,
+  "relay-sign-in": /^(?!.*That isn't).*Let Made-up AI app use your frames/s,
+  "relay-sign-in-wrong": /That isn't the passphrase.*Access goes to/s,
+  "relay-setup": /^(?!.*refused).*fake-token/s,
+  "relay-setup-wrong": /refused the token/,
+  "relay-connected": /Your frames are connected/,
+  "relay-setup-used": /This link no longer works/,
+};
 
 const closing: (() => void)[] = [];
 before(async () => {
@@ -192,7 +221,7 @@ const frame = document.querySelector("iframe[src]");
 const view = frame ? frame.contentWindow : window;
 const page = view.document;
 if (arguments[0]) page.documentElement.style.fontSize = arguments[0];
-const wrong = page.querySelector("h1") ? [] : ["there is no page"];
+const wrong = [];
 const width = page.documentElement.clientWidth;
 if (page.documentElement.scrollWidth > width) wrong.push("the page is " + page.documentElement.scrollWidth + " wide");
 const name = (element) => element.tagName + " " + (element.textContent || element.name || "").trim().slice(0, 40);
@@ -209,11 +238,12 @@ for (const element of page.querySelectorAll("h1, h2, h3, p, li, label, input, bu
   if ((isField || element.matches("button, .button, .choice, .links a")) && box.height < 43.5)
     wrong.push(name(element) + " is only " + Math.round(box.height) + " high");
 }
-return { width, wrong };
+return { width, wrong, text: page.body.innerText };
 `;
 interface Measured {
   width: number;
   wrong: string[];
+  text: string;
 }
 
 async function keepPicture(name: string): Promise<void> {
@@ -227,7 +257,8 @@ describe("every page", () => {
     const found: string[] = [];
     for (const name of ["", ...Object.keys(states)]) {
       const look = async (at: string, size = "") => {
-        const { width, wrong } = await browser.run<Measured>(MEASURE, size);
+        const { width, wrong, text } = await browser.run<Measured>(MEASURE, size);
+        if (!WORDS[name]?.test(text)) wrong.push("this is another page");
         found.push(...wrong.map((each) => `${name || "home"} at ${at} (${width}): ${each}`));
       };
       await browser.goTo(`${gallery}/${name}`);
@@ -244,6 +275,7 @@ describe("every page", () => {
       }
     }
     assert.deepEqual(found, []);
+    assert.deepEqual(Object.keys(WORDS).sort(), ["", ...Object.keys(states)].sort());
   });
 });
 
@@ -260,7 +292,11 @@ describe("the home page", () => {
     await browser.reads(/Evening Snow at Kanbara/);
     const snow = `const snow = document.querySelectorAll(".pic")[1];
       return [getComputedStyle(snow).opacity, snow.getAnimations().length, getComputedStyle(snow).clipPath]`;
-    assert.deepEqual((await browser.run<unknown[]>(snow)).slice(0, 2), ["1", 1]);
+    // Without the drawing where the system asks for less motion, as GitHub's Macs may.
+    const still = await browser.run(
+      "return matchMedia('(prefers-reduced-motion: reduce)').matches",
+    );
+    assert.deepEqual((await browser.run<unknown[]>(snow)).slice(0, 2), ["1", still ? 0 : 1]);
     await settles(
       async () => /^inset\(0(px|%)?\)|^none$/.test(String((await browser.run<unknown[]>(snow))[2])),
       "The picture is never finished.",

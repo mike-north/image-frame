@@ -29,6 +29,11 @@ const KINDS = {
 } as const;
 export type Kind = keyof typeof KINDS;
 
+interface Started {
+  sessionId: string;
+  capabilities: Record<string, unknown>;
+}
+
 export class Browser {
   /** What the browser says it is. */
   about = "";
@@ -36,6 +41,8 @@ export class Browser {
   #session = "";
 
   async open(kind: Kind): Promise<void> {
+    if (!(kind in KINDS))
+      throw new Error(`BROWSER must be one of: ${Object.keys(KINDS).join(", ")}`);
     const { command, wants } = KINDS[kind];
     // The pages are on this computer, so a proxy would only be in the way.
     const env = Object.fromEntries(
@@ -47,13 +54,21 @@ export class Browser {
       if (await fetch(`http://localhost:${PORT}/status`).catch(() => null)) break;
       if (Date.now() > end) throw new Error(`${command} doesn't answer.`);
     }
-    const { sessionId, capabilities } = await this.#ask<{
-      sessionId: string;
-      capabilities: Record<string, unknown>;
-    }>("POST", "/session", { capabilities: { alwaysMatch: wants } });
+    const { sessionId, capabilities } = await this.#start(wants, kind === "iphone" ? 4 : 1);
     this.#session = `/session/${sessionId}`;
     const { browserName, browserVersion, platformName } = capabilities;
     this.about = `${browserName} ${browserVersion} on ${platformName}`;
+  }
+
+  /** A simulated iPhone that has just started is often too slow for the driver's own patience. */
+  async #start(wants: object, tries: number): Promise<Started> {
+    try {
+      return await this.#ask("POST", "/session", { capabilities: { alwaysMatch: wants } });
+    } catch (error) {
+      if (tries <= 1) throw error;
+      console.log("Once more, because the browser didn't start.", String(error));
+      return this.#start(wants, tries - 1);
+    }
   }
 
   async close(): Promise<void> {
