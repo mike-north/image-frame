@@ -1,0 +1,58 @@
+name: My frame isn't supported
+description: Ask for frames of another maker, or for a model that isn't found.
+title: "Frame: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everyone on the internet can read what you write here. Never paste:**
+
+        - your passphrase, an API key, or the token, secret or password from your frames' maker
+        - a setup link, the address of your relay, or your home's internet address
+        - a device id, or a link to a picture, because such a link can contain one
+        - names of people, rooms or frames. Write "Frame 1" instead
+        - the folder that your relay's data is in, or an AI app's whole settings file
+
+        Cover these in screenshots and photos too, and show no people or home. Did something get in by accident?
+        [This is what to do](https://github.com/mike-north/image-frame/blob/main/SECURITY.md#if-something-private-got-out).
+  - type: markdown
+    attributes:
+      value: |
+        Today the relay works with SwitchBot AI Art Frames. Samsung's The Frame is new, and wasn't tried on a real TV yet.
+        A maker can be added only if it lets other programs send pictures. An issue helps to see which frames people
+        have. It is no promise that they will be added.
+  - type: input
+    id: maker
+    attributes:
+      label: Maker and model
+      placeholder: Example Frames, model E-13
+    validations:
+      required: true
+  - type: dropdown
+    id: known
+    attributes:
+      label: What is missing?
+      options:
+        - The relay doesn't know this maker
+        - It knows the maker, but doesn't find my frame
+        - It finds my frame, but pictures don't arrive
+    validations:
+      required: true
+  - type: textarea
+    id: api
+    attributes:
+      label: How can programs send it a picture?
+      description: If you know, link to the maker's public documentation for developers. "I don't know" is fine.
+  - type: textarea
+    id: try
+    attributes:
+      label: Anything else?
+      description: Such as how the frame gets its pictures today, or whether you could try a new version with it.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: I read it through, and nothing from the list at the top is in it.
+          required: true
