@@ -508,10 +508,8 @@ describe("with the keyboard alone", { skip: kind !== "webkitgtk" }, () => {
     await tabTo("a[href='/owner']");
   });
 
-  // Our style gives every input a display, and WebKit then lets Tab stop at the hidden ones.
-  it("Tab stops only at what can be seen", {
-    todo: "Hidden fields need display: none",
-  }, async () => {
+  // In WebKit, Tab stops at a hidden field too if the style gives it a display.
+  it("Tab stops only at what can be seen", async () => {
     for (const name of ["relay-sign-in", "relay-setup", "install-ready"]) {
       await browser.goTo(`${gallery}/${name}`);
       for (let step = 0; step < 6; step++) {

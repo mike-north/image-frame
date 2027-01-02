@@ -46,7 +46,7 @@ export const STYLE = `
   div.problem > :last-child { margin-bottom: 0; }
   .problem:focus, .done:focus { outline: none; }
   .links a { display: inline-block; margin-right: 1.5rem; padding: .7rem 0; }
-  [role="alert"]:empty, [hidden] { display: none; }
+  [role="alert"]:empty, [hidden], [type="hidden"] { display: none; }
   .progress { display: flex; gap: .8rem; }
   .progress::before { content: ""; flex: none; width: 1.1rem; height: 1.1rem; margin-top: .25rem; border: 3px solid var(--line);
     border-top-color: var(--go); border-radius: 50%; animation: turn 1s linear infinite; }
