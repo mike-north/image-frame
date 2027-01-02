@@ -9,7 +9,7 @@ import { readVersionCheck } from "./version-check.ts";
 const PORT = 8787;
 const FOLDER = "/data";
 
-const GUIDE = "https://github.com/mike-north/image-frame#upgrade-with-docker";
+const GUIDE = "https://github.com/mike-north/image-frame/blob/main/guides/upgrading.md#with-docker";
 const change = (newest: string) =>
   `Change the version in compose.yaml to v${newest}, then run: docker compose up --detach --build`;
 /** Exported for the tests. */

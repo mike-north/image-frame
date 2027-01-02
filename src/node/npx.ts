@@ -17,7 +17,8 @@ import { createSetupPage } from "./setup-page.ts";
 import { MAX_MESSAGE } from "./share.ts";
 import { readVersionCheck } from "./version-check.ts";
 
-const GUIDE = "https://github.com/mike-north/image-frame#on-your-own-computer";
+const GUIDE =
+  "https://github.com/mike-north/image-frame/blob/main/guides/upgrading.md#on-your-own-computer";
 const STEPS = "https://github.com/mike-north/image-frame/blob/main/guides/own-computer.md";
 /** AI apps end a program that takes longer. */
 const MAX_CLOSE_MS = 6_000;

@@ -31,6 +31,20 @@ you sign in to your relay with it, and nobody can look it up for you.
 Cloudflare then shows your relay's address. It looks like `https://image-frame-relay.<your name>.workers.dev`.
 Open it. You should see "A personal relay to someone's picture frames". Keep the address. The next steps use it.
 
+<details>
+<summary>Or from the command line</summary>
+
+In a copy of this repository:
+
+```sh
+pnpm install
+pnpm exec wrangler login
+pnpm run deploy
+pnpm exec wrangler secret put OWNER_PASSPHRASE
+```
+
+</details>
+
 ## 3. To try it without a frame: turn on made-up frames
 
 Skip this step if you want to use your own frames.
@@ -98,8 +112,8 @@ app stays connected.
 
 Still stuck? [Ask for help](../README.md#getting-help).
 
-Next: [what an app can do](../README.md#what-an-app-can-do), [REST for your own programs](../README.md#rest) and
-[keeping it safe](../README.md#keeping-it-safe).
+Next: [what an app can do](what-apps-can-do.md), [REST for your own programs](rest.md) and
+[keeping it safe](safety.md).
 
 ## Remove it
 
@@ -126,7 +140,7 @@ Cloudflare account yet.
 5. **Remove it from your AI apps.** In Claude, open
    [**Customize**, then **Connectors**](https://claude.ai/customize/connectors), and choose **Remove** in the menu
    beside the one with this relay's address. Delete the API key from your own programs too.
-6. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
+6. **Look at [what stays at your frames' maker](removing.md#what-stays-at-your-frames-maker).**
 
 If your Cloudflare account was new, it also got a name for its addresses, which ends in `.workers.dev`. It belongs to
 the account, and nothing answers there any more.
