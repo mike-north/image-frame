@@ -14,7 +14,7 @@ It works for AI apps on this computer only, and sends pictures only while one of
   or a [Samsung The Frame](../README.md#samsung-the-frame). No frame yet? You can try it with made-up ones.
 
 **On Windows, the terminal to use is Command Prompt:** press the Windows key, type `cmd` and press Enter. PowerShell
-refuses some of the commands here, or changes them.
+refuses some of the commands here, or changes them. If you have just installed Node, open a new one.
 
 ## 1. Add it to your AI app
 
@@ -71,7 +71,7 @@ send them leaves your computer. For your own frames, leave out the part that eac
    Not sure? Paste the text of your file and the first block into a chat with Claude, and ask it to put them
    together. Take out passwords and keys of other servers first.
 3. Save the file, quit Claude Desktop completely and open it again. Closing the window isn't enough.
-   On Windows, right-click its icon near the clock and choose **Quit**.
+   On Windows, right-click its icon near the clock and choose **Quit**. It may be behind the small arrow there.
 
 ### Claude Code
 
@@ -135,7 +135,7 @@ Made-up frames are kept apart from real ones, so nothing is left over.
 | The page to connect your frames doesn't say that they are made up | Check the spelling of `DEMO_FRAMES` in the settings |
 | The maker refuses the values | Copy the token and the secret key again, and check that they aren't swapped |
 | "Connected, but no frames found" | In the SwitchBot app, turn on Cloud Service for each frame |
-| Anything else | Run `npx -y image-frame@0.4.0 --check` in a terminal. It says what is wrong, and what to do. With made-up frames on a Mac or Linux, put `DEMO_FRAMES=true ` in front. On Windows, run `set DEMO_FRAMES=true` first, in the same Command Prompt |
+| Anything else | Run `npx -y image-frame@0.4.0 --check` in a terminal. It says what is wrong, and what to do. With made-up frames on a Mac or Linux, put `DEMO_FRAMES=true ` in front. On Windows, run `set DEMO_FRAMES=true` first, in the same Command Prompt, and close that window afterwards |
 
 Next: [where everything is kept, and other settings](../README.md#on-your-own-computer) and
 [what an app can do](../README.md#what-an-app-can-do).
