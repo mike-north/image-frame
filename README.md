@@ -31,15 +31,17 @@ Each way has a guide that goes from nothing to your first picture. Each can also
 | **[Cloudflare](guides/cloudflare.md)** | You want your frames in AI apps on the web or your phone. It is always on, and there is no computer to look after | Free Cloudflare and GitHub accounts |
 | **[Your own computer](guides/own-computer.md)** | You use an AI app on that computer, such as Claude Desktop or Claude Code. It is the quickest to set up | Node 22.19 or later |
 | **[Docker](guides/docker.md)** | You have a home server, and want nothing on Cloudflare. For AI apps on the web it also needs an https address | A computer that is always on, with Docker |
+| **[A small cloud server](guides/cloud-server.md)** | You want your frames in AI apps on the web or your phone, but neither Cloudflare nor a computer at home that is always on | A few dollars a month. For a plain server, a domain name too |
 
 On Cloudflare and with Docker, your own programs can use [REST](#rest) too. A [Samsung TV](#samsung-the-frame) works
-only from your own computer or with Docker. To move to another place later, turn the old relay off first, then set up
+only from your own computer or with Docker at home. To move to another place later, turn the old relay off first, then set up
 the new one and connect your frames again. [Remove the old one](#removing-it) once the
 new one works. In your AI apps, remove only the entry with the old address or command.
 
 **Something doesn't work?** Open `https://<your relay>/owner` and choose "Check my relay". On your own computer,
 run `npx -y image-frame@0.4.0 --check` in a terminal (on Windows, in Command Prompt). It says what is wrong and what to
-do about it. It asks your frames nothing, and shows no keys.
+do about it. It asks your frames nothing, and shows no keys. Versions before 0.4.0 don't have it.
+If that doesn't help, [ask or report it](#getting-help).
 
 <details>
 <summary>Deploying to Cloudflare from the command line instead</summary>
@@ -75,6 +77,8 @@ Your frames' credentials are in it, sealed. On a Mac, the key that opens them is
 Windows and Linux it is in the same folder, which only your user account can read. So don't share or sync that
 folder, and treat a backup of it like a password. On any of them, a program that you run yourself could get at
 the credentials.
+
+The guide says [what a backup is good for, and how to bring it back](guides/own-computer.md#back-it-up-and-bring-it-back).
 
 | Setting | What it does |
 | --- | --- |
@@ -120,6 +124,8 @@ time.
 
 **Whoever can read `/data` can get your frames' credentials**, because the key that opens them is stored
 there too. Treat a backup of it like a password.
+
+The guide says [what a backup is good for, and how to bring it back](guides/docker.md#back-it-up-and-bring-it-back).
 
 ### Upgrade with Docker
 
@@ -201,6 +207,20 @@ Cloudflare. It is made for Frame TVs from 2021 or later.
 To connect one, turn the TV on, open a setup link, and enter the TV's IP address. The TV then asks
 whether to allow Image Frame Relay. Choose Allow with its remote. Reserve the address for the TV in your
 router, so that it stays the same.
+
+If it doesn't work:
+
+- **The TV doesn't ask.** Put the relay on the same network as the TV, not on a guest network or another part
+  of it. If you once chose Deny, look for Image Frame Relay in the TV's Device Connection Manager, which is in its
+  settings, and remove it from the list of devices.
+- **The TV doesn't let the relay in any more.** It can forget the relay after a long time without power. Open a
+  new setup link, and choose Allow again.
+- **The TV can't be reached although it is on.** It may have a new address. Open a new setup link and enter that.
+- **Art Mode doesn't answer.** Unplug the TV for a minute.
+- **A picture shows as a grey area.** That was reported for some JPEG files. Try a baseline JPEG, not a
+  progressive one.
+
+Good to know:
 
 - **It never interrupts.** A picture waits while the TV is off or someone is watching. After an hour its
   task fails, as it does for any frame that is offline.
@@ -349,11 +369,24 @@ That file can also stop a version. If a version turns out to be dangerous, it ma
 frames' maker, and the health check, your apps and the owner page say so. Nothing is deleted, and after the
 upgrade it carries on. If the file can't be reached, your relay keeps working.
 
+## Getting help
+
+[Open an issue](https://github.com/mike-north/image-frame/issues/new/choose), and choose whether something doesn't work,
+your frame isn't supported, or you have a question. You need a free GitHub account. This is a small project, so an
+answer can take a while.
+
+**Everyone can read an issue.** Never put in a passphrase, a key or token, a setup link, your relay's address, a
+link to a picture, a device id, or the names of people, rooms and frames. What "Check my relay" and `--check` show has
+names in it, and the folder there often has yours, so take them out first.
+[If something private got out](SECURITY.md#if-something-private-got-out), replace it.
+
+Found a security problem? Please [report it in private](SECURITY.md) instead.
+
 ## Removing it
 
 Each guide ends with the steps to remove the relay:
-[on Cloudflare](guides/cloudflare.md#remove-it), [on your own computer](guides/own-computer.md#remove-it) and
-[with Docker](guides/docker.md#remove-it). This is what each way leaves behind until you do them:
+[on Cloudflare](guides/cloudflare.md#remove-it), [on your own computer](guides/own-computer.md#remove-it),
+[with Docker](guides/docker.md#remove-it) and [on a cloud server](guides/cloud-server.md#remove-it). This is what each way leaves behind until you do them:
 
 | | On Cloudflare | On your own computer | With Docker |
 | --- | --- | --- | --- |
@@ -378,8 +411,8 @@ one uses it.
 
 - Anyone with your passphrase can use your frames. Ten wrong tries in 15 minutes lock out the address
   they came from. For a passphrase you made up yourself, there are limits for the whole day too.
-- If something leaks, "Sign everything out" on the owner page cancels every app's access and every
-  API key. Then change `OWNER_PASSPHRASE` too.
+- If something leaks, change `OWNER_PASSPHRASE` first if it may be known. Then "Sign everything out" on the owner
+  page cancels every app's access and every API key.
 - Your browser seals your maker's credentials before it sends them, with a public key that only your
   relay has the private half of. They are stored sealed, and opened only to sign a request to the
   maker. No tool, page or log shows them.

@@ -18,6 +18,7 @@
     "dist",
     "node_modules",
     "src/node",
+    "test/clients",
     "test/docker",
     "test/node",
     "test/npm",
