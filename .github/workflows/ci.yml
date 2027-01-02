@@ -34,6 +34,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:docker
       - run: docker build --platform linux/arm64 .
+  # Apps that others wrote, with fixed versions: the official SDKs and the MCP Inspector.
+  clients:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:clients
   # The npm package runs on people's own computers, so it is tried on each kind.
   npm:
     strategy:
