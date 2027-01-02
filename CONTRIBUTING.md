@@ -189,8 +189,8 @@ a device that does more than display art, let `refusal` and `reach` pass only a 
 ## Apps that others wrote
 
 `pnpm test:clients` lets the official SDKs for TypeScript and Python and the MCP Inspector sign in to a relay
-with made-up frames, each from nothing, and has them list the frames and send a picture. It also tries a
-sign-in that expired and one that the owner ended. It needs Python 3.11 or later, and gets the apps from npm
+with made-up frames, each from nothing, and has them list the frames and send a picture. With the SDKs
+for TypeScript it also tries a sign-in that expired and one that the owner ended. It needs Python 3.11 or later, and gets the apps from npm
 and PyPI. `pnpm check` leaves it out, and CI runs it. Run it after a change to `src/front.ts`, `src/mcp.ts` or the
 OAuth library, and when you move the apps to newer versions, which are fixed in `test/clients`.
 

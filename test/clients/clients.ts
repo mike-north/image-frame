@@ -96,7 +96,16 @@ async function install(): Promise<void> {
     ...PYTHON.map(async (version) => {
       await run("python3", ["-m", "venv", join(folder, version)]);
       const requirements = join(import.meta.dirname, `python-${version}.txt`);
-      await run(pythonOf(version), ["-m", "pip", "install", "--no-deps", "-r", requirements]);
+      await run(pythonOf(version), [
+        "-m",
+        "pip",
+        "install",
+        "--no-deps",
+        "--only-binary",
+        ":all:",
+        "-r",
+        requirements,
+      ]);
     }),
   ]);
 }
@@ -142,6 +151,8 @@ class App implements OAuthClientProvider {
   redirectUrl = "http://localhost:3030/callback";
   clientMetadata = { client_name: "TypeScript app", redirect_uris: [this.redirectUrl] };
   asked: string[] = [];
+  /** How often it got a sign-in, or renewed the one it had. */
+  signIns = 0;
   #client: OAuthClientInformationMixed | undefined;
   #tokens: OAuthTokens | undefined;
   #verifier = "";
@@ -152,6 +163,7 @@ class App implements OAuthClientProvider {
   };
   tokens = () => this.#tokens;
   saveTokens = (tokens: OAuthTokens) => {
+    this.signIns++;
     this.#tokens = tokens;
   };
   codeVerifier = () => this.#verifier;
@@ -240,14 +252,17 @@ for (const [name, load] of kinds) {
       assert.equal(framesIn(await client.call("list_frames")), 2);
       assert.equal(stateIn(await client.call("send_picture", PICTURE)), "waiting");
 
+      assert.equal(app.signIns, 1);
       await setClockForward(2 * HOUR);
       assert.equal(framesIn(await client.call("list_frames")), 2);
+      assert.equal(app.signIns, 2, "the first one had expired");
       await setClockForward(365 * 24 * HOUR);
       assert.equal(framesIn(await client.call("list_frames")), 2);
+      assert.equal(app.signIns, 3);
       assert.equal(app.asked.length, 1, "the owner was asked again");
 
       await signOutEveryApp();
-      await assert.rejects(client.call("list_frames"));
+      await assert.rejects(client.call("list_frames"), /Unauthorized/);
       await client.close();
       const again = await signIn();
       assert.equal(framesIn(await again.call("list_frames")), 2);
@@ -260,7 +275,7 @@ it("keeps two apps signed in next to each other", async () => {
   const sdk = version2("auto");
   const clients = await Promise.all(
     [new App(), new App()].map(async (app) => {
-      await assert.rejects(sdk.connect(app));
+      await assert.rejects(sdk.connect(app), /Unauthorized/);
       await sdk.finish(app, new URL(await approve(app.asked[0] ?? "")).searchParams);
       return sdk.connect(app);
     }),
@@ -273,8 +288,9 @@ it("keeps two apps signed in next to each other", async () => {
 });
 
 for (const version of PYTHON) {
-  it(`lets version ${version} of the Python SDK in`, async () => {
+  it(`lets version ${version} of the Python SDK in`, async (t) => {
     const app = spawn(pythonOf(version), [join(import.meta.dirname, "app.py"), `${origin}/mcp`]);
+    t.after(() => app.kill());
     const { ask, signIn, end } = talkTo(app);
     await signIn();
     assert.equal(framesIn(await ask("list_frames")), 2);
@@ -310,7 +326,7 @@ function talkTo(app: ChildProcessWithoutNullStreams) {
   };
 }
 
-it("lets the MCP Inspector in, which stays signed in", async () => {
+it("lets the MCP Inspector in, which stays signed in", async (t) => {
   const home = join(folder, "inspector");
   mkdirSync(home);
   let asked = 0;
@@ -327,6 +343,7 @@ it("lets the MCP Inspector in, which stays signed in", async () => {
       // No way to a browser, so that only this test opens the page.
       { env: { PATH: home, HOME: home, MCP_AUTO_OPEN_ENABLED: "true" } },
     );
+    t.after(() => inspector.kill());
     let output = "";
     let problems = "";
     inspector.stdout.on("data", (text) => {

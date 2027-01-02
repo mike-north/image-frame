@@ -190,6 +190,7 @@ stay. Your own frames may have other ids, so list them again for your scripts.
 | The passphrase file can't be read | Run `chmod 644 passphrase.txt`, and start it again |
 | "Too many tries" | Ten wrong passphrases in 15 minutes lock you out. Wait 15 minutes |
 | "port is already allocated" | Another program uses 8787. Change the first number, as in `"127.0.0.1:8788:8787"`, and use it in every address |
+| Cursor on the same computer doesn't finish signing in | Cursor waits for the answer on port 8787, which the relay uses. Give the relay another port, as in the line above |
 | The owner page doesn't open from another computer | It works only on the computer itself, or over https |
 | "This link no longer works" | A link to connect frames works once, for 15 minutes. Start again at `/owner` |
 | The maker refuses the values | Copy the token and the secret key again, and check that they aren't swapped |
