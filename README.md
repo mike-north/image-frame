@@ -31,9 +31,10 @@ Each way has a guide that goes from nothing to your first picture. Each can also
 | **[Cloudflare](guides/cloudflare.md)** | You want your frames in AI apps on the web or your phone. It is always on, and there is no computer to look after | Free Cloudflare and GitHub accounts |
 | **[Your own computer](guides/own-computer.md)** | You use an AI app on that computer, such as Claude Desktop or Claude Code. It is the quickest to set up | Node 22.19 or later |
 | **[Docker](guides/docker.md)** | You have a home server, and want nothing on Cloudflare. For AI apps on the web it also needs an https address | A computer that is always on, with Docker |
+| **[A small cloud server](guides/cloud-server.md)** | You want your frames in AI apps on the web or your phone, but neither Cloudflare nor a computer at home that is always on | A few dollars a month. For a plain server, a domain name too |
 
 On Cloudflare and with Docker, your own programs can use [REST](#rest) too. A [Samsung TV](#samsung-the-frame) works
-only from your own computer or with Docker. To move to another place later, turn the old relay off first, then set up
+only from your own computer or with Docker at home. To move to another place later, turn the old relay off first, then set up
 the new one and connect your frames again. Delete the old one once the new one works.
 
 **Something doesn't work?** Open `https://<your relay>/owner` and choose "Check my relay". On your own computer,

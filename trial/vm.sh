@@ -7,7 +7,7 @@ curl -sSLo d.qcow2 https://cloud.debian.org/images/cloud/trixie/latest/debian-13
 ssh-keygen -q -t ed25519 -N '' -f key
 printf '#cloud-config\nusers:\n  - name: admin\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    shell: /bin/bash\n    ssh_authorized_keys: ["%s"]\n' "$(cat key.pub)" > ud; cloud-localds seed.img ud
 echo '127.0.0.2 relay.example.com' | sudo tee -a /etc/hosts
-sudo sh -c "nohup qemu-system-x86_64 -enable-kvm -cpu host -smp 1 -m 1024 -nographic -drive file=d.qcow2,if=virtio -drive file=seed.img,if=virtio,format=raw -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.2:22-:22,hostfwd=tcp:127.0.0.2:80-:80,hostfwd=tcp:127.0.0.2:443-:443 > qemu.log 2>&1 &"
+sudo sh -c "nohup qemu-system-x86_64 -enable-kvm -cpu host -smp 1 -m 1024 -nographic -drive file=d.qcow2,if=virtio -drive file=seed.img,if=virtio,format=raw -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.2:2222-:22,hostfwd=tcp:127.0.0.2:80-:80,hostfwd=tcp:127.0.0.2:443-:443 > qemu.log 2>&1 &"
 cat > Caddyfile <<'X'
 {
   skip_install_trust
@@ -31,10 +31,10 @@ docker run -d --name pebble --network host -e PEBBLE_VA_NOSLEEP=1 -v $W:/p:ro gh
 docker run -d --name acme --network host -v $W/Caddyfile:/etc/caddy/Caddyfile:ro caddy:2
 for i in $(seq 20); do docker exec acme cat /data/caddy/pki/authorities/local/root.crt > ca.crt && break; sleep 1; done
 mkdir out; ACME=10.0.2.2 CA_PATH=/home/admin/out/ca.crt python3 steps.py $G out $REV; cp ca.crt out/
-S="ssh -i key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 admin@relay.example.com"
-up() { for i in $(seq 60); do $S true && return; sleep 2; done; docker logs pebble; tail -30 qemu.log; exit 1; }
+S="ssh -p 2222 -i key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 admin@relay.example.com"
+up() { set +x; pgrep qemu-system >/dev/null || { cat qemu.log; exit 1; }; for i in $(seq 60); do $S true 2>/dev/null && { set -x; return; }; sleep 2; done; docker logs pebble; tail -30 qemu.log; exit 1; }
 up; $S cloud-init status --wait || true
-scp -i key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -r out admin@relay.example.com:
+scp -q -P 2222 -i key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -r out admin@relay.example.com:
 $S 'free -m; df -h /; docker --version || echo "no Docker yet"; command -v curl nano ping git || true'
 time $S bash out/step3.sh > step3.log 2>&1 || { tail -40 step3.log; exit 1; }
 $S 'docker --version; docker compose version; docker buildx version; free -m; cat /etc/apt/apt.conf.d/20auto-upgrades; systemctl is-enabled unattended-upgrades docker'

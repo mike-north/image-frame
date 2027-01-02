@@ -49,7 +49,8 @@ Both differ from a relay at home:
 ## 2. Point a name at it
 
 Where you manage your domain, add an **A record** for a name such as `relay`, with the server's IPv4 address. Add no
-AAAA record. If your domain is at Cloudflare, set the record to **DNS only**.
+AAAA record. If your domain is at Cloudflare, set the record to **DNS only**. With another proxy in front, the relay
+can't tell visitors apart, and a stranger who tries wrong passphrases locks you out too.
 
 It can take a while until the name works. `ping relay.example.com` shows the server's address when it does, even if
 nothing answers.
@@ -254,7 +255,13 @@ tried this yet.
      memory = "256MB"
    ```
 
-4. Make the app, give it a passphrase of at least 16 characters, and start it:
+4. Make up a passphrase. This makes a random one and shows it. Save it in your password manager:
+
+   ```sh
+   LC_ALL=C tr -dc 'a-km-np-z2-9' </dev/urandom | head -c 20 | sed 's/..../&-/g;s/-$//'; echo
+   ```
+
+5. Make the app, give it the passphrase, and start it:
 
    ```sh
    fly apps create my-relay-name
@@ -262,7 +269,7 @@ tried this yet.
    fly deploy --ha=false
    ```
 
-5. Open `https://<your app>.fly.dev/health`. It should say `"status":"ok"`. Then do steps 6 and 7 from above with this
+6. Open `https://<your app>.fly.dev/health`. It should say `"status":"ok"`. Then do steps 6 and 7 from above with this
    address.
 
 What is different there:
@@ -275,8 +282,8 @@ What is different there:
   aren't sent.
 - **The health check** is the one in `fly.toml`. Fly.io doesn't use the one in the `Dockerfile`.
 - **Wrong passphrases** are counted for all visitors together, because Fly.io puts an address of its own last in
-  `X-Forwarded-For`. So a stranger who tries ten wrong ones also keeps you from signing in, for 15 minutes. Apps
-  and keys that you already let in keep working.
+  `X-Forwarded-For`. So a stranger who tries ten wrong ones also keeps you from signing in, for 15 minutes. With a
+  passphrase of your own making it can be for the rest of the day. Apps and keys that you already let in keep working.
 
 To upgrade, run `git fetch --tags`, `git checkout v<the new version>` and `fly deploy --ha=false`.
 

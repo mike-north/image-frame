@@ -156,6 +156,8 @@ AI apps on the web or your phone need an https address that the internet can rea
 relay's pages, but needs the passphrase or a key to do anything. So use a long random passphrase, as the one from
 step 1.
 
+No computer that is always on? [Rent a small server](cloud-server.md) instead.
+
 1. Get an address. If you have none, a tunnel is the easiest. With [Tailscale](https://tailscale.com/download),
    which has a free plan, install it on this computer, sign in, and run:
 
