@@ -191,6 +191,9 @@ export function yearCases(
       const full = sizes.slice(MONTH / DAY);
       expect(full.length, "Days after the first month").toBeGreaterThan(1);
       expect(Math.max(...full)).toBeLessThan((full[0] as number) * 1.5);
+      // Cloudflare's free plan allows 5 million rows a day.
+      const read = months.reduce((sum, { more }) => sum + (more.read ?? 0), 0);
+      expect(read / span.days / span.frames, "Rows read a day and frame").toBeLessThan(20_000);
       const memory = months.map(({ more }) => more.memory ?? 0);
       expect(Math.max(...memory) - (memory[0] as number)).toBeLessThan(20_000_000);
     },

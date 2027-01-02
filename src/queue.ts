@@ -308,6 +308,8 @@ export class FrameQueue {
   /** Tasks whose picture was sent so long before a start that a change no longer proves anything. */
   readonly #interrupted = new Set<string>();
   readonly #clock: WatchedClock;
+  /** How many frames each maker has, because that is asked for very often. */
+  readonly #counts = new Map<string, number>();
 
   constructor(options: QueueOptions) {
     this.#options = options;
@@ -319,6 +321,7 @@ export class FrameQueue {
 
   /** Notes which frames an account has. Known ones keep their id, even when they are renamed. */
   sync(backend: string, devices: Device[]): void {
+    this.#counts.delete(backend);
     // What was known of a frame before it left the account says nothing once it's back.
     this.#sql.exec(
       "UPDATE frames SET offline_since = NULL, failing_since = NULL WHERE backend = ? AND present = 0",
@@ -384,7 +387,14 @@ export class FrameQueue {
   }
 
   countFrames(backend: string): number {
-    return this.#rows("SELECT 1 FROM frames WHERE backend = ? AND present = 1", backend).length;
+    const known = this.#counts.get(backend);
+    if (known !== undefined) return known;
+    const { length } = this.#rows(
+      "SELECT 1 FROM frames WHERE backend = ? AND present = 1",
+      backend,
+    );
+    this.#counts.set(backend, length);
+    return length;
   }
 
   backendOf(frameId: string): string {
@@ -1184,11 +1194,14 @@ export class FrameQueue {
   }
 
   #active(frameId: string): TaskRow | undefined {
-    return this.#counted("frame_id = ? AND state IN ('sending', 'sent')", frameId);
+    return this.#counted(
+      "frame_id = ? AND state IN ('sending', 'sent') AND ended_at IS NULL",
+      frameId,
+    );
   }
 
   #waiting(frameId: string): TaskRow | undefined {
-    return this.#counted("frame_id = ? AND state = 'waiting'", frameId);
+    return this.#counted("frame_id = ? AND state = 'waiting' AND ended_at IS NULL", frameId);
   }
 
   #lastSent(frameId: string): TaskRow | undefined {

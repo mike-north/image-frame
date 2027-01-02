@@ -61,6 +61,7 @@ const SCHEMA = `
     error_code TEXT
   ) STRICT;
   CREATE INDEX IF NOT EXISTS tasks_by_frame ON tasks (frame_id, seq);
+  CREATE INDEX IF NOT EXISTS tasks_under_way ON tasks (frame_id) WHERE ended_at IS NULL;
   CREATE TABLE IF NOT EXISTS calls (backend TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
   CREATE INDEX IF NOT EXISTS calls_by_time ON calls (backend, at);
   CREATE TABLE IF NOT EXISTS setup_links (hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) STRICT;
