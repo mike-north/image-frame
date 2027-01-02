@@ -23,8 +23,8 @@ Leave out real passphrases, keys, tokens and device ids, in a private report too
 ## What to expect
 
 This is a small project, so there is no promised time for an answer, and no reward. Fixes go into the newest
-version. A dangerous version [can be stopped](README.md#upgrading) in relays that look up versions. Those then
-send nothing more until their owner upgrades.
+version. A dangerous version [can be stopped](guides/upgrading.md#stopped-versions) in relays that look up
+versions. Those then send nothing more until their owner upgrades.
 
 ## If something private got out
 

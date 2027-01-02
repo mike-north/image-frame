@@ -11,7 +11,7 @@ It works for AI apps on this computer only, and sends pictures only while one of
 - An AI app that can start an MCP server, such as Claude Desktop or Claude Code.
 - [Node](https://nodejs.org) 22.19 or later. To check, run `node --version` in a terminal.
 - A SwitchBot AI Art Frame that already works with the SwitchBot app, and has **Cloud Service** turned on there,
-  or a [Samsung The Frame](../README.md#samsung-the-frame). No frame yet? You can try it with made-up ones.
+  or a [Samsung The Frame](samsung.md). No frame yet? You can try it with made-up ones.
 
 **On Windows, the terminal to use is Command Prompt:** press the Windows key, type `cmd` and press Enter. PowerShell
 refuses some of the commands here, or changes them. If you have just installed Node, open a new one.
@@ -131,12 +131,7 @@ To keep rooms and sizes, ask your AI app for a list of your frames with both, an
 **On a Mac, a copy of the relay's folder doesn't work on another computer.** The key that opens your frames'
 credentials isn't in the folder, but in this Mac's keychain. So set up again there, without the copy.
 
-**On Windows and Linux,** you can copy the folder:
-
-| Computer | Folder |
-| --- | --- |
-| Windows | `%LOCALAPPDATA%\image-frame` |
-| Linux | `~/.local/share/image-frame` |
+**On Windows and Linux,** you can copy [the relay's folder](settings.md#on-your-own-computer).
 
 Windows keeps the files of some apps in another place. If the folder isn't there, look for `image-frame` in
 `%LOCALAPPDATA%\Packages\<the app>\LocalCache\Local`, and put it back into the same place of the new computer. We
@@ -184,8 +179,8 @@ Then delete copies that you don't need any more.
 
 Still stuck? [Ask for help](../README.md#getting-help).
 
-Next: [where everything is kept, and other settings](../README.md#on-your-own-computer) and
-[what an app can do](../README.md#what-an-app-can-do).
+Next: [where everything is kept, and other settings](settings.md#on-your-own-computer) and
+[what an app can do](what-apps-can-do.md).
 
 ## Remove it
 
@@ -225,7 +220,7 @@ always set up a new relay.
    rm -r "${XDG_DATA_HOME:-$HOME/.local/share}/image-frame"
    ```
 
-4. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
+4. **Look at [what stays at your frames' maker](removing.md#what-stays-at-your-frames-maker).**
 
 npm keeps a copy of the program, and your AI app may keep old logs about it. Your frames' token and key are in neither.
 To delete npm's copy, run `npm cache clean --force` in a terminal (on Windows, in Command Prompt), and delete the folder `_npx` in the folder that

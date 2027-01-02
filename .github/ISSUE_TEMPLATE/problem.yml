@@ -20,8 +20,8 @@ body:
     attributes:
       value: |
         **Ask your relay first.** It often knows what is wrong. Open its `/owner` page and choose "Check my relay". On your
-        own computer, run the command under "Something doesn't work?" in the
-        [README](https://github.com/mike-north/image-frame#set-it-up). Versions before 0.4.0 don't have this yet.
+        own computer, run the command at the end of the table in
+        [the guide](https://github.com/mike-north/image-frame/blob/main/guides/own-computer.md#if-something-doesnt-work). Versions before 0.4.0 don't have this yet.
   - type: textarea
     id: happened
     attributes:

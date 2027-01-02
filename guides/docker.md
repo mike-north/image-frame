@@ -4,7 +4,7 @@ The relay runs on a computer of yours that is always on, such as a home server. 
 REST, and AI apps over MCP. It takes about 20 minutes, a part of it waiting.
 
 Nothing of it is on Cloudflare. SwitchBot frames still get their pictures through SwitchBot's own cloud. The relay
-also looks up newer versions, which you can [turn off](../README.md#upgrade-with-docker).
+also looks up newer versions, which you can [turn off](upgrading.md#looking-up-versions).
 
 Not sure? See the [other ways to run it](../README.md#set-it-up).
 
@@ -13,7 +13,7 @@ Not sure? See the [other ways to run it](../README.md#set-it-up).
 - A computer that is always on, with [Docker](https://docs.docker.com/get-started/get-docker/). Check that
   `docker compose version` says 2.20 or later.
 - A SwitchBot AI Art Frame that already works with the SwitchBot app, and has **Cloud Service** turned on there,
-  or a [Samsung The Frame](../README.md#samsung-the-frame). No frame yet? Step 1 has made-up ones.
+  or a [Samsung The Frame](samsung.md). No frame yet? Step 1 has made-up ones.
 - Only for AI apps on the web or your phone: an https address that leads to this computer. See
   [step 5](#5-let-ai-apps-on-the-web-reach-it).
 
@@ -116,7 +116,7 @@ relay is ready. If it doesn't, `docker compose logs` says why.
    `unconfirmed`, `message` says why.
 
 **Done.** You can send any picture that has a link which everyone can open. A frame rests for 6 minutes between
-pictures, so a second one waits for a while. [REST](../README.md#rest) has everything else that a program can do,
+pictures, so a second one waits for a while. [REST](rest.md) has everything else that a program can do,
 and this script sends a picture and waits for it. Save it as `send.sh`:
 
 ```sh
@@ -305,8 +305,8 @@ Then delete copies of the backup that you don't need any more, and the old relay
 
 Still stuck? [Ask for help](../README.md#getting-help).
 
-Next: [settings and upgrades](../README.md#run-it-with-docker) and
-[keeping it safe](../README.md#keeping-it-safe).
+Next: [settings](settings.md#with-docker), [upgrades](upgrading.md#with-docker) and
+[keeping it safe](safety.md).
 
 ## Remove it
 
@@ -331,7 +331,7 @@ always set up a new relay.
    [**Customize**, then **Connectors**](https://claude.ai/customize/connectors), and choose **Remove** in the menu
    beside the one with this relay's address. In Claude Code, run `claude mcp remove --scope user image-frame`, unless
    you gave that name to a new relay by now. Delete the API key from your own programs and scripts too.
-5. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
+5. **Look at [what stays at your frames' maker](removing.md#what-stays-at-your-frames-maker).**
 
 Docker keeps what it downloaded to build the relay. Nothing of yours is in it, and it only takes up space.
 `docker builder prune` deletes it, and the same of everything else that you built with Docker.

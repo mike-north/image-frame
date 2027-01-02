@@ -330,8 +330,8 @@ the steps for a plain server.
 
 Still stuck? [Ask for help](../README.md#getting-help).
 
-Next: [settings](../README.md#run-it-with-docker), [REST](../README.md#rest) and
-[keeping it safe](../README.md#keeping-it-safe).
+Next: [settings](settings.md#with-docker), [REST](rest.md) and
+[keeping it safe](safety.md).
 
 ## Remove it
 
@@ -350,4 +350,4 @@ always set up a new relay.
 3. **Delete the A record** for the relay's name. Otherwise it leads to whoever gets the server's address next.
 4. **Remove it from your AI apps**, and delete the API key from your own programs.
    [The Docker guide](docker.md#remove-it) says where that is in Claude.
-5. **Look at [what stays at your frames' maker](../README.md#what-stays-at-your-frames-maker).**
+5. **Look at [what stays at your frames' maker](removing.md#what-stays-at-your-frames-maker).**
