@@ -186,6 +186,14 @@ published" ticked. A published version is never replaced. Before a release, put 
 add the adapter to `src/backends/index.ts`. In `reach`, list the exact calls it makes. `src/fence.ts` stops all others. The setup page builds its form from the adapter's `fields`. For
 a device that does more than display art, let `refusal` and `reach` pass only a list of art commands.
 
+## Apps that others wrote
+
+`pnpm test:clients` lets the official SDKs for TypeScript and Python and the MCP Inspector sign in to a relay
+with made-up frames, each from nothing, and has them list the frames and send a picture. With the SDKs for
+TypeScript it also tries a sign-in that expired and one that the owner ended. It needs Python 3.11 or later, and
+gets the apps from npm and PyPI. `pnpm check` leaves it out, and CI runs it. Run it after a change to `src/front.ts`, `src/mcp.ts` or the
+OAuth library, and when you move the apps to newer versions, which are fixed in `test/clients`.
+
 ## Issues from people who use it
 
 The forms are in `.github/ISSUE_TEMPLATE`, and all are public. If someone pasted a key, a setup link or a name, tell
