@@ -24,6 +24,9 @@ const MONTH = 30 * DAY;
 /** How far the clock of a computer at home is ahead for a while. */
 const AHEAD_MS = 10 * DAY;
 const AHEAD_FROM = 0.6;
+/** How long a computer at home is off. */
+const OFF_MS = 3 * DAY;
+const OFF_FROM = 0.5;
 
 export interface Span {
   days: number;
@@ -59,9 +62,11 @@ const ONCE: [part: number, what: Event["what"], size: number, onlyAtHome?: true]
   [0.2502, "clock", 100 * DAY, true],
   [0.35, "version_stopped", 0],
   [0.4, "version_fine", 0],
-  [0.5, "restart", 3 * DAY, true],
+  [OFF_FROM, "restart", OFF_MS, true],
   [AHEAD_FROM, "clock", AHEAD_MS, true],
   [0.63, "clock", -AHEAD_MS, true],
+  [0.7, "clock", -5 * HOUR, true],
+  [0.71, "clock", 5 * HOUR, true],
   [0.8, "restart", 8 * HOUR],
 ];
 
@@ -94,7 +99,7 @@ function dayOf(random: Random, day: number, { days, frames }: Span, atHome: bool
   if (day % 7 === 3) {
     add("trouble", 0);
     add("housekeeping", daytime());
-    add("clock", daytime());
+    add("clock", daytime(), { size: between(random, -40, 40) * 1000 });
     add("sleep", 30 * MINUTE, { size: 6 * HOUR });
   }
   if (day % 15 === 10) {
@@ -153,6 +158,7 @@ export function yearCases(
             coming.sort((a, b) => a.at - b.at);
             const end = (day + 1) * DAY;
             for (const event of coming.filter(({ at }) => at < end)) {
+              if (event.what === "send" && world.hasMissed(event.at)) continue;
               await world.until(event.at);
               await world.happen(event);
               // Gives up the turn, so that the storage can keep up, and what is done with be cleared away.
@@ -211,9 +217,11 @@ function checkRows(
   { days, frames }: Span,
   atHome: boolean,
 ): void {
-  // What was noted while the clock was ahead stays for as much longer.
+  const wasOff = atHome && given.length > OFF_FROM * days;
+  // Nothing is deleted while it is off, and what was noted while the clock was ahead stays for longer.
   const wasAhead = atHome && given.length > AHEAD_FROM * days;
-  const kept = given.slice(-Math.ceil((MONTH + (wasAhead ? AHEAD_MS : 0)) / DAY) - 1);
+  const longer = (wasOff ? OFF_MS : 0) + (wasAhead ? AHEAD_MS : 0);
+  const kept = given.slice(-Math.ceil((MONTH + longer) / DAY) - 1);
   const most: Record<string, number> = {
     // The last one of each frame stays, and the last one that was sent.
     tasks: kept.reduce((sum, count) => sum + count, 0) + 2 * frames,

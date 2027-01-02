@@ -168,7 +168,8 @@ interface Given {
   input: Parameters<Relay["queue"]["add"]>[0];
   at: number;
   attempts: Attempt[];
-  ended: boolean;
+  /** By the relay's clock. Null while its task isn't finished. */
+  endedAt: number | null;
 }
 
 interface Look {
@@ -508,12 +509,15 @@ export class World {
     what: (frame: Frame) => Answer,
     refused: () => void,
   ): Promise<Answer> {
-    try {
-      // A real adapter calls through the relay's own `fetch`, which looks at this last.
-      (this.#running as Running).relay.mustNotBeStopped();
-    } catch (cause) {
-      const text = "The relay doesn't call the maker.";
-      return Promise.reject(new BackendError("unknown", text, { cause }));
+    if (life === this.#life) {
+      try {
+        // A real adapter calls through the relay's own `fetch`, which looks at this last.
+        this.#running?.relay.mustNotBeStopped();
+      } catch (cause) {
+        if (!(cause instanceof RelayError)) throw cause;
+        const text = "The relay doesn't call the maker.";
+        return Promise.reject(new BackendError("unknown", text, { cause }));
+      }
     }
     if (this.#heardOfStop) this.#broken("S18: it calls the maker, but its version was stopped");
     this.#checkLimit();
@@ -637,7 +641,7 @@ export class World {
     if (!this.#knows(frame))
       this.#broken(`It sends ${value}, but ${frame.id} has left the account`);
     if (frame.sending) this.#broken(`It sends ${value} while another call to send is under way`);
-    if (given.ended) this.#broken(`It sends ${value}, whose task had ended`);
+    if (given.endedAt !== null) this.#broken(`It sends ${value}, whose task had ended`);
     if (given.sendBefore !== null && this.wall() >= given.sendBefore) {
       this.#broken(`It sends ${value} after its send_before`);
     }
@@ -714,7 +718,7 @@ export class World {
     this.#checkPrompt(tasks);
     for (const [given, { state, message, attempts }] of tasks) {
       if (!isFinished(state)) continue;
-      given.ended = true;
+      given.endedAt = this.wall();
       this.#unfinished = this.#unfinished.filter((each) => each !== given);
       this.#counts.ended[state] = (this.#counts.ended[state] ?? 0) + 1;
       const { value } = given.input.picture.image;
@@ -778,7 +782,16 @@ export class World {
     );
     const { task_id: id } = (this.#running as Running).relay.queue.add(input);
     const at = this.#now;
-    const given = { id, frame: frame.id, order, sendBefore, input, at, attempts: [], ended: false };
+    const given = {
+      id,
+      frame: frame.id,
+      order,
+      sendBefore,
+      input,
+      at,
+      attempts: [],
+      endedAt: null,
+    };
     this.#given.push(given);
     this.#unfinished.push(given);
     return given;
@@ -821,6 +834,8 @@ export class World {
         break;
       case "repeat": {
         if (!given) break;
+        // Once the clock has been put right, the relay may have forgotten it as a very old one.
+        if (given.endedAt !== null && this.wall() - given.endedAt > 29 * DAY) break;
         const { queue } = (this.#running as Running).relay;
         if (!this.#frames.some((each) => each.id === given.frame && this.#knows(each))) break;
         if (queue.add(given.input).task_id !== given.id) this.#broken("S10: a second task");
@@ -939,6 +954,11 @@ export class World {
     if (time > this.#now) await this.#pass(time - this.#now);
   }
 
+  /** Whether the relay was off at that time, so that it's too late for what was to happen then. */
+  hasMissed(time: number): boolean {
+    return this.#now > time + HOUR;
+  }
+
   async happen(event: Event): Promise<void> {
     await this.#do(event);
     await this.#settle();
@@ -947,7 +967,10 @@ export class World {
   /** What happened since the last call. It also forgets what no promise is about any more. */
   takeStock(): Counts {
     const old = this.#now - 2 * DAY;
-    this.#given = this.#given.filter(({ ended, at }) => !ended || at > old);
+    this.#given = this.#given.filter(
+      ({ endedAt, at, attempts }) =>
+        endedAt === null || at > old || attempts.some((attempt) => attempt.at > old),
+    );
     for (const frame of this.#frames) {
       frame.looks = frame.looks.slice(-50);
       frame.changes = frame.changes.slice(-50);
@@ -987,7 +1010,7 @@ export class World {
       await this.#pass(61 * MINUTE);
     }
     for (const given of this.#given) {
-      if (given.ended) continue;
+      if (given.endedAt !== null) continue;
       const { state, message } = this.#task(given);
       this.#broken(`${given.input.picture.image.value} is still ${state} hours later: ${message}`);
     }
