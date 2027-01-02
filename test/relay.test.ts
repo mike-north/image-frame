@@ -326,6 +326,40 @@ describe("an AI app", () => {
     expect((await SELF.fetch(url)).status).toBe(200);
   });
 
+  it("may name itself in the form as well as in the header, as the Python SDK does", async () => {
+    const registered = await SELF.fetch(`${ORIGIN}/oauth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_name: "Test", redirect_uris: [CALLBACK] }),
+    });
+    const { client_id, client_secret } = await registered.json<Record<string, string>>();
+    /** It asks with a made-up sign-in, so the answer says how far it got. */
+    const refusal = async (proof: string, values: Record<string, string>) => {
+      const response = await form(
+        "/oauth/token",
+        { grant_type: "refresh_token", refresh_token: "owner:a:b", ...values },
+        { Authorization: `Basic ${btoa(proof)}` },
+      );
+      return (await response.json<{ error: string }>()).error;
+    };
+    const proof = `${client_id}:${client_secret}`;
+    expect(await refusal(proof, {})).toBe("invalid_grant");
+    expect(await refusal(proof, { client_id: `${client_id}` })).toBe("invalid_grant");
+    expect(await refusal(`${client_id}:wrong`, { client_id: `${client_id}` })).toBe(
+      "invalid_client",
+    );
+    expect(await refusal(proof, { client_id: "another" })).toBe("invalid_request");
+    expect(
+      await refusal(proof, { client_id: `${client_id}`, client_secret: `${client_secret}` }),
+    ).toBe("invalid_request");
+    const headers = {
+      Authorization: `Basic ${btoa(proof)}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Content-Length": "0",
+    };
+    expect((await SELF.fetch(`${ORIGIN}/oauth/token`, { headers })).status).toBe(405);
+  });
+
   it("S3: gets nothing without the owner's passphrase", async () => {
     const refused = await signIn("a wrong but long passphrase");
     expect(refused).toMatchObject({ status: 403 });

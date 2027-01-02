@@ -36,7 +36,7 @@ import { sealFor } from "../seal.ts";
 /** Newer ones may come out at any time, so a change of theirs can't fail a pull request of ours. */
 const NPM = ["@modelcontextprotocol/inspector@2.22.0", "@modelcontextprotocol/sdk@1.32.3"];
 const NPM_BEFORE = "2027-01-02T12:00:00Z";
-const PYTHON = ["2.4.1"];
+const PYTHON = ["1.30.0", "2.4.1"];
 
 const run = promisify(execFile);
 const PASSPHRASE = "only for the tests, not a secret";

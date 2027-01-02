@@ -29,6 +29,9 @@ const NEVER_EXPIRE = { refreshTokenTTL: undefined, clientRegistrationTTL: undefi
 /** Everyone who signs in is the same person: the owner of this copy. */
 const OWNER = "owner";
 const SCOPE = "frames";
+const TOKEN_PATH = "/oauth/token";
+/** In bytes. The longest that an app really sends is about one thousand. */
+const MAX_TOKEN_FORM = 16_384;
 
 /** What the front asks of the relay. On Cloudflare each of these is a call to another object. */
 type Asked =
@@ -116,7 +119,7 @@ function providerFor(origin: string, front: Front): OAuthProvider<Front> {
       fetch: (request: Request, given: Front) => handlePages(request, given as FrontWithOAuth),
     },
     authorizeEndpoint: "/authorize",
-    tokenEndpoint: "/oauth/token",
+    tokenEndpoint: TOKEN_PATH,
     clientRegistrationEndpoint: "/oauth/register",
     clientIdMetadataDocumentEnabled: front.fetchIsPublicOnly,
     // Anyone can ask to register, so a flood must not use up the day's free storage writes.
@@ -183,7 +186,42 @@ export async function answer(
       403,
     );
   }
-  return providerFor(origin, front).fetch(request, front, ctx);
+  const given = pathname === TOKEN_PATH ? await withoutRepeatedClientId(request) : request;
+  return providerFor(origin, front).fetch(given, front, ctx);
+}
+
+/**
+ * Version 1 of the Python SDK names the app in the form too when it proves who it is in the header. OAuth
+ * allows that, but the library takes it for a second proof and refuses. So the name is left out where
+ * it only repeats the header. Nothing else is changed, and a different name is still refused.
+ */
+async function withoutRepeatedClientId(request: Request): Promise<Request> {
+  if (request.method !== "POST") return request;
+  const proof = /^Basic +([\w+/=-]+)$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
+  const isForm = request.headers
+    .get("Content-Type")
+    ?.toLowerCase()
+    .startsWith("application/x-www-form-urlencoded");
+  // Only a small form is read here. Any other, or one that doesn't say its length, goes on unchanged.
+  const length = Number(request.headers.get("Content-Length") ?? Number.POSITIVE_INFINITY);
+  if (!proof || !isForm || !(length <= MAX_TOKEN_FORM)) return request;
+  const text = await request.text();
+  const form = new URLSearchParams(text);
+  const names = form.getAll("client_id");
+  const isRepeated = names.length === 1 && names[0] === clientIdIn(proof);
+  if (isRepeated) form.delete("client_id");
+  const headers = new Headers(request.headers);
+  headers.delete("Content-Length");
+  const { url, method } = request;
+  return new Request(url, { method, headers, body: isRepeated ? form.toString() : text });
+}
+
+function clientIdIn(proof: string): string | null {
+  try {
+    return decodeURIComponent((atob(proof).split(":")[0] ?? "").replaceAll("+", " "));
+  } catch {
+    return null;
+  }
 }
 
 /**
