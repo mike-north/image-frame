@@ -10,10 +10,17 @@ if (!Number.isInteger(random.first) || !(Number.isInteger(random.runs) && random
   throw new Error("SEED and RUNS must be whole numbers, and RUNS at least 1.");
 }
 
+/** `pnpm check` runs a relay for a few made-up weeks. `pnpm test:year` does it for longer, and says how it went. */
+const { DAYS, FRAMES } = process.env;
+const year = { days: Number(DAYS || 40), frames: Number(FRAMES || 3), report: Boolean(DAYS) };
+if (![year.days, year.frames].every((each) => Number.isInteger(each) && each > 1)) {
+  throw new Error("DAYS and FRAMES must be whole numbers, and at least 2.");
+}
+
 // The scripts have their own tests, which don't need vitest.
 export default defineConfig({
   test: {
-    provide: { random },
+    provide: { random, year },
     projects: [
       {
         test: { name: "cloudflare", include: ["test/*.test.ts"] },

@@ -217,6 +217,24 @@ When a promise is broken, it prints the seed, which repeats the run exactly, and
 that still breaks it. Add that story to `test/queue.cases.ts` with the fix. A change to the made-up maker or to
 the events changes what every seed means, so old seeds are not worth keeping.
 
+## A made-up year
+
+`test/year.cases.ts` runs a relay through many days on the same made-up maker, with the same checks. Every frame
+gets a few pictures a day. There are restarts, days offline, a wrong clock, a stopped version and days with more
+pictures than the calls allow. It fails when a table holds more than it should, or when the database keeps
+growing after the second month. `pnpm check` does it with 3 frames for 40 days, which is long enough for
+old tasks to be deleted. After a change to what the relay stores, or to how often it does something, run a whole year:
+
+```sh
+pnpm test:year                       # 30 frames, and it takes hours
+DAYS=90 FRAMES=10 pnpm test:year     # a smaller one
+```
+
+Each month it prints the calls to the maker, the pictures, the size of the database and its rows. At home it
+adds the memory in use, and on Cloudflare the rows read and written, because the free plan allows
+[only so many a day](https://developers.cloudflare.com/durable-objects/platform/pricing/).
+A folder in memory for `TMPDIR`, such as `/dev/shm` on Linux, makes it faster.
+
 ## Conventions
 
 - Tests never call a real maker. Use `FakeSwitchBot`, which behaves the way the real one was seen to, and

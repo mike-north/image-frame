@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { version } from "../package.json";
 import {
   type Backend,
   BackendError,
@@ -43,6 +44,8 @@ export interface Wiring {
   backend: Backend;
   /** Runs something at a time by the relay's clock, even while the relay is stopped. */
   alarm(time: number | null, run: () => void): void;
+  /** Whether it looks up which versions are out. The test then answers the global `fetch`. */
+  looksUpVersions: boolean;
   failed(error: unknown): void;
 }
 
@@ -51,14 +54,16 @@ export interface Machine {
   /** A computer at home can sleep, and its clock can be wrong by days. Cloudflare's is never far off. */
   atHome: boolean;
   sql(): Sql;
+  /** How much its database takes, in bytes. */
+  size(): number;
   start(wiring: Wiring): Running;
 }
 
 // ---- Chance
 
-type Random = () => number;
+export type Random = () => number;
 
-function randomFrom(seed: number): Random {
+export function randomFrom(seed: number): Random {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -78,7 +83,7 @@ function pick<Name extends string>(random: Random, weights: Record<Name, number>
   return (entries[0] as [Name, number])[0];
 }
 
-const between = (random: Random, from: number, to: number) =>
+export const between = (random: Random, from: number, to: number) =>
   Math.round(from + random() * (to - from));
 
 /** Often seconds, sometimes an hour: faults hide both in what is close together and in what isn't. */
@@ -114,11 +119,19 @@ const ACTIONS = {
   sleep: 3,
 };
 type What = keyof typeof ACTIONS;
-interface Action {
-  after: number;
-  what: What;
+/** What a whole year has besides. See year.cases.ts. */
+type Rare = "outage" | "trouble" | "version_stopped" | "version_fine" | "housekeeping";
+export interface Event {
+  what: What | Rare;
   /** For what is left to chance in it, so that leaving out another action doesn't change this one. */
   seed: number;
+  /** Which frame, if that isn't left to chance. */
+  frame?: number;
+  /** How long it takes, or by how much the clock changes, if that isn't left to chance. */
+  size?: number;
+}
+interface Action extends Event {
+  after: number;
 }
 
 interface Plan {
@@ -153,6 +166,7 @@ interface Given {
   order: number;
   sendBefore: number | null;
   input: Parameters<Relay["queue"]["add"]>[0];
+  at: number;
   attempts: Attempt[];
   ended: boolean;
 }
@@ -191,11 +205,28 @@ interface Timer {
   relays: boolean;
 }
 
-class BrokenPromise extends Error {}
+export class BrokenPromise extends Error {}
+
+/** What a run is like, if that isn't left to chance. */
+export interface Setting {
+  frames: number;
+  traits: FrameTraits;
+}
+
+/** What has happened since the last time someone asked. */
+export interface Counts {
+  calls: number;
+  lookUps: number;
+  given: number;
+  ended: Partial<Record<Task["state"], number>>;
+  /** The longest that a picture waited before it was first sent. */
+  longestWait: number;
+}
+const noCounts = (): Counts => ({ calls: 0, lookUps: 0, given: 0, ended: {}, longestWait: 0 });
 
 /** Time, the frames, their maker and the people, with a relay in the middle. */
-class World {
-  readonly log: string[] = [];
+export class World {
+  log: string[] = [];
   readonly #machine: Machine;
   readonly #random: Random;
   readonly #traits: FrameTraits;
@@ -221,19 +252,31 @@ class World {
   /** After a start, the relay may take a minute to go on with what was cut off. */
   #patientUntil = 0;
   readonly #frames: Frame[];
-  readonly #given: Given[] = [];
+  #given: Given[] = [];
+  /** Those of them whose task hasn't ended. */
+  #unfinished: Given[] = [];
+  #pictures = 0;
+  #counts = noCounts();
+  readonly #looksUpVersions: boolean;
+  /** Whether this version is stopped, and whether the relay has heard of it. */
+  #versionStopped = false;
+  #heardOfStop = false;
+  #key: { secret: string; id: string } | null = null;
   readonly #calls: { at: number; wall: number }[] = [];
   #problem: Error | null = null;
   #over = false;
 
-  constructor(machine: Machine, seed: number) {
+  constructor(machine: Machine, seed: number, setting?: Setting) {
     this.#machine = machine;
     this.#random = randomFrom(seed ^ 0x5bd1e995);
     this.#trouble = this.#random() ** 2;
     const traits = this.#random() < 0.7 ? SWITCHBOT_TRAITS : SAMSUNG_TRAITS;
     const callsPerDay = Number(pick(this.#random, { 1000: 4, 80: 1, 30: 2 }));
-    this.#traits = { ...traits, callsPerDay };
-    this.#frames = ["one", "two"].map((id) => ({
+    this.#traits = setting?.traits ?? { ...traits, callsPerDay };
+    this.#looksUpVersions = setting !== undefined;
+    const names = Array.from({ length: setting?.frames ?? 2 }, (_, index) => `frame-${index + 1}`);
+    names.splice(0, 2, "one", "two");
+    this.#frames = names.map((id) => ({
       id,
       device: `device-${id}`,
       present: true,
@@ -330,6 +373,7 @@ class World {
     this.#running = this.#machine.start({
       backend: this.#backend(),
       failed: this.#unexpected,
+      looksUpVersions: this.#looksUpVersions,
       alarm: (time, run) => {
         this.#alarmAt = time === null ? null : { time, run };
         this.#setAlarm();
@@ -464,6 +508,14 @@ class World {
     what: (frame: Frame) => Answer,
     refused: () => void,
   ): Promise<Answer> {
+    try {
+      // A real adapter calls through the relay's own `fetch`, which looks at this last.
+      (this.#running as Running).relay.mustNotBeStopped();
+    } catch (cause) {
+      const text = "The relay doesn't call the maker.";
+      return Promise.reject(new BackendError("unknown", text, { cause }));
+    }
+    if (this.#heardOfStop) this.#broken("S18: it calls the maker, but its version was stopped");
     this.#checkLimit();
     const random = this.#random;
     const slow = random() < 0.1 + this.#trouble * 0.2;
@@ -545,6 +597,7 @@ class World {
 
   #checkLimit(): void {
     const day = this.#calls.filter((call) => this.#tooSoon(call, DAY));
+    this.#counts.calls++;
     this.#calls.splice(0, this.#calls.length, ...day, { at: this.#now, wall: this.wall() });
     if (this.#calls.length > this.#traits.callsPerDay) {
       this.#broken(`S7: call ${this.#calls.length} in a day, of ${this.#traits.callsPerDay}`);
@@ -612,6 +665,9 @@ class World {
     }
     const before = frame.looks.findLast(({ key }) => key !== null)?.key ?? null;
     const attempt = { at: this.#now, wall: this.wall(), before, refused: false };
+    if (!first) {
+      this.#counts.longestWait = Math.max(this.#counts.longestWait, this.#now - given.at);
+    }
     given.attempts.push(attempt);
     return attempt;
   }
@@ -626,13 +682,14 @@ class World {
   }
 
   /** Nothing may hold up a picture, such as a call about another frame that gets no answer. */
-  #checkPrompt(): void {
+  #checkPrompt(tasks: Map<Given, Task>): void {
     for (const frame of this.#frames) {
-      const waiting = this.#given.findLast(({ frame: id, ended }) => id === frame.id && !ended);
-      const task = waiting && this.#running && this.#task(waiting);
+      const waiting = this.#unfinished.findLast(({ frame: id }) => id === frame.id);
+      const task = waiting && tasks.get(waiting);
       const due =
         task?.state === "waiting" &&
         frame.open === 0 &&
+        !this.#heardOfStop &&
         this.#now >= this.#patientUntil &&
         Date.parse(task.sends_at ?? "") <= this.wall();
       frame.dueSince = due ? (frame.dueSince ?? this.#now) : null;
@@ -653,12 +710,13 @@ class World {
 
   #checkTasks(): void {
     if (!this.#running) return;
-    this.#checkPrompt();
-    for (const given of this.#given) {
-      if (given.ended) continue;
-      const { state, message, attempts } = this.#task(given);
+    const tasks = new Map(this.#unfinished.map((given) => [given, this.#task(given)]));
+    this.#checkPrompt(tasks);
+    for (const [given, { state, message, attempts }] of tasks) {
       if (!isFinished(state)) continue;
       given.ended = true;
+      this.#unfinished = this.#unfinished.filter((each) => each !== given);
+      this.#counts.ended[state] = (this.#counts.ended[state] ?? 0) + 1;
       const { value } = given.input.picture.image;
       this.#note(`${value} is ${state}: ${message}`);
       const tried = given.attempts.filter(({ refused }) => !refused);
@@ -676,8 +734,8 @@ class World {
       }
       const kept = this.#machine
         .sql()
-        .exec("SELECT image FROM tasks WHERE task_id = ?", given.id)
-        .one().image;
+        .exec("SELECT coalesce(image, extra) AS kept FROM tasks WHERE task_id = ?", given.id)
+        .one().kept;
       if (kept !== null) this.#broken(`S9: it keeps ${value}`);
     }
   }
@@ -696,22 +754,33 @@ class World {
 
   #give(frame: Frame, random: Random): Given | undefined {
     if (!this.#knows(frame)) return undefined;
-    const order = this.#given.length + 1;
+    const order = ++this.#pictures;
+    this.#counts.given++;
     const value = `picture ${order}`;
     const sendBefore =
       random() < 0.4 ? this.wall() + between(random, 2 * SECOND, 10 * MINUTE) : null;
     const input = {
       frame_id: frame.id,
       request_id: `request ${order}`,
-      picture: { image: { kind: "url" as const, value }, etag: value, extra: null },
+      picture: {
+        image: { kind: "url" as const, value },
+        etag: value,
+        // Some are as large as a file, which shows whether the database gives the space back.
+        extra:
+          this.#looksUpVersions && order % 10 === 0
+            ? { json: JSON.stringify({ padding: "x".repeat(200_000) }), etag: value }
+            : null,
+      },
       ...(sendBefore !== null && { send_before: sendBefore }),
     };
     this.#note(
       `${value} for ${frame.id}${sendBefore === null ? "" : `, for ${(sendBefore - this.wall()) / SECOND} s`}`,
     );
     const { task_id: id } = (this.#running as Running).relay.queue.add(input);
-    const given = { id, frame: frame.id, order, sendBefore, input, attempts: [], ended: false };
+    const at = this.#now;
+    const given = { id, frame: frame.id, order, sendBefore, input, at, attempts: [], ended: false };
     this.#given.push(given);
+    this.#unfinished.push(given);
     return given;
   }
 
@@ -726,9 +795,24 @@ class World {
     this.#setAlarm();
   }
 
-  async #do({ what, seed }: Action): Promise<void> {
+  /** What an owner does now and then, and what strangers do to an address on the internet. */
+  async #keepHouse(random: Random): Promise<void> {
+    const { relay } = this.#running as Running;
+    for (let guess = 0; guess < 20; guess++) {
+      relay.allow(`passphrase:198.51.100.${between(random, 1, 99)}`, 10, 15 * MINUTE);
+    }
+    await relay.createSetupLink("https://relay.example");
+    if (this.#key) relay.deleteApiKey(this.#key.id);
+    const secret = await relay.addApiKey("An app", "pictures");
+    this.#key = { secret, id: relay.apiKeys()[0]?.id ?? "" };
+    const headers = { Authorization: `Bearer ${secret}` };
+    await relay.handleApi(new Request("https://relay.example/api/v1/nothing", { headers }));
+    relay.checkup();
+  }
+
+  async #do({ what, seed, size, frame: which }: Event): Promise<void> {
     const random = randomFrom(seed);
-    const frame = this.#frames[random() < 0.75 ? 0 : 1] as Frame;
+    const frame = this.#frames[which ?? (random() < 0.75 ? 0 : 1)] as Frame;
     const given = this.#given.at(-1 - Math.floor(random() ** 2 * this.#given.length));
     if (what !== "send") this.#note(`${what} (${frame.id})`);
     switch (what) {
@@ -775,12 +859,34 @@ class World {
         frame.present = what === "return";
         break;
       case "restart":
-        await this.#stopFor(someTime(random) * (random() < 0.1 ? 6 : 1));
+        await this.#stopFor(size ?? someTime(random) * (random() < 0.1 ? 6 : 1));
+        break;
+      case "outage":
+        this.#limitedUntil = this.#now + (size ?? 0);
+        break;
+      case "trouble":
+        this.#trouble = random() ** 2 / 2;
+        break;
+      case "version_stopped":
+      case "version_fine":
+        this.#versionStopped = what === "version_stopped";
+        break;
+      case "housekeeping":
+        await this.#keepHouse(random);
         break;
       case "clock": {
-        const size = { seconds: 40 * SECOND, minutes: 20 * MINUTE, hours: 5 * HOUR, days: 3 * DAY };
+        if (size !== undefined) {
+          this.#setClock(size);
+          break;
+        }
+        const sizes = {
+          seconds: 40 * SECOND,
+          minutes: 20 * MINUTE,
+          hours: 5 * HOUR,
+          days: 3 * DAY,
+        };
         const wrong = pick(random, { seconds: 3, minutes: 3, hours: 2, days: 1 });
-        const most = size[this.#machine.atHome ? wrong : "seconds"];
+        const most = sizes[this.#machine.atHome ? wrong : "seconds"];
         const change = between(random, -most, most);
         this.#setClock(change);
         // Often it is put right soon after.
@@ -792,7 +898,7 @@ class World {
       }
       case "sleep": {
         if (!this.#machine.atHome) break;
-        const ms = someTime(random) * (random() < 0.2 ? 6 : 1);
+        const ms = size ?? someTime(random) * (random() < 0.2 ? 6 : 1);
         // The relay's timers stand still, and so do the answers on their way to it.
         for (const timer of this.#timers.values()) if (timer.relays) timer.at += ms;
         this.#asleepUntil = this.#now + ms;
@@ -813,22 +919,68 @@ class World {
   }
 
   async run({ actions }: Plan): Promise<void> {
+    await this.begin();
+    for (const action of actions) {
+      await this.#pass(action.after);
+      await this.happen(action);
+    }
+    // Long enough for every try to end, and for a new day if the day's calls may be used up.
+    await this.finish(this.#traits.callsPerDay < 1000 ? 26 * HOUR + this.#setBack : 3 * HOUR);
+  }
+
+  async begin(): Promise<void> {
     this.#start();
     this.#ask((relay) => relay.listFrames());
     await this.#settle();
-    for (const action of actions) {
-      await this.#pass(action.after);
-      await this.#do(action);
-      await this.#settle();
-    }
+  }
 
+  /** Lets time pass until so long after the beginning, if that isn't over yet. */
+  async until(time: number): Promise<void> {
+    if (time > this.#now) await this.#pass(time - this.#now);
+  }
+
+  async happen(event: Event): Promise<void> {
+    await this.#do(event);
+    await this.#settle();
+  }
+
+  /** What happened since the last call. It also forgets what no promise is about any more. */
+  takeStock(): Counts {
+    const old = this.#now - 2 * DAY;
+    this.#given = this.#given.filter(({ ended, at }) => !ended || at > old);
+    for (const frame of this.#frames) {
+      frame.looks = frame.looks.slice(-50);
+      frame.changes = frame.changes.slice(-50);
+      frame.commands = frame.commands.slice(-50);
+    }
+    this.log = this.log.slice(-400);
+    const counts = this.#counts;
+    this.#counts = noCounts();
+    return counts;
+  }
+
+  /** In place of the global `fetch`, which the relay uses only to look up versions. */
+  readonly fetch = async () => {
+    this.#counts.lookUps++;
+    if (this.#now < this.#limitedUntil) throw new TypeError("The network is down.");
+    const stopped = this.#versionStopped;
+    return {
+      ok: true,
+      json: async () => {
+        this.#heardOfStop = stopped;
+        return { version, oldest_good: version, stopped: stopped ? [version] : [] };
+      },
+    };
+  };
+
+  /** Everything works from here on, so after this time each task must have ended. */
+  async finish(ms: number): Promise<void> {
     this.#note("everything works from here on");
     this.#trouble = 0;
     this.#limitedUntil = 0;
     for (const frame of this.#frames)
       Object.assign(frame, { present: true, online: true, silent: false });
-    // Long enough for every try to end, and for a new day if the day's calls may be used up.
-    await this.#pass(this.#traits.callsPerDay < 1000 ? 26 * HOUR + this.#setBack : 3 * HOUR);
+    await this.#pass(ms);
     // Twice, because a list can be an hour old before it is read again.
     for (let times = 0; times < 2; times++) {
       this.#ask((relay) => relay.listFrames());
@@ -865,23 +1017,39 @@ interface Outcome {
   log: string[];
 }
 
-async function tryOut(withMachine: WithMachine, plan: Plan): Promise<Outcome> {
+const tryOut = (withMachine: WithMachine, plan: Plan): Promise<Outcome> =>
+  inWorld(
+    withMachine,
+    (machine) => new World(machine, plan.seed),
+    (world) => world.run(plan),
+  );
+
+/** Puts a made-up world in place of the real time and network while something runs. */
+export async function inWorld(
+  withMachine: WithMachine,
+  make: (machine: Machine) => World,
+  run: (world: World, machine: Machine) => Promise<void>,
+): Promise<Outcome> {
   let outcome: Outcome = { broken: null, log: [] };
   await withMachine(async (machine) => {
-    const world = new World(machine, plan.seed);
-    vi.spyOn(Date, "now").mockImplementation(world.wall);
+    const world = make(machine);
+    // Not with `vi.spyOn`, which remembers each of the many calls.
+    const { now } = Date;
+    Date.now = world.wall;
     vi.stubGlobal("setTimeout", world.setTimeout);
     vi.stubGlobal("clearTimeout", world.clearTimeout);
+    vi.stubGlobal("fetch", world.fetch);
     vi.spyOn(console, "warn").mockImplementation(world.warned);
     vi.spyOn(console, "error").mockImplementation(world.complained);
     try {
-      await world.run(plan);
+      await run(world, machine);
       outcome = { broken: null, log: world.log };
     } catch (error) {
       const { message, stack } = error as Error;
       outcome = { broken: error instanceof BrokenPromise ? message : `${stack}`, log: world.log };
     } finally {
       await world.end();
+      Date.now = now;
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
     }
