@@ -292,3 +292,13 @@ it("reads the settings, and says what is wrong with them", () => {
     expect(() => readSettings({ ...good, PUBLIC_URL })).toThrow("PUBLIC_URL");
   }
 });
+
+it("refuses a form of a type that it doesn't know, without a failure of its own", async () => {
+  const { port } = await start();
+  const answer = await fetch(`http://127.0.0.1:${port}/owner`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencodedx" },
+    body: "action=keys",
+  });
+  expect(answer.status).toBe(400);
+});

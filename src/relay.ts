@@ -14,7 +14,7 @@ import { RelayError } from "./errors.ts";
 import { fenced } from "./fence.ts";
 import type { Host, Sql } from "./host.ts";
 import { createMcp } from "./mcp.ts";
-import { MAX_EXTRA_LENGTH, sha256Hex, takePicture } from "./picture.ts";
+import { MAX_EXTRA_LENGTH, mustNotBeDeep, sha256Hex, takePicture } from "./picture.ts";
 import { FrameQueue, type FrameView, type Task, type TaskInput } from "./queue.ts";
 import { setUpTables } from "./schema.ts";
 import { createKeyPair, type KeyPair, open, seal } from "./seal.ts";
@@ -418,6 +418,7 @@ export class Relay {
     this.#mustBeSetUp();
     const refusal = this.#backend(this.queue.backendOf(frame_id)).refusal(command);
     if (refusal) throw new RelayError("invalid_input", refusal, "Nothing was sent.");
+    mustNotBeDeep("The parameter", parameter);
     if (JSON.stringify(parameter ?? "").length > MAX_EXTRA_LENGTH) {
       throw new RelayError("invalid_input", "The parameter is too long.", "Send a shorter one.");
     }

@@ -188,6 +188,16 @@ describe("downloading a picture for a maker that takes files alone", () => {
     }
   });
 
+  it("doesn't take half a file for a whole one when the time is up", async () => {
+    const { open } = await serve((_, response) => {
+      // Without a size, only the end of the connection ends the file.
+      response.useChunkedEncodingByDefault = false;
+      response.removeHeader("transfer-encoding");
+      response.write(JPEG);
+    });
+    await expect(open("/", { maxMs: 200 })).rejects.toMatchObject(CANT_OPEN);
+  });
+
   it("gives every byte of a large PNG", async () => {
     const png = Buffer.concat([
       Buffer.from("89504e470d0a1a0a", "hex"),

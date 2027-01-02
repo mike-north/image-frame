@@ -46,7 +46,7 @@ export async function download(
       }
       if (status >= 500 || status === 429) throw unreachable(answered(status));
       if (status !== 200) throw bad(answered(status));
-      return { kind: "base64", value: await read(opened, maxBytes) };
+      return { kind: "base64", value: await read(opened, maxBytes, signal) };
     } finally {
       opened.close();
     }
@@ -89,7 +89,11 @@ function checked(link: string, base?: URL): URL {
   return url;
 }
 
-async function read({ length, body }: OpenedLink, maxBytes: number): Promise<string> {
+async function read(
+  { length, body }: OpenedLink,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<string> {
   const tooLarge = new BackendError(
     "permanent",
     `The picture behind the link is larger than ${maxBytes} bytes.`,
@@ -104,6 +108,9 @@ async function read({ length, body }: OpenedLink, maxBytes: number): Promise<str
       if (size > maxBytes) throw tooLarge;
       parts.push(part);
     }
+    // Where the server doesn't say the size, a connection that was ended for lack of time looks like the
+    // end of the file.
+    signal.throwIfAborted();
   } catch (error) {
     if (error === tooLarge) throw error;
     cantOpen(error);

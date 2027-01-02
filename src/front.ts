@@ -227,7 +227,7 @@ async function handlePages(request: Request, front: FrontWithOAuth): Promise<Res
     return messagePage("Not allowed", "This page can't be used that way.", 405);
   }
   const type = request.headers.get("Content-Type") ?? "";
-  if (request.method === "POST" && !type.startsWith("application/x-www-form-urlencoded")) {
+  if (request.method === "POST" && !/^application\/x-www-form-urlencoded\s*(;|$)/i.test(type)) {
     return messagePage("That didn't work", "This page takes only its own form.", 400);
   }
   // The install page's only button is let through, and checked with the rest of its form.
