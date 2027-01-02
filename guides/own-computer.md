@@ -13,6 +13,9 @@ It works for AI apps on this computer only, and sends pictures only while one of
 - A SwitchBot AI Art Frame that already works with the SwitchBot app, and has **Cloud Service** turned on there,
   or a [Samsung The Frame](../README.md#samsung-the-frame). No frame yet? You can try it with made-up ones.
 
+**On Windows, the terminal to use is Command Prompt:** press the Windows key, type `cmd` and press Enter. PowerShell
+refuses some of the commands here, or changes them. If you have just installed Node, open a new one.
+
 ## 1. Add it to your AI app
 
 These steps turn on two made-up frames, Hall and Stairs, so that you can try everything first. Nothing that you
@@ -68,6 +71,7 @@ send them leaves your computer. For your own frames, leave out the part that eac
    Not sure? Paste the text of your file and the first block into a chat with Claude, and ask it to put them
    together. Take out passwords and keys of other servers first.
 3. Save the file, quit Claude Desktop completely and open it again. Closing the window isn't enough.
+   On Windows, right-click its icon near the clock and choose **Quit**. It may be behind the small arrow there.
 
 ### Claude Code
 
@@ -125,12 +129,13 @@ Made-up frames are kept apart from real ones, so nothing is left over.
 | The app doesn't know Image Frame | Quit the app completely and open it again. In Claude Desktop, **Settings**, then **Developer**, shows whether it started, and its log. In Claude Code, type `/mcp` and choose to reconnect |
 | The app says that the connection closed, or can't read its settings | Look for a missing or extra comma or bracket. Then run `npx -y image-frame@0.4.0 --check` in a terminal, which also says if Node is too old |
 | "image-frame needs Node 22.19 or later" | Install a newer [Node](https://nodejs.org), and restart the app |
+| "Running scripts is disabled on this system", or "unknown option '-y'" | That is PowerShell. Use Command Prompt: press the Windows key, type `cmd` and press Enter |
 | "npx" isn't found | Install Node from [nodejs.org](https://nodejs.org). Some other ways to install it hide it from apps |
 | "This link no longer works", or the page can't be reached | A link works once, for 15 minutes, and while the app is open. Ask the app for a new one |
 | The page to connect your frames doesn't say that they are made up | Check the spelling of `DEMO_FRAMES` in the settings |
 | The maker refuses the values | Copy the token and the secret key again, and check that they aren't swapped |
 | "Connected, but no frames found" | In the SwitchBot app, turn on Cloud Service for each frame |
-| Anything else | Run `npx -y image-frame@0.4.0 --check` in a terminal. It says what is wrong, and what to do. With made-up frames on a Mac or Linux, put `DEMO_FRAMES=true ` in front |
+| Anything else | Run `npx -y image-frame@0.4.0 --check` in a terminal. It says what is wrong, and what to do. With made-up frames on a Mac or Linux, put `DEMO_FRAMES=true ` in front. On Windows, run `set DEMO_FRAMES=true` first, in the same Command Prompt, and close that window afterwards |
 
 Still stuck? [Ask for help](../README.md#getting-help).
 
