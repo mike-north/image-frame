@@ -37,4 +37,11 @@ export class WatchedClock implements Clock {
     const now = this.now();
     return time > now + SMALL_STEP_MS ? (this.#setBackAt ?? now) : time;
   }
+
+  /** The same in SQL, for a column. Give it the values of `sqlValues`. */
+  static readonly SINCE = (column: string) => `CASE WHEN ${column} > ? THEN ? ELSE ${column} END`;
+  sqlValues(): [number, number] {
+    const now = this.now();
+    return [now + SMALL_STEP_MS, this.#setBackAt ?? now];
+  }
 }

@@ -10,6 +10,7 @@ import { type Clock, WatchedClock } from "./clock.ts";
 import type { Sql } from "./host.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MADE_AT = WatchedClock.SINCE("at");
 /** One picture that has to be sent twice takes about this many calls after the look before it. */
 const RESERVE_PER_FRAME = 15;
 
@@ -32,8 +33,6 @@ export class CallLimit {
   readonly #backend: string;
   readonly #clock: WatchedClock;
   readonly #frames: () => number;
-  /** When the calls were made, as it is stored, and what the table looked like then. */
-  #known: { mark: string; times: number[] } | null = null;
 
   constructor(options: {
     sql: Sql;
@@ -54,44 +53,15 @@ export class CallLimit {
 
   /** Calls made in the last 24 hours. */
   used(): number {
-    return this.#lastDay().length;
-  }
-
-  /** When each of them was made. */
-  #lastDay(): number[] {
-    const after = this.#clock.now() - DAY_MS;
-    return this.#times()
-      .map((time) => this.#clock.since(time))
-      .filter((time) => time > after);
-  }
-
-  /**
-   * This is asked for each frame, many times a day, and Cloudflare's free plan has a limit on the rows
-   * that are read. So the calls are read again only if something else has changed them.
-   */
-  #times(): number[] {
-    const mark = this.#mark();
-    if (this.#known?.mark !== mark) {
-      const rows = this.#sql
-        .exec<{ at: number }>("SELECT at FROM calls WHERE backend = ?", this.#backend)
-        .toArray();
-      this.#known = { mark, times: rows.map(({ at }) => at) };
-    }
-    return this.#known.times;
-  }
-
-  /** Differs when a call was added, or the first or last one has changed. It reads three rows. */
-  #mark(): string {
-    const end = (order: string) =>
-      `(SELECT at FROM calls WHERE backend = ? ORDER BY at ${order} LIMIT 1)`;
-    return JSON.stringify(
+    return Number(
       this.#sql
         .exec(
-          `SELECT (SELECT max(rowid) FROM calls) AS newest, ${end("ASC")} AS first, ${end("DESC")} AS last`,
+          `SELECT count(*) AS used FROM calls WHERE backend = ? AND ${MADE_AT} > ?`,
           this.#backend,
-          this.#backend,
+          ...this.#clock.sqlValues(),
+          this.#clock.now() - DAY_MS,
         )
-        .one(),
+        .one().used,
     );
   }
 
@@ -105,19 +75,24 @@ export class CallLimit {
   take(purpose: CallPurpose): void {
     if (this.freeAt(purpose) !== null) throw this.reached();
     const now = this.#clock.now();
-    const over = now - DAY_MS;
-    const times = this.#times().filter((time) => time > over);
-    this.#sql.exec("DELETE FROM calls WHERE backend = ? AND at <= ?", this.#backend, over);
+    this.#sql.exec("DELETE FROM calls WHERE at <= ?", now - DAY_MS);
     this.#sql.exec("INSERT INTO calls (backend, at) VALUES (?, ?)", this.#backend, now);
-    this.#known = { mark: this.#mark(), times: [...times, now] };
   }
 
   /** When there will be a call for this purpose again. Null means there is one now. */
   freeAt(purpose: CallPurpose): number | null {
-    const times = this.#lastDay();
-    const over = times.length - this.#allowed(purpose);
+    const over = this.used() - this.#allowed(purpose);
     if (over < 0) return null;
-    return (times.sort((a, b) => a - b)[over] as number) + DAY_MS;
+    const row = this.#sql
+      .exec(
+        `SELECT ${MADE_AT} AS made_at FROM calls WHERE backend = ? AND made_at > ? ORDER BY made_at LIMIT 1 OFFSET ?`,
+        ...this.#clock.sqlValues(),
+        this.#backend,
+        this.#clock.now() - DAY_MS,
+        over,
+      )
+      .one();
+    return Number(row.made_at) + DAY_MS;
   }
 
   #allowed(purpose: CallPurpose): number {
