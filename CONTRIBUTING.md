@@ -189,8 +189,8 @@ a device that does more than display art, let `refusal` and `reach` pass only a 
 ## Issues from people who use it
 
 The forms are in `.github/ISSUE_TEMPLATE`, and all are public. If someone pasted a key, a setup link or a name, tell
-them to replace the key first. Then delete that version of the text from the issue's edit history, because editing
-alone keeps it. Security problems come in privately, as [SECURITY.md](SECURITY.md) says. Don't describe one in an
+them to replace the key first. Then edit it out, and delete the older version from the edit history, because editing
+alone keeps it. What was in a title goes away only with the issue. Security problems come in privately, as [SECURITY.md](SECURITY.md) says. Don't describe one in an
 issue, a branch or a pull request before the fix is out.
 
 ## The spec

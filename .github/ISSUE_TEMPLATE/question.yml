@@ -12,9 +12,10 @@ body:
         - a setup link, the address of your relay, or your home's internet address
         - a device id, or a link to a picture, because such a link can contain one
         - names of people, rooms or frames. Write "Frame 1" instead
+        - the folder that your relay's data is in, or an AI app's whole settings file
 
-        Cover these in screenshots too. Did one get in by accident? Replace it first, for example with a new token.
-        Editing the issue isn't enough, because others can still see what it said before.
+        Cover these in screenshots and photos too, and show no people or home. Did something get in by accident?
+        [This is what to do](https://github.com/mike-north/image-frame/blob/main/SECURITY.md#if-something-private-got-out).
   - type: markdown
     attributes:
       value: |

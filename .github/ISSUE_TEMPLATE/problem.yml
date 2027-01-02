@@ -12,9 +12,10 @@ body:
         - a setup link, the address of your relay, or your home's internet address
         - a device id, or a link to a picture, because such a link can contain one
         - names of people, rooms or frames. Write "Frame 1" instead
+        - the folder that your relay's data is in, or an AI app's whole settings file
 
-        Cover these in screenshots too. Did one get in by accident? Replace it first, for example with a new token.
-        Editing the issue isn't enough, because others can still see what it said before.
+        Cover these in screenshots and photos too, and show no people or home. Did something get in by accident?
+        [This is what to do](https://github.com/mike-north/image-frame/blob/main/SECURITY.md#if-something-private-got-out).
   - type: markdown
     attributes:
       value: |
@@ -49,7 +50,7 @@ body:
     id: version
     attributes:
       label: Which version is it?
-      description: It is at the bottom of your relay's `/owner` page, and in your AI app's settings after `image-frame@`.
+      description: It is at the bottom of your relay's `/owner` page, and in your AI app's settings after `image-frame@`. If you can't find it, write "don't know".
       placeholder: 0.3.2
     validations:
       required: true
@@ -70,7 +71,7 @@ body:
     id: more
     attributes:
       label: Anything else?
-      description: What you tried already, or what "Check my relay" says. Take out the names of your frames, rooms, apps and keys first.
+      description: What you tried already, or what "Check my relay" says. Take out the names of frames, rooms, apps and keys first, your relay's address, and the line with the folder, which often has your name in it.
   - type: checkboxes
     id: private
     attributes:

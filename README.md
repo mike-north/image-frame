@@ -38,7 +38,7 @@ the new one and connect your frames again. Delete the old one once the new one w
 
 **Something doesn't work?** Open `https://<your relay>/owner` and choose "Check my relay". On your own computer,
 run `npx -y image-frame@0.4.0 --check` in a terminal. It says what is wrong and what to
-do about it. It asks your frames nothing, and shows no keys.
+do about it. It asks your frames nothing, and shows no keys. Versions before 0.4.0 don't have it.
 If that doesn't help, [ask or report it](#getting-help).
 
 <details>
@@ -353,8 +353,9 @@ your frame isn't supported, or you have a question. You need a free GitHub accou
 answer can take a while.
 
 **Everyone can read an issue.** Never put in a passphrase, a key or token, a setup link, your relay's address, a
-device id, or the names of your rooms and frames. What "Check my relay" shows has such names in it, so take
-them out first.
+link to a picture, a device id, or the names of people, rooms and frames. What "Check my relay" and `--check` show has
+names in it, and the folder there often has yours, so take them out first.
+[If something private got out](SECURITY.md#if-something-private-got-out), replace it.
 
 Found a security problem? Please [report it in private](SECURITY.md) instead.
 
@@ -362,8 +363,8 @@ Found a security problem? Please [report it in private](SECURITY.md) instead.
 
 - Anyone with your passphrase can use your frames. Ten wrong tries in 15 minutes lock out the address
   they came from. For a passphrase you made up yourself, there are limits for the whole day too.
-- If something leaks, "Sign everything out" on the owner page cancels every app's access and every
-  API key. Then change `OWNER_PASSPHRASE` too.
+- If something leaks, change `OWNER_PASSPHRASE` first if it may be known. Then "Sign everything out" on the owner
+  page cancels every app's access and every API key.
 - Your browser seals your maker's credentials before it sends them, with a public key that only your
   relay has the private half of. They are stored sealed, and opened only to sign a request to the
   maker. No tool, page or log shows them.
