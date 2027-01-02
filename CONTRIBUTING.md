@@ -30,7 +30,7 @@ One code base runs on Cloudflare and in Node. Everything in `src/` is shared, ex
   `openRelay` in `src/node/open.ts` puts them together.
 - `src/node/samsung/` talks to Samsung TVs at home. The adapter in `src/backends/samsung/` is like any
   other, but calls an address that exists nowhere, and `home.ts` answers it. `channel.ts` holds the only
-  list of what a TV is ever asked.
+  list of what a TV is ever asked. `TVS.md` lists how these TVs are known to behave and to fail, and who says so.
 - `src/download.ts` with `src/node/links.ts` is the only code that opens a sender's link, so a change to
   either needs a review of its own.
 - `src/node/docker.ts` is what the container runs, on `src/node/serve.ts`: Node's own web server, and a
@@ -194,7 +194,7 @@ two days. Then revoke it with `npm trust revoke`, and run the script again.
 The workflow "Publish the Docker image" builds the newest release for amd64 and arm64, and puts it on
 GitHub's registry. Only the maintainer starts it, and the first time with "Nothing was ever
 published" ticked. A published version is never replaced. Before a release, put its number in the
-`compose.yaml` of `guides/docker.md`.
+`compose.yaml` of `guides/docker.md` and in `guides/cloud-server.md`.
 
 ## Adding a maker
 
@@ -202,6 +202,14 @@ published" ticked. A published version is never replaced. Before a release, put 
 (`src/backends/backend.ts`) and a pretend maker for it, run the checks in `test/backend.checks.ts` on them, and
 add the adapter to `src/backends/index.ts`. In `reach`, list the exact calls it makes. `src/fence.ts` stops all others. The setup page builds its form from the adapter's `fields`. For
 a device that does more than display art, let `refusal` and `reach` pass only a list of art commands.
+
+## Apps that others wrote
+
+`pnpm test:clients` lets the official SDKs for TypeScript and Python and the MCP Inspector sign in to a relay
+with made-up frames, each from nothing, and has them list the frames and send a picture. With the SDKs for
+TypeScript it also tries a sign-in that expired and one that the owner ended. It needs Python 3.11 or later, and
+gets the apps from npm and PyPI. `pnpm check` leaves it out, and CI runs it. Run it after a change to `src/front.ts`, `src/mcp.ts` or the
+OAuth library, and when you move the apps to newer versions, which are fixed in `test/clients`.
 
 ## Issues from people who use it
 

@@ -5,6 +5,14 @@
     "types": ["node"]
   },
   "files": [],
-  "include": ["src/node", "test/npm", "test/node", "test/docker", "test/upgrade", "test/pages"],
+  "include": [
+    "src/node",
+    "test/npm",
+    "test/node",
+    "test/docker",
+    "test/upgrade",
+    "test/clients",
+    "test/pages"
+  ],
   "exclude": ["test/pages/install.ts"]
 }

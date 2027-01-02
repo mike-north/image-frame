@@ -397,7 +397,8 @@ describe("the relay's pages, at http://localhost as with Docker", () => {
     await browser.goTo(`${relay}${await signInLink(`${gallery}/callback`)}`);
     await browser.type("input[type=password]", PASSPHRASE);
     await browser.click("button[value=approve]");
-    await browser.reads(/The app has its answer/);
+    const text = await browser.reads(/The app has its answer|That didn't work/);
+    assert.match(text, /The app has its answer/);
     assert.match(await browser.address(), /\/callback\?.*code=/);
   });
 });
